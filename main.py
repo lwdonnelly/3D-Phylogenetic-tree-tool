@@ -31,6 +31,7 @@ import random
 from panda3d.core import LPoint3f
 from statistics import mean
 from Bio import Phylo
+from panda3d.core import WindowProperties, TransparencyAttrib
 
 random.seed()
 base = ShowBase()
@@ -260,6 +261,7 @@ slight.setLens(lens)
 slnp = render.attachNewNode(slight)
 render.setLight(slnp)
 isMenuOpen = False
+menu = None
 
 slnp.setPos(0, 0, 40)
 
@@ -348,6 +350,37 @@ class MyTapper(DirectObject):
         cm.setColor(.5, 1, .5, 1)
         plane = render.attachNewNode(cm.generate())
         plane.setP(-90.)
+
+        props = WindowProperties()
+        props.setCursorHidden(True)
+        base.win.requestProperties(props)
+
+        self.crosshair = self.createCrosshair()
+
+    def createCrosshair(self):
+        crosshair = base.aspect2d.attachNewNode("crosshair")
+
+        def add_bar(name, left, right, bottom, top, color):
+            cm = CardMaker(name)
+            cm.setFrame(left, right, bottom, top)
+            cm.setColor(*color)
+            node = crosshair.attachNewNode(cm.generate())
+            node.setTransparency(TransparencyAttrib.MAlpha)
+            return node
+
+        length = 0.025
+        thickness = 0.003
+        outline = 0.002
+
+        # Dark outline for contrast against bright backgrounds
+        add_bar("h_outline", -(length + outline), length + outline, -(thickness + outline), thickness + outline, (0, 0, 0, 0.75))
+        add_bar("v_outline", -(thickness + outline), thickness + outline, -(length + outline), length + outline, (0, 0, 0, 0.75))
+
+        # White inner crosshair bars
+        add_bar("h_bar", -length, length, -thickness, thickness, (1, 1, 1, 0.95))
+        add_bar("v_bar", -thickness, thickness, -length, length, (1, 1, 1, 0.95))
+
+        return crosshair
         
 
     # Records the state of the arrow keys
@@ -434,13 +467,28 @@ class MyTapper(DirectObject):
 
 
 
+
     def toggleMenu(self):
         global isMenuOpen
+        global menu
         isMenuOpen = not isMenuOpen
         if isMenuOpen:
+            props = WindowProperties()
+            props.setCursorHidden(False)
+            base.win.requestProperties(props)
+            self.crosshair.hide()
             menu = DirectOptionMenu(text="test", scale=0.1, command=self.itemSel,
                                 items=["exit"], initialitem=-1,
                                 highlightColor=(0.65, 0.65, 0.65, 1))
+        else:
+            props = WindowProperties()
+            props.setCursorHidden(True)
+            base.win.requestProperties(props)
+            self.crosshair.show()
+            base.disableMouse()
+            if menu is not None:
+                menu = DirectOptionMenu()
+        
 
 
 

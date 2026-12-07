@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Phylogenetic Tree Explorer</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- Centered crosshair (shown in Free-Fly pointer-locked mode) -->
+      <div id="crosshair" aria-hidden="true">
+        <span class="bar h"></span>
+        <span class="bar v"></span>
+      </div>
+
+      <!-- Hover tooltip -->
+      <div id="hover-tooltip" class="hover-tooltip hidden"></div>
+
+      <!-- Drag-and-drop overlay -->
+      <div id="drop-overlay" class="drop-overlay hidden">
+        <div class="drop-card">
+          <div class="drop-title">Drop phylogenetic tree file</div>
+          <div class="drop-sub">Supports PhyloXML (.xml, .phyloxml) &amp; Newick (.nwk, .tre)</div>
+        </div>
+      </div>
+
+      <!-- Toast notification -->
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Compact Top Bar -->
+      <header class="top-bar hud-glass">
+        <div class="top-group">
+          <button id="toggle-explorer-btn" class="btn icon-btn" type="button" title="Toggle 2D Clade Explorer">
+            ☰ Explorer
+          </button>
+          <span class="brand">PhyloTree 3D</span>
+          <span id="stats-badge" class="badge">Loading…</span>
+        </div>
+
+        <div class="top-group">
+          <select id="dataset-select" aria-label="Dataset">
+            <option value="/data/reptile-tree.xml">Reptile Tree (PhyloXML)</option>
+            <option value="/data/tree-of-life.xml">Tree of Life (PhyloXML)</option>
+            <option value="/data/primates.nwk">Primates (Newick)</option>
+            <option value="/data/apaf.xml">Apaf (Test XML)</option>
+          </select>
+
+          <label class="btn" for="tree-upload" title="Upload PhyloXML or Newick file">Load…</label>
+          <input id="tree-upload" type="file" accept=".xml,.phyloxml,.nwk,.newick,.tre,.txt" hidden />
+
+          <div class="segmented" role="group" aria-label="Camera Mode">
+            <button id="mode-orbit-btn" class="seg-btn active" type="button" title="Orbit camera (V)">Orbit</button>
+            <button id="mode-fly-btn" class="seg-btn" type="button" title="Free-fly camera (V)">Free-Fly</button>
+          </div>
+
+          <button id="regen-btn" class="btn" type="button" title="New random seed (Q)">Regenerate</button>
+          <button id="share-btn" class="btn" type="button" title="Copy shareable URL with current seed & settings">Share</button>
+        </div>
+
+        <div class="top-group search-group">
+          <div class="search-wrap">
+            <input
+              id="clade-search"
+              type="search"
+              placeholder="Search clade or species…"
+              autocomplete="off"
+            />
+            <ul id="search-results" class="search-results hidden"></ul>
+          </div>
+          <button id="toggle-drawer-btn" class="btn icon-btn active" type="button" title="Toggle Info & Settings Drawer">
+            ⚙ Panel
+          </button>
+        </div>
+      </header>
+
+      <!-- Free-Fly hint pill -->
+      <div id="fly-hint" class="fly-hint hidden">
+        Click scene to fly (WASD + Space/Shift · Scroll speed · Click to pick · Esc to unlock · V for Orbit)
+      </div>
+
+      <!-- Left Drawer: Synced 2D Clade Explorer -->
+      <aside id="explorer-drawer" class="side-drawer left-drawer hud-glass collapsed">
+        <div class="drawer-header">
+          <h2>Clade Explorer</h2>
+          <button id="close-explorer-btn" class="icon-close" type="button" aria-label="Close Explorer">&times;</button>
+        </div>
+        <div class="drawer-sub">Click a clade to fly there, or pin A / B to find their common ancestor.</div>
+        <input
+          id="explorer-filter"
+          class="drawer-filter"
+          type="search"
+          placeholder="Filter tree…"
+          autocomplete="off"
+        />
+        <div id="explorer-tree" class="explorer-tree"></div>
+      </aside>
+
+      <!-- Right Drawer: Info / MRCA + Tree & Sky Controls -->
+      <aside id="right-drawer" class="side-drawer right-drawer hud-glass">
+        <div class="drawer-tabs">
+          <button id="tab-info-btn" class="tab-btn active" type="button">Info &amp; MRCA</button>
+          <button id="tab-controls-btn" class="tab-btn" type="button">Tree &amp; Sky</button>
+          <button id="close-right-btn" class="icon-close" type="button" aria-label="Close Panel">&times;</button>
+        </div>
+
+        <!-- Tab 1: Wikipedia Info + MRCA Compare -->
+        <div id="tab-info" class="drawer-body">
+          <section class="card-section">
+            <div class="section-title">Wikipedia Info</div>
+            <div id="wiki-card" class="wiki-card">
+              <div class="wiki-empty">Select any branch or species to view its Wikipedia summary and photo.</div>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-header-row">
+              <span class="section-title">MRCA Comparison</span>
+              <button id="mrca-clear-btn" class="link-btn hidden" type="button">Clear</button>
+            </div>
+            <div class="mrca-slots">
+              <div class="mrca-slot slot-a">
+                <span class="slot-badge badge-a">A</span>
+                <span id="mrca-a-label" class="slot-name">Not set</span>
+              </div>
+              <div class="mrca-slot slot-b">
+                <span class="slot-badge badge-b">B</span>
+                <span id="mrca-b-label" class="slot-name">Not set</span>
+              </div>
+            </div>
+            <div id="mrca-result-box" class="mrca-result hidden">
+              <div class="mrca-result-title">
+                Common Ancestor: <strong id="mrca-ancestor-name">—</strong>
+              </div>
+              <div id="mrca-result-meta" class="mrca-result-meta"></div>
+              <button id="mrca-fly-btn" class="btn btn-accent full-width" type="button">Frame MRCA Fork</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tab 2: Tree & Environment Controls -->
+        <div id="tab-controls" class="drawer-body hidden">
+          <section class="card-section">
+            <div class="section-title">Environment</div>
+            <label class="slider-row">
+              <div class="slider-labels">
+                <span>Time of Day</span>
+                <span id="tod-readout">2:30 PM</span>
+              </div>
+              <input id="tod-slider" type="range" min="5.5" max="20.5" step="0.1" value="14.5" />
+            </label>
+          </section>
+
+          <section class="card-section">
+            <div class="section-title">Data-Driven Tree</div>
+
+            <div class="field-row">
+              <label for="length-mode">Branch Length</label>
+              <select id="length-mode">
+                <option value="organic">Organic (Uniform)</option>
+                <option value="branchLength">Evolutionary (Branch Lengths)</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <label for="thickness-mode">Branch Thickness</label>
+              <select id="thickness-mode">
+                <option value="depth">Depth Taper</option>
+                <option value="richness">Species Richness</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <label for="color-mode">Branch Coloring</label>
+              <select id="color-mode">
+                <option value="bark">Natural Bark</option>
+                <option value="clade">Major Clade Colors</option>
+                <option value="confidence">Bootstrap Confidence</option>
+              </select>
+            </div>
+
+            <div id="confidence-legend" class="confidence-legend hidden">
+              <span class="leg-item"><i style="background:#22c55e"></i>&ge;90%</span>
+              <span class="leg-item"><i style="background:#84cc16"></i>75–89%</span>
+              <span class="leg-item"><i style="background:#f59e0b"></i>55–74%</span>
+              <span class="leg-item"><i style="background:#ef4444"></i>&lt;55%</span>
+              <span class="leg-item"><i style="background:#8b7e74"></i>N/A</span>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-title">Display</div>
+
+            <div class="field-row">
+              <label for="label-mode">3D Labels</label>
+              <select id="label-mode">
+                <option value="lod">Smart Distance LOD</option>
+                <option value="all">Show All</option>
+                <option value="off">Hidden</option>
+              </select>
+            </div>
+
+            <label class="toggle-row">
+              <input id="foliage-toggle" type="checkbox" checked />
+              <span>Instanced 3D Foliage &amp; Wind</span>
+            </label>
+
+            <label class="toggle-row">
+              <input id="subtree-glow-toggle" type="checkbox" checked />
+              <span>Highlight Descendant Subtree</span>
+            </label>
+          </section>
+
+          <section class="card-section">
+            <div class="section-title">Layout Seed &amp; Forest</div>
+            <div class="seed-row">
+              <input id="seed-input" type="number" min="1" max="999999" value="42" aria-label="Tree Seed" />
+              <button id="apply-seed-btn" class="btn" type="button">Apply</button>
+              <button id="plant-btn" class="btn" type="button" title="Plant another tree from selected clade (T)">Plant (T)</button>
+            </div>
+          </section>
+
+          <section class="card-section keybinds-box">
+            <div class="section-title">Shortcuts</div>
+            <div class="keybinds">
+              <div><kbd>V</kbd> Toggle Orbit / Free-Fly</div>
+              <div><kbd>Q</kbd> New Seed &middot; <kbd>T</kbd> Plant Subtree &middot; <kbd>/</kbd> Jump</div>
+              <div><kbd>WASD</kbd> + <kbd>Space</kbd>/<kbd>Shift</kbd> Fly &middot; <kbd>Esc</kbd> Unlock</div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Active Guided Tour Banner -->
+      <div id="tour-banner" class="tour-banner hud-glass hidden">
+        <div class="tour-info">
+          <span id="tour-step" class="badge">Step 1 / 1</span>
+          <strong id="tour-clade-name">—</strong>
+        </div>
+        <div class="tour-actions">
+          <button id="tour-pause-btn" class="btn" type="button">Pause</button>
+          <button id="tour-stop-btn" class="btn" type="button">Stop</button>
+        </div>
+      </div>
+
+      <!-- Bottom Selection & Action Bar -->
+      <footer class="bottom-bar hud-glass" id="selection-panel">
+        <div class="selection-main">
+          <div id="clade-name" class="clade-name">Click on a branch or species to inspect</div>
+          <div id="clade-meta" class="clade-meta"></div>
+          <div id="clade-lineage" class="clade-lineage"></div>
+        </div>
+        <div id="selection-actions" class="selection-actions hidden">
+          <button id="walk-lineage-btn" class="btn btn-accent" type="button" title="Fly smoothly along the bark from root to this clade">
+            Walk Lineage
+          </button>
+          <button id="jump-btn" class="btn" type="button" title="Jump camera to clade (/)">Jump</button>
+          <button id="set-a-btn" class="btn btn-a" type="button" title="Set as MRCA Clade A">Set A</button>
+          <button id="set-b-btn" class="btn btn-b" type="button" title="Set as MRCA Clade B">Set B</button>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,781 @@
+import * as THREE from 'three';
+import { Clade, collectClades, getAncestors, getMaxDepth } from './phylo';
+import { SeededRng } from './rng';
+import { createFoliageSystem, FoliageSystem, FoliageTip } from './foliage';
+
+/**
+ * Right-handed orthonormal frame along a branch:
+ *   uAxis × vAxis === tangent
+ */
+interface BranchFrame {
+  pos: THREE.Vector3;
+  tangent: THREE.Vector3;
+  uAxis: THREE.Vector3;
+  vAxis: THREE.Vector3;
+  radius: number;
+  vCoord: number;
+}
+
+export type LengthMode = 'organic' | 'branchLength';
+export type ThicknessMode = 'depth' | 'richness';
+export type ColorMode = 'bark' | 'clade' | 'confidence';
+export type LabelMode = 'lod' | 'all' | 'off';
+
+export interface TreeBuildOptions {
+  seed: number;
+  lengthMode: LengthMode;
+  thicknessMode: ThicknessMode;
+  colorMode: ColorMode;
+  showFoliage: boolean;
+}
+
+export interface BranchRecord {
+  clade: Clade;
+  mesh: THREE.Mesh;
+  baseMaterial: THREE.MeshStandardMaterial;
+  startPos: THREE.Vector3;
+  midPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+  endTangent: THREE.Vector3;
+  endRadius: number;
+}
+
+export interface ScreenBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface LabelEntry {
+  cladeId: number;
+  sprite: THREE.Sprite;
+  material: THREE.SpriteMaterial;
+  kind: 'leaf' | 'clade';
+  worldPos: THREE.Vector3;
+  aspect: number;
+}
+
+export interface LineageWaypoint {
+  clade: Clade;
+  pos: THREE.Vector3;
+  tangent: THREE.Vector3;
+  radius: number;
+}
+
+export interface BuiltTree {
+  group: THREE.Group;
+  rootClade: Clade;
+  pickables: THREE.Object3D[];
+  branches: Map<number, BranchRecord>;
+  labels: LabelEntry[];
+  foliage: FoliageSystem;
+  primitiveCount: number;
+  getLineageWaypoints: (clade: Clade) => LineageWaypoint[];
+  updateLabelLod: (
+    camera: THREE.PerspectiveCamera,
+    viewW: number,
+    viewH: number,
+    mode: LabelMode,
+    priorityIds: Set<number>,
+    occupiedBoxes: ScreenBox[],
+  ) => void;
+  dispose: () => void;
+}
+
+const RADIAL_SEGMENTS = 12;
+const CURVE_STEPS = 5;
+const U_REPEATS = 2;
+
+function confidenceToHex(confidence: number | null): string {
+  if (confidence === null) return '#8b7e74';
+  const norm = confidence > 1 ? confidence / 100 : confidence;
+  if (norm >= 0.9) return '#22c55e'; // strong emerald
+  if (norm >= 0.75) return '#84cc16'; // solid lime
+  if (norm >= 0.55) return '#f59e0b'; // moderate amber
+  return '#ef4444'; // weak support red
+}
+
+function createLabelSprite(
+  text: string,
+  position: THREE.Vector3,
+  clade: Clade,
+  kind: 'leaf' | 'clade',
+  texturesToDispose: THREE.Texture[],
+  materialsToDispose: THREE.Material[],
+): LabelEntry {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+
+  // High-DPI canvas typography for razor-sharp rendering at compact screen sizes
+  const fontSize = kind === 'clade' ? 46 : 40;
+  const paddingX = kind === 'clade' ? 28 : 22;
+  const paddingY = kind === 'clade' ? 16 : 12;
+  const font = `${kind === 'clade' ? 700 : 600} ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+  ctx.font = font;
+  const textWidth = Math.ceil(ctx.measureText(text).width);
+  canvas.width = Math.max(80, textWidth + paddingX * 2);
+  canvas.height = fontSize + paddingY * 2;
+
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const w = canvas.width;
+  const h = canvas.height;
+  const radius = h * 0.42;
+
+  if (kind === 'clade') {
+    ctx.fillStyle = 'rgba(10, 16, 28, 0.90)';
+    ctx.beginPath();
+    ctx.roundRect(2, 2, w - 4, h - 4, radius);
+    ctx.fill();
+    ctx.strokeStyle = clade.groupColor;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+  } else {
+    ctx.fillStyle = 'rgba(10, 16, 28, 0.84)';
+    ctx.beginPath();
+    ctx.roundRect(1.5, 1.5, w - 3, h - 3, radius);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.28)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+  }
+
+  ctx.fillText(text, w / 2, h / 2 + 1);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texturesToDispose.push(texture);
+
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+    opacity: 1,
+  });
+  materialsToDispose.push(material);
+
+  const sprite = new THREE.Sprite(material);
+  sprite.position.copy(position);
+  const aspect = canvas.width / canvas.height;
+  sprite.scale.set(2.0 * aspect, 2.0, 1);
+  sprite.userData = { clade, isLeafLabel: kind === 'leaf', isCladeLabel: kind === 'clade' };
+
+  return {
+    cladeId: clade.id,
+    sprite,
+    material,
+    kind,
+    worldPos: position.clone(),
+    aspect,
+  };
+}
+
+function pickChildDirection(
+  parentFrame: BranchFrame,
+  childIndex: number,
+  siblingCount: number,
+  azimuthOffset: number,
+  rng: SeededRng,
+): THREE.Vector3 {
+  let azimuth: number;
+  let spreadAngle: number;
+
+  if (siblingCount === 1) {
+    azimuth = rng.range(0, Math.PI * 2);
+    spreadAngle = THREE.MathUtils.degToRad(rng.range(10, 26));
+  } else {
+    const sector = (Math.PI * 2) / siblingCount;
+    const jitter = rng.range(-0.5, 0.5) * sector * 0.55;
+    azimuth = azimuthOffset + childIndex * sector + jitter;
+    spreadAngle = THREE.MathUtils.degToRad(rng.range(24, 46));
+  }
+
+  const radial = new THREE.Vector3()
+    .addScaledVector(parentFrame.uAxis, Math.cos(azimuth))
+    .addScaledVector(parentFrame.vAxis, Math.sin(azimuth));
+
+  const dir = new THREE.Vector3()
+    .addScaledVector(parentFrame.tangent, Math.cos(spreadAngle))
+    .addScaledVector(radial, Math.sin(spreadAngle))
+    .normalize();
+
+  // Subtle upward poise + gentle droop limit so canopies stay readable and varied
+  dir.y += 0.025;
+  dir.normalize();
+
+  if (parentFrame.pos.y < 22 && dir.y < 0.12) {
+    dir.y = rng.range(0.12, 0.30);
+    dir.normalize();
+  } else if (dir.y < -0.22) {
+    dir.y = -0.22;
+    dir.normalize();
+  }
+
+  return dir;
+}
+
+function buildCurvedBranchGeometry(
+  startFrame: BranchFrame,
+  targetDir: THREE.Vector3,
+  segLength: number,
+  endRadius: number,
+  isRootTrunk: boolean,
+  capTip: boolean,
+): {
+  geometry: THREE.BufferGeometry;
+  endFrame: BranchFrame;
+  midPos: THREE.Vector3;
+  triangleCount: number;
+} {
+  const p0 = startFrame.pos.clone();
+  const p1 = p0.clone().addScaledVector(startFrame.tangent, segLength * 0.45);
+  const p2 = p0.clone().addScaledVector(targetDir, segLength);
+  if (p2.y < 2.5) {
+    p2.y = 2.5;
+  }
+
+  // Midpoint on quadratic Bézier at t = 0.5
+  const midPos = new THREE.Vector3()
+    .addScaledVector(p0, 0.25)
+    .addScaledVector(p1, 0.5)
+    .addScaledVector(p2, 0.25);
+
+  const stride = RADIAL_SEGMENTS + 1;
+  const ringCount = CURVE_STEPS + 1;
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const curTangent = startFrame.tangent.clone();
+  const curU = startFrame.uAxis.clone();
+  const curV = startFrame.vAxis.clone();
+  const prevPos = p0.clone();
+  let curVCoord = startFrame.vCoord;
+
+  const tmpPos = new THREE.Vector3();
+  const tmpTan = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpNormal = new THREE.Vector3();
+  const tmpVert = new THREE.Vector3();
+  const d0 = new THREE.Vector3().subVectors(p1, p0);
+  const d1 = new THREE.Vector3().subVectors(p2, p1);
+
+  for (let step = 0; step < ringCount; step++) {
+    const t = step / CURVE_STEPS;
+    const omt = 1 - t;
+
+    tmpPos
+      .set(0, 0, 0)
+      .addScaledVector(p0, omt * omt)
+      .addScaledVector(p1, 2 * omt * t)
+      .addScaledVector(p2, t * t);
+
+    tmpTan
+      .set(0, 0, 0)
+      .addScaledVector(d0, 2 * omt)
+      .addScaledVector(d1, 2 * t);
+    if (tmpTan.lengthSq() < 1e-8) {
+      tmpTan.copy(curTangent);
+    } else {
+      tmpTan.normalize();
+    }
+
+    if (step > 0) {
+      const arcStep = tmpPos.distanceTo(prevPos);
+      const localRadius = THREE.MathUtils.lerp(startFrame.radius, endRadius, t);
+      const tileScale = Math.max(4.5, localRadius * 3.8);
+      curVCoord += arcStep / tileScale;
+
+      tmpQuat.setFromUnitVectors(curTangent, tmpTan);
+      curU.applyQuaternion(tmpQuat);
+      curU.addScaledVector(tmpTan, -curU.dot(tmpTan)).normalize();
+      curV.crossVectors(tmpTan, curU).normalize();
+      curTangent.copy(tmpTan);
+    }
+
+    prevPos.copy(tmpPos);
+
+    let ringRadius = THREE.MathUtils.lerp(startFrame.radius, endRadius, t);
+    if (isRootTrunk && t < 0.35) {
+      const flareT = 1 - t / 0.35;
+      ringRadius *= 1 + 0.28 * flareT * flareT;
+    }
+    ringRadius = Math.max(0.05, ringRadius);
+
+    for (let i = 0; i <= RADIAL_SEGMENTS; i++) {
+      const theta = (i / RADIAL_SEGMENTS) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+
+      tmpNormal
+        .set(0, 0, 0)
+        .addScaledVector(curU, cosT)
+        .addScaledVector(curV, sinT)
+        .normalize();
+
+      tmpVert.copy(tmpPos).addScaledVector(tmpNormal, ringRadius);
+
+      positions.push(tmpVert.x, tmpVert.y, tmpVert.z);
+      normals.push(tmpNormal.x, tmpNormal.y, tmpNormal.z);
+      uvs.push((i / RADIAL_SEGMENTS) * U_REPEATS, curVCoord);
+    }
+  }
+
+  for (let step = 0; step < CURVE_STEPS; step++) {
+    const row0 = step * stride;
+    const row1 = (step + 1) * stride;
+    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
+      const a = row0 + i;
+      const b = row0 + i + 1;
+      const c = row1 + i + 1;
+      const d = row1 + i;
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+
+  let triangleCount = CURVE_STEPS * RADIAL_SEGMENTS * 2;
+
+  if (capTip) {
+    const tipIndex = positions.length / 3;
+    const tipPos = p2.clone().addScaledVector(curTangent, Math.max(0.05, endRadius * 0.6));
+    positions.push(tipPos.x, tipPos.y, tipPos.z);
+    normals.push(curTangent.x, curTangent.y, curTangent.z);
+    uvs.push(U_REPEATS * 0.5, curVCoord + 0.05);
+
+    const lastRow = CURVE_STEPS * stride;
+    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
+      indices.push(lastRow + i, lastRow + i + 1, tipIndex);
+    }
+    triangleCount += RADIAL_SEGMENTS;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+
+  const endFrame: BranchFrame = {
+    pos: p2.clone(),
+    tangent: curTangent.clone(),
+    uAxis: curU.clone(),
+    vAxis: curV.clone(),
+    radius: Math.max(0.05, endRadius),
+    vCoord: curVCoord,
+  };
+
+  return { geometry, endFrame, midPos, triangleCount };
+}
+
+export function buildFractalTree(
+  rootClade: Clade,
+  baseBarkMaterial: THREE.MeshStandardMaterial,
+  options: TreeBuildOptions,
+  origin: THREE.Vector3 = new THREE.Vector3(0, 0, 0),
+): BuiltTree {
+  const rng = new SeededRng(options.seed);
+  const group = new THREE.Group();
+  group.name = `Tree(${rootClade.name || 'Root'})`;
+  group.position.copy(origin);
+
+  const pickables: THREE.Object3D[] = [];
+  const branches = new Map<number, BranchRecord>();
+  const labels: LabelEntry[] = [];
+  const foliageTips: FoliageTip[] = [];
+  const geometriesToDispose: THREE.BufferGeometry[] = [];
+  const texturesToDispose: THREE.Texture[] = [];
+  const materialsToDispose: THREE.Material[] = [];
+
+  // Pool tinted materials by hex color so we only create ~10 materials max
+  const tintedMatPool = new Map<string, THREE.MeshStandardMaterial>();
+  function getBranchMaterial(clade: Clade): THREE.MeshStandardMaterial {
+    if (options.colorMode === 'bark') return baseBarkMaterial;
+
+    const hex =
+      options.colorMode === 'clade'
+        ? clade.groupColor
+        : confidenceToHex(clade.confidence);
+
+    let mat = tintedMatPool.get(hex);
+    if (!mat) {
+      mat = baseBarkMaterial.clone();
+      const tint = new THREE.Color(hex);
+      // Blend bark color with data color so wood grain stays legible
+      mat.color = new THREE.Color(0xffffff).lerp(tint, 0.72);
+      mat.emissive = tint.clone();
+      mat.emissiveIntensity = options.colorMode === 'confidence' ? 0.14 : 0.08;
+      tintedMatPool.set(hex, mat);
+      materialsToDispose.push(mat);
+    }
+    return mat;
+  }
+
+  const depth = Math.max(2, getMaxDepth(rootClade));
+  const totalLeaves = Math.max(1, rootClade.leafCount);
+  const girthModifier = Math.pow(1.0 + depth * 40.0, 1.0 / depth);
+
+  // Compute median positive branch_length for evolutionary length normalization
+  const allBranchLengths = collectClades(rootClade)
+    .map((c) => c.branchLength)
+    .filter((v): v is number => v !== null && v > 0)
+    .sort((a, b) => a - b);
+  const medianBranchLen =
+    allBranchLengths.length > 0
+      ? allBranchLengths[Math.floor(allBranchLengths.length / 2)]
+      : 1;
+
+  // Decide which major internal clades earn a mid-range canopy signpost label
+  const majorCladeThreshold = Math.max(4, Math.floor(totalLeaves * 0.08));
+  const labeledInternalNames = new Set<string>();
+
+  let primitiveCount = 0;
+
+  function computeRichnessRadius(clade: Clade): number {
+    // Da Vinci pipe-model scaling: cross-section scales with descendant species count
+    const baseTrunk = Math.max(4.5, Math.min(20, depth * 0.95));
+    const ratio = Math.sqrt(clade.leafCount / totalLeaves);
+    return Math.max(0.22, baseTrunk * ratio);
+  }
+
+  function recurse(
+    clade: Clade,
+    startFrame: BranchFrame,
+    targetDir: THREE.Vector3,
+    lengthVec: THREE.Vector3,
+    isRootTrunk: boolean,
+  ): void {
+    const isLeaf = clade.children.length === 0;
+    const nextLengthVec = new THREE.Vector3(
+      lengthVec.x / girthModifier,
+      lengthVec.y / girthModifier,
+      lengthVec.z / 1.1,
+    );
+
+    // Segment length: organic vs data-driven branch_length
+    let segLength: number;
+    if (options.lengthMode === 'branchLength' && clade.branchLength !== null && clade.branchLength > 0) {
+      const normalized = clade.branchLength / Math.max(1e-5, medianBranchLen);
+      // Compress extreme outliers gently with power curve while preserving relative ratios
+      const scaled = Math.pow(THREE.MathUtils.clamp(normalized, 0.15, 12), 0.65);
+      segLength = THREE.MathUtils.clamp(scaled * 24, 6, 115);
+    } else {
+      segLength = lengthVec.length() * (isRootTrunk ? 1.0 : rng.range(0.88, 1.12));
+    }
+
+    // End radius: depth taper vs species richness
+    let endRadius: number;
+    if (options.thicknessMode === 'richness') {
+      if (isLeaf) {
+        endRadius = Math.max(0.08, startFrame.radius * 0.42);
+      } else {
+        const avgChildRadius =
+          clade.children.reduce((acc, ch) => acc + computeRichnessRadius(ch), 0) /
+          clade.children.length;
+        endRadius = Math.min(startFrame.radius * 0.96, Math.max(0.18, avgChildRadius * 1.15));
+      }
+    } else {
+      endRadius = isLeaf
+        ? Math.max(0.06, startFrame.radius * 0.4)
+        : Math.max(0.08, nextLengthVec.x);
+    }
+
+    const { geometry, endFrame, midPos, triangleCount } = buildCurvedBranchGeometry(
+      startFrame,
+      targetDir,
+      segLength,
+      endRadius,
+      isRootTrunk,
+      isLeaf,
+    );
+
+    geometriesToDispose.push(geometry);
+    const mat = getBranchMaterial(clade);
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData = { clade, isBranch: true };
+
+    group.add(mesh);
+    pickables.push(mesh);
+    branches.set(clade.id, {
+      clade,
+      mesh,
+      baseMaterial: mat,
+      startPos: startFrame.pos.clone(),
+      midPos: midPos.clone(),
+      endPos: endFrame.pos.clone(),
+      endTangent: endFrame.tangent.clone(),
+      endRadius: endFrame.radius,
+    });
+    primitiveCount += triangleCount;
+
+    if (!isLeaf) {
+      // Optional canopy signpost label for notable named internal clades
+      if (
+        !isRootTrunk &&
+        clade.name &&
+        clade.leafCount >= majorCladeThreshold &&
+        clade.children.length >= 2 &&
+        !labeledInternalNames.has(clade.name)
+      ) {
+        labeledInternalNames.add(clade.name);
+        const labelPos = endFrame.pos
+          .clone()
+          .add(new THREE.Vector3(0, endFrame.radius + 3.2, 0));
+        const entry = createLabelSprite(
+          clade.name,
+          labelPos,
+          clade,
+          'clade',
+          texturesToDispose,
+          materialsToDispose,
+        );
+        group.add(entry.sprite);
+        pickables.push(entry.sprite);
+        labels.push(entry);
+      }
+
+      const azimuthOffset = rng.range(0, Math.PI * 2);
+      const count = clade.children.length;
+      for (let i = 0; i < count; i++) {
+        const child = clade.children[i];
+        const childDir = pickChildDirection(endFrame, i, count, azimuthOffset, rng);
+        const childStartFrame: BranchFrame =
+          options.thicknessMode === 'richness'
+            ? {
+                ...endFrame,
+                radius: Math.min(endFrame.radius, Math.max(0.14, computeRichnessRadius(child))),
+              }
+            : endFrame;
+        recurse(child, childStartFrame, childDir, nextLengthVec, false);
+      }
+    } else {
+      const foliageScale = THREE.MathUtils.clamp(depth / 14, 0.75, 1.8);
+      foliageTips.push({
+        pos: endFrame.pos.clone(),
+        tangent: endFrame.tangent.clone(),
+        groupColor: clade.groupColor,
+        scale: foliageScale,
+      });
+
+      if (clade.name) {
+        // Float species label cleanly just beyond the foliage tuft
+        const labelPos = endFrame.pos
+          .clone()
+          .addScaledVector(endFrame.tangent, foliageScale * 3.8 + 2.2)
+          .add(new THREE.Vector3(0, 1.8, 0));
+        const entry = createLabelSprite(
+          clade.name,
+          labelPos,
+          clade,
+          'leaf',
+          texturesToDispose,
+          materialsToDispose,
+        );
+        group.add(entry.sprite);
+        pickables.push(entry.sprite);
+        labels.push(entry);
+      }
+    }
+  }
+
+  const initialLengthVec = new THREE.Vector3(depth, depth, depth * 2);
+  const startRadius =
+    options.thicknessMode === 'richness'
+      ? computeRichnessRadius(rootClade)
+      : initialLengthVec.x;
+
+  const initialFrame: BranchFrame = {
+    pos: new THREE.Vector3(0, -0.5, 0),
+    tangent: new THREE.Vector3(0, 1, 0),
+    uAxis: new THREE.Vector3(1, 0, 0),
+    vAxis: new THREE.Vector3(0, 0, -1),
+    radius: startRadius,
+    vCoord: 0,
+  };
+
+  const leanAngle = THREE.MathUtils.degToRad(rng.range(0, 8));
+  const leanAzimuth = rng.range(0, Math.PI * 2);
+  const trunkDir = new THREE.Vector3(
+    Math.sin(leanAngle) * Math.cos(leanAzimuth),
+    Math.cos(leanAngle),
+    Math.sin(leanAngle) * Math.sin(leanAzimuth),
+  ).normalize();
+
+  recurse(rootClade, initialFrame, trunkDir, initialLengthVec, true);
+
+  const foliage = createFoliageSystem(foliageTips, rng, options.colorMode === 'clade');
+  foliage.setVisible(options.showFoliage);
+  group.add(foliage.mesh);
+
+  const tmpWorld = new THREE.Vector3();
+  const tmpProjected = new THREE.Vector3();
+
+  interface CandidateLabel {
+    entry: LabelEntry;
+    dist: number;
+    priority: number;
+    sx: number;
+    sy: number;
+    targetPx: number;
+    alpha: number;
+  }
+
+  return {
+    group,
+    rootClade,
+    pickables,
+    branches,
+    labels,
+    foliage,
+    primitiveCount,
+    getLineageWaypoints: (clade: Clade): LineageWaypoint[] => {
+      const ancestors = getAncestors(clade);
+      const waypoints: LineageWaypoint[] = [];
+      for (const anc of ancestors) {
+        const rec = branches.get(anc.id);
+        if (!rec) continue;
+        waypoints.push({
+          clade: anc,
+          pos: rec.endPos.clone().add(group.position),
+          tangent: rec.endTangent.clone(),
+          radius: rec.endRadius,
+        });
+      }
+      return waypoints;
+    },
+    updateLabelLod: (
+      camera: THREE.PerspectiveCamera,
+      viewW: number,
+      viewH: number,
+      mode: LabelMode,
+      priorityIds: Set<number>,
+      occupiedBoxes: ScreenBox[],
+    ) => {
+      if (mode === 'off') {
+        for (const l of labels) l.sprite.visible = false;
+        return;
+      }
+
+      const halfFovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const candidates: CandidateLabel[] = [];
+
+      for (const l of labels) {
+        tmpWorld.copy(l.worldPos).add(group.position);
+        const dist = camera.position.distanceTo(tmpWorld);
+        tmpProjected.copy(tmpWorld).project(camera);
+
+        // Skip labels behind camera or outside viewport bounds
+        if (
+          tmpProjected.z < -1 ||
+          tmpProjected.z > 1 ||
+          Math.abs(tmpProjected.x) > 1.08 ||
+          Math.abs(tmpProjected.y) > 1.08
+        ) {
+          l.sprite.visible = false;
+          continue;
+        }
+
+        const isPriority = priorityIds.has(l.cladeId);
+        let alpha = 1.0;
+
+        if (mode === 'lod' && !isPriority) {
+          if (l.kind === 'leaf') {
+            alpha = 1 - THREE.MathUtils.smoothstep(dist, 190, 380);
+          } else {
+            const nearFade = THREE.MathUtils.smoothstep(dist, 22, 55);
+            const farFade = 1 - THREE.MathUtils.smoothstep(dist, 550, 1100);
+            alpha = nearFade * farFade;
+          }
+          if (alpha < 0.08) {
+            l.sprite.visible = false;
+            continue;
+          }
+        }
+
+        // Compact, legible pixel height with gentle perspective falloff
+        const distT = THREE.MathUtils.clamp((dist - 25) / 260, 0, 1);
+        const targetPx =
+          l.kind === 'clade'
+            ? THREE.MathUtils.lerp(24, 19, distT)
+            : THREE.MathUtils.lerp(21, 16, distT);
+
+        const sx = (tmpProjected.x * 0.5 + 0.5) * viewW;
+        const sy = (-tmpProjected.y * 0.5 + 0.5) * viewH;
+
+        const priority = isPriority ? 0 : l.kind === 'clade' ? 1 : 2;
+        candidates.push({ entry: l, dist, priority, sx, sy, targetPx, alpha });
+      }
+
+      // Sort: priority (selected/MRCA) -> major clade signposts -> nearest species first
+      candidates.sort((a, b) => a.priority - b.priority || a.dist - b.dist);
+
+      const padX = 7;
+      const padY = 5;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        const l = c.entry;
+        const hw = c.targetPx * l.aspect * 0.5 + padX;
+        const hh = c.targetPx * 0.5 + padY;
+
+        const box: ScreenBox = {
+          minX: c.sx - hw,
+          maxX: c.sx + hw,
+          minY: c.sy - hh,
+          maxY: c.sy + hh,
+        };
+
+        if (mode === 'lod' && c.priority > 0) {
+          let overlaps = false;
+          for (let j = 0; j < occupiedBoxes.length; j++) {
+            const o = occupiedBoxes[j];
+            if (
+              box.minX < o.maxX &&
+              box.maxX > o.minX &&
+              box.minY < o.maxY &&
+              box.maxY > o.minY
+            ) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) {
+            l.sprite.visible = false;
+            continue;
+          }
+        }
+
+        occupiedBoxes.push(box);
+
+        // Convert exact screen pixel height to world sprite scale at `dist`
+        const visibleWorldH = 2 * c.dist * halfFovTan;
+        const worldH = (c.targetPx / Math.max(1, viewH)) * visibleWorldH;
+        l.sprite.scale.set(worldH * l.aspect, worldH, 1);
+        l.material.opacity = c.alpha;
+        l.sprite.renderOrder = c.priority === 0 ? 1500 : 1000 - Math.min(900, Math.round(c.dist));
+        l.sprite.visible = true;
+      }
+    },
+    dispose: () => {
+      foliage.dispose();
+      for (const g of geometriesToDispose) g.dispose();
+      for (const t of texturesToDispose) t.dispose();
+      for (const m of materialsToDispose) m.dispose();
+    },
+  };
+}

@@ -36,6 +36,16 @@ body,
   height: 100%;
 }
 
+.scene-2d {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
 .hidden {
   display: none !important;
 }
@@ -146,7 +156,7 @@ body,
 /* Toast */
 .toast {
   position: fixed;
-  top: 70px;
+  top: calc(var(--top-bar-height, 52px) + 66px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
@@ -342,10 +352,121 @@ input[type="number"]:focus {
   color: #86efac;
 }
 
+/* Fractal Zoom HUD bar */
+.fractal-bar {
+  position: fixed;
+  top: calc(var(--top-bar-height, 52px) + 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  max-width: min(760px, calc(100vw - 640px));
+  min-width: 280px;
+}
+
+@media (max-width: 1280px) {
+  .fractal-bar {
+    left: 12px;
+    transform: none;
+    max-width: calc(100vw - 336px);
+  }
+}
+
+.zoom-badge {
+  background: rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.45);
+  font-weight: 700;
+}
+
+.depth2d-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-compact {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.geo-era-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  font-weight: 700;
+  cursor: help;
+}
+
+.geo-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px currentColor;
+  flex-shrink: 0;
+}
+
+.fractal-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.fractal-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+
+.fractal-breadcrumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.crumb-btn {
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.crumb-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  color: #f8fafc;
+}
+
+.crumb-btn.current {
+  color: #7dd3fc;
+}
+
+.crumb-sep {
+  color: var(--text-muted);
+  font-size: 11px;
+  opacity: 0.7;
+}
+
 /* Fly hint */
 .fly-hint {
   position: fixed;
-  top: calc(var(--top-bar-height, 52px) + 22px);
+  top: calc(var(--top-bar-height, 52px) + 64px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
@@ -630,12 +751,53 @@ input[type="number"]:focus {
 }
 
 /* Wikipedia card */
+.wiki-source-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  font-size: 11px;
+  color: #fef3c7;
+  line-height: 1.3;
+}
+
+.wiki-source-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+  flex-shrink: 0;
+}
+
+.wiki-source-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wiki-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 12.5px;
   line-height: 1.45;
+}
+
+.wiki-gloss-callout {
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e0f2fe;
+  font-size: 11.5px;
+  line-height: 1.4;
+  user-select: text;
 }
 
 .wiki-empty {
@@ -738,6 +900,123 @@ input[type="number"]:focus {
   margin-top: 4px;
   font-size: 11.5px;
   color: #a7f3d0;
+  line-height: 1.45;
+}
+
+.mrca-time-highlight {
+  display: block;
+  font-weight: 700;
+  color: #fef08a;
+  margin-bottom: 2px;
+}
+
+.mrca-cousin-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.mrca-cousin-line {
+  font-weight: 600;
+  color: #7dd3fc;
+  line-height: 1.35;
+}
+
+.mrca-info-btn {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: italic;
+  font-family: Georgia, serif;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-top: 1px;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.mrca-info-btn:hover,
+.mrca-info-btn[aria-expanded="true"] {
+  background: rgba(56, 189, 248, 0.34);
+  border-color: #7dd3fc;
+  color: #f0f9ff;
+}
+
+.mrca-cousin-details {
+  margin: 6px 0 8px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mrca-cousin-details .calc-formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #e0f2fe;
+  background: rgba(30, 41, 59, 0.75);
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.mrca-cousin-details .calc-lineages {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mrca-cousin-details .calc-note {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.mrca-cousin-details .calc-section {
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mrca-cousin-details .calc-heading {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #bae6fd;
+}
+
+.mrca-cousin-details .calc-list {
+  margin: 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mrca-cousin-details .calc-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  color: #e0f2fe;
+  background: rgba(30, 41, 59, 0.8);
+  padding: 1px 3px;
+  border-radius: 3px;
 }
 
 /* Controls tab */
@@ -830,6 +1109,351 @@ kbd {
   background: rgba(51, 65, 85, 0.85);
   border: 1px solid rgba(148, 163, 184, 0.3);
   border-radius: 4px;
+}
+
+.btn-quest {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(245, 158, 11, 0.30));
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #ecfdf5;
+  font-weight: 700;
+}
+
+.btn-quest:hover {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.5), rgba(245, 158, 11, 0.44));
+  border-color: rgba(110, 231, 183, 0.9);
+}
+
+.btn-quest.active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.55), rgba(245, 158, 11, 0.45));
+  border-color: #6ee7b7;
+}
+
+/* Species Hunt Quest Card */
+.quest-trail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.quest-trail-toggle input {
+  accent-color: #34d399;
+  cursor: pointer;
+}
+
+.quest-card {
+  position: fixed;
+  top: calc(var(--top-bar-height, 52px) + 64px);
+  left: 12px;
+  z-index: 19;
+  width: 300px;
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+.quest-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.quest-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quest-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+}
+
+.quest-streak-badge {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 10px;
+}
+
+.quest-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quest-diff-select {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.quest-target-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quest-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--panel-border);
+  flex-shrink: 0;
+}
+
+.quest-target-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.quest-common-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.quest-sci-name {
+  font-size: 11.5px;
+  font-style: italic;
+  color: #7dd3fc;
+  margin-top: 2px;
+}
+
+.quest-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.quest-trail {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.quest-trail.on-track {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+
+.quest-trail.off-track {
+  background: rgba(244, 63, 94, 0.2);
+  border: 1px solid rgba(251, 113, 133, 0.5);
+  color: #fecdd3;
+}
+
+.quest-metrics {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.quest-metrics strong {
+  color: #f1f5f9;
+}
+
+.quest-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.quest-actions .btn {
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 11.5px;
+}
+
+/* Victory Overlay */
+.quest-victory {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(8, 13, 24, 0.62);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.victory-card {
+  width: min(380px, 92vw);
+  border-radius: 16px;
+  padding: 22px 24px;
+  text-align: center;
+  border-color: rgba(52, 211, 153, 0.6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.victory-kicker {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #6ee7b7;
+}
+
+.victory-thumb {
+  width: 140px;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 2px solid rgba(52, 211, 153, 0.55);
+}
+
+.victory-title {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.victory-sci {
+  font-size: 13px;
+  font-style: italic;
+  color: #7dd3fc;
+}
+
+.victory-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.victory-stat-box {
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+
+.victory-stat-box strong {
+  display: block;
+  font-size: 16px;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+
+.victory-actions {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.victory-actions .btn {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.fork-chip.hinted {
+  background: rgba(16, 185, 129, 0.34);
+  border-color: #34d399;
+  color: #ecfdf5;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.45);
+}
+
+/* Ant Fork Compass Bar */
+.ant-fork-bar {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  max-width: min(820px, 94vw);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.fork-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fcd34d;
+  white-space: nowrap;
+}
+
+.fork-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fork-options::-webkit-scrollbar {
+  display: none;
+}
+
+.fork-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid var(--panel-border);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.fork-chip:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+
+.fork-chip.aimed {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: rgba(251, 191, 36, 0.85);
+  color: #fef3c7;
+}
+
+.fork-chip .chip-key {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.7);
+  color: #94a3b8;
+}
+
+.fork-chip.aimed .chip-key {
+  color: #fde68a;
+}
+
+.fork-chip .chip-count {
+  font-size: 10px;
+  color: #7dd3fc;
 }
 
 /* Tour Banner */

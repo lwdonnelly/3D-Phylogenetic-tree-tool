@@ -19,7 +19,7 @@ export interface FoliageSystem {
 let sharedLeafTexture: THREE.CanvasTexture | null = null;
 let sharedClusterGeometry: THREE.BufferGeometry | null = null;
 
-function getLeafClusterTexture(): THREE.CanvasTexture {
+export function getLeafClusterTexture(): THREE.CanvasTexture {
   if (sharedLeafTexture) return sharedLeafTexture;
 
   const size = 256;
@@ -87,7 +87,7 @@ function getLeafClusterTexture(): THREE.CanvasTexture {
 /**
  * Two intersecting angled quads forming a fuller 3D leaf tuft per instance.
  */
-function getClusterGeometry(): THREE.BufferGeometry {
+export function getClusterGeometry(): THREE.BufferGeometry {
   if (sharedClusterGeometry) return sharedClusterGeometry;
 
   const positions: number[] = [];

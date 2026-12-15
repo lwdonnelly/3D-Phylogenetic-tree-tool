@@ -23,6 +23,17 @@ import {
   ScreenBox,
   ThicknessMode,
 } from './treeBuilder';
+import {
+  FractalMrcaResult,
+  FractalTreeData,
+  RawFractalDataset,
+} from './fractalData';
+import { FractalStatus, FractalTreeEngine } from './fractalEngine';
+import { formatMa, getGeologicalPeriod } from './geology';
+import { estimateFractalCousinship } from './cousinship';
+import { Tree2DView } from './tree2d';
+import { AntController, ForkOption } from './antController';
+import { AntQuestGame, formatTimer, QuestDifficulty, QuestProgress } from './antGame';
 import { CameraMode, CameraRig } from './controls';
 import { EnvironmentController, getTerrainHeight } from './environment';
 import { randomSeed, readUrlState, writeUrlState } from './rng';
@@ -31,17 +42,70 @@ import { CladeExplorer } from './explorer';
 
 // DOM Elements
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
+const canvas2d = document.getElementById('scene-2d') as HTMLCanvasElement;
 const crosshairEl = document.getElementById('crosshair') as HTMLDivElement;
 const hoverTooltipEl = document.getElementById('hover-tooltip') as HTMLDivElement;
 const dropOverlayEl = document.getElementById('drop-overlay') as HTMLDivElement;
 const toastEl = document.getElementById('toast') as HTMLDivElement;
 const flyHintEl = document.getElementById('fly-hint') as HTMLDivElement;
+const antHintEl = document.getElementById('ant-hint') as HTMLDivElement;
+const antForkBarEl = document.getElementById('ant-fork-bar') as HTMLDivElement;
+const antForkOptionsEl = document.getElementById('ant-fork-options') as HTMLDivElement;
 const statsBadge = document.getElementById('stats-badge') as HTMLSpanElement;
+
+const fractalBarEl = document.getElementById('fractal-bar') as HTMLDivElement;
+const fractalZoomBadge = document.getElementById('fractal-zoom-badge') as HTMLSpanElement;
+const geoEraBadge = document.getElementById('geo-era-badge') as HTMLSpanElement;
+const geoEraDot = document.getElementById('geo-era-dot') as HTMLElement;
+const geoEraText = document.getElementById('geo-era-text') as HTMLSpanElement;
+const fractalLiveBadge = document.getElementById('fractal-live-badge') as HTMLSpanElement;
+const fractalBreadcrumbsEl = document.getElementById('fractal-breadcrumbs') as HTMLElement;
+const fractalResetBtn = document.getElementById('fractal-reset-btn') as HTMLButtonElement;
+
+const view3dBtn = document.getElementById('view-3d-btn') as HTMLButtonElement;
+const view2dBtn = document.getElementById('view-2d-btn') as HTMLButtonElement;
+const view2dBarEl = document.getElementById('view2d-bar') as HTMLDivElement;
+const layoutPhyloBtn = document.getElementById('layout-phylo-btn') as HTMLButtonElement;
+const layoutRadialBtn = document.getElementById('layout-radial-btn') as HTMLButtonElement;
+const depth2dGroupEl = document.getElementById('depth2d-group') as HTMLDivElement;
+const depth2dDecBtn = document.getElementById('depth2d-dec-btn') as HTMLButtonElement;
+const depth2dValEl = document.getElementById('depth2d-val') as HTMLSpanElement;
+const depth2dIncBtn = document.getElementById('depth2d-inc-btn') as HTMLButtonElement;
+const view2dFitBtn = document.getElementById('view2d-fit-btn') as HTMLButtonElement;
+const view2dBreadcrumbsEl = document.getElementById('view2d-breadcrumbs') as HTMLElement;
+const view2dRootBtn = document.getElementById('view2d-root-btn') as HTMLButtonElement;
 
 const datasetSelect = document.getElementById('dataset-select') as HTMLSelectElement;
 const treeUploadInput = document.getElementById('tree-upload') as HTMLInputElement;
 const modeOrbitBtn = document.getElementById('mode-orbit-btn') as HTMLButtonElement;
 const modeFlyBtn = document.getElementById('mode-fly-btn') as HTMLButtonElement;
+const modeAntBtn = document.getElementById('mode-ant-btn') as HTMLButtonElement;
+const startQuestBtn = document.getElementById('start-quest-btn') as HTMLButtonElement;
+
+const questCardEl = document.getElementById('quest-card') as HTMLElement;
+const questStreakEl = document.getElementById('quest-streak') as HTMLSpanElement;
+const questDiffSelect = document.getElementById('quest-difficulty') as HTMLSelectElement;
+const questCloseBtn = document.getElementById('quest-close-btn') as HTMLButtonElement;
+const questThumbEl = document.getElementById('quest-thumb') as HTMLImageElement;
+const questCommonNameEl = document.getElementById('quest-common-name') as HTMLDivElement;
+const questSciNameEl = document.getElementById('quest-sci-name') as HTMLDivElement;
+const questDescEl = document.getElementById('quest-desc') as HTMLDivElement;
+const questTrailToggle = document.getElementById('quest-trail-toggle') as HTMLInputElement;
+const questTrailPill = document.getElementById('quest-trail-pill') as HTMLDivElement;
+const questTimerEl = document.getElementById('quest-timer') as HTMLElement;
+const questWrongEl = document.getElementById('quest-wrong') as HTMLElement;
+const questHintsEl = document.getElementById('quest-hints') as HTMLElement;
+const questHintBtn = document.getElementById('quest-hint-btn') as HTMLButtonElement;
+const questNewBtn = document.getElementById('quest-new-btn') as HTMLButtonElement;
+const questBaseBtn = document.getElementById('quest-base-btn') as HTMLButtonElement;
+
+const questVictoryEl = document.getElementById('quest-victory') as HTMLDivElement;
+const victoryThumbEl = document.getElementById('victory-thumb') as HTMLImageElement;
+const victoryTitleEl = document.getElementById('victory-title') as HTMLHeadingElement;
+const victorySciEl = document.getElementById('victory-sci') as HTMLDivElement;
+const victoryStatsEl = document.getElementById('victory-stats') as HTMLDivElement;
+const victoryNextBtn = document.getElementById('victory-next-btn') as HTMLButtonElement;
+const victoryKeepBtn = document.getElementById('victory-keep-btn') as HTMLButtonElement;
 const regenBtn = document.getElementById('regen-btn') as HTMLButtonElement;
 const shareBtn = document.getElementById('share-btn') as HTMLButtonElement;
 
@@ -63,6 +127,9 @@ const tabInfoEl = document.getElementById('tab-info') as HTMLDivElement;
 const tabControlsEl = document.getElementById('tab-controls') as HTMLDivElement;
 
 const wikiCardEl = document.getElementById('wiki-card') as HTMLDivElement;
+const wikiSourcePillEl = document.getElementById('wiki-source-pill') as HTMLDivElement;
+const wikiSourceTextEl = document.getElementById('wiki-source-text') as HTMLSpanElement;
+const wikiSourceBackBtn = document.getElementById('wiki-source-back-btn') as HTMLButtonElement;
 const mrcaALabel = document.getElementById('mrca-a-label') as HTMLSpanElement;
 const mrcaBLabel = document.getElementById('mrca-b-label') as HTMLSpanElement;
 const mrcaClearBtn = document.getElementById('mrca-clear-btn') as HTMLButtonElement;
@@ -94,6 +161,7 @@ const cladeNameEl = document.getElementById('clade-name') as HTMLDivElement;
 const cladeMetaEl = document.getElementById('clade-meta') as HTMLDivElement;
 const cladeLineageEl = document.getElementById('clade-lineage') as HTMLDivElement;
 const selectionActionsEl = document.getElementById('selection-actions') as HTMLDivElement;
+const diveBtn = document.getElementById('dive-btn') as HTMLButtonElement;
 const walkLineageBtn = document.getElementById('walk-lineage-btn') as HTMLButtonElement;
 const jumpBtn = document.getElementById('jump-btn') as HTMLButtonElement;
 const setABtn = document.getElementById('set-a-btn') as HTMLButtonElement;
@@ -157,8 +225,8 @@ const barkMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.02,
 });
 
-const selectedMat = makeBarkHighlightMaterial(0xffe082, 0xf59e0b, 0.42);
-const lineageMat = makeBarkHighlightMaterial(0xfde68a, 0xd97706, 0.24);
+const selectedMat = makeBarkHighlightMaterial(0xffe082, 0xf59e0b, 0.50);
+const lineageMat = makeBarkHighlightMaterial(0xfde68a, 0xb45309, 0.13);
 const subtreeMat = makeBarkHighlightMaterial(0xa7f3d0, 0x10b981, 0.18);
 const hoverMat = makeBarkHighlightMaterial(0xe0f2fe, 0x38bdf8, 0.22);
 const mrcaSharedMat = makeBarkHighlightMaterial(0x86efac, 0x10b981, 0.34);
@@ -180,11 +248,41 @@ beaconRing.rotation.x = Math.PI / 2;
 mrcaBeaconGroup.add(beaconCore, beaconRing);
 scene.add(mrcaBeaconGroup);
 
+// Pulsing Golden 3D Quest Finish-Line Beacon (appears when ant approaches target species)
+const questBeaconGroup = new THREE.Group();
+questBeaconGroup.visible = false;
+const questBeaconCore = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.15, 0),
+  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 }),
+);
+const questBeaconRing = new THREE.Mesh(
+  new THREE.TorusGeometry(2.1, 0.18, 12, 36),
+  new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.88 }),
+);
+questBeaconRing.rotation.x = Math.PI / 2;
+questBeaconGroup.add(questBeaconCore, questBeaconRing);
+scene.add(questBeaconGroup);
+
+// Sleek Pulsing Golden Collar Ring marking the midpoint of the branch shown in the Info panel
+const selectionRingGroup = new THREE.Group();
+selectionRingGroup.visible = false;
+const selectionRingInner = new THREE.Mesh(
+  new THREE.TorusGeometry(1.04, 0.022, 10, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.84 }),
+);
+const selectionRingOuter = new THREE.Mesh(
+  new THREE.TorusGeometry(1.11, 0.011, 8, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.42 }),
+);
+selectionRingGroup.add(selectionRingInner, selectionRingOuter);
+scene.add(selectionRingGroup);
+const RING_Z_AXIS = new THREE.Vector3(0, 0, 1);
+
 // App State (initialized from URL query parameters if present)
 const initialUrlState = readUrlState();
 let currentDatasetUrl = initialUrlState.dataset ?? datasetSelect.value;
 let currentSeed = initialUrlState.seed ?? 42;
-let lengthMode: LengthMode = initialUrlState.lengthMode ?? 'organic';
+let lengthMode: LengthMode = initialUrlState.lengthMode ?? 'branchLength';
 let thicknessMode: ThicknessMode = initialUrlState.thicknessMode ?? 'depth';
 let colorMode: ColorMode = initialUrlState.colorMode ?? 'bark';
 let labelMode: LabelMode = initialUrlState.labels ?? 'lod';
@@ -192,7 +290,6 @@ let showFoliage = initialUrlState.foliage ?? true;
 let highlightSubtree = true;
 let pendingInitialCladeName = initialUrlState.clade ?? null;
 
-// Apply initial control states to DOM
 if ([...datasetSelect.options].some((o) => o.value === currentDatasetUrl)) {
   datasetSelect.value = currentDatasetUrl;
 } else {
@@ -220,7 +317,14 @@ function formatTimeOfDay(hours: number): string {
 }
 todReadout.textContent = formatTimeOfDay(environment.getTimeOfDay());
 
-// Tree & selection state
+function formatZoomScale(scale: number): string {
+  if (scale >= 1_000_000) return `${(scale / 1_000_000).toFixed(1)}M×`;
+  if (scale >= 1_000) return `${(scale / 1_000).toFixed(1)}k×`;
+  if (scale >= 100) return `${Math.round(scale)}×`;
+  return `${scale.toFixed(1)}×`;
+}
+
+// Classic tree state
 let currentRootClade: Clade | null = null;
 let allNamedClades: Clade[] = [];
 let trees: BuiltTree[] = [];
@@ -229,21 +333,41 @@ let hoveredClade: Clade | null = null;
 let mrcaA: Clade | null = null;
 let mrcaB: Clade | null = null;
 let activeMrca: MrcaResult | null = null;
+
+// Fractal Zoom mode state
+let fractalData: FractalTreeData | null = null;
+let fractalEngine: FractalTreeEngine | null = null;
+let selectedFractalId: number | null = null;
+let hoveredFractalId: number | null = null;
+let fractalMrcaA: number | null = null;
+let fractalMrcaB: number | null = null;
+let activeFractalMrca: FractalMrcaResult | null = null;
+
 let wikiAbort: AbortController | null = null;
 let toastTimer: number | null = null;
+
+function isFractalMode(): boolean {
+  return fractalEngine !== null && fractalData !== null;
+}
 
 function showToast(message: string): void {
   toastEl.textContent = message;
   toastEl.classList.remove('hidden');
   if (toastTimer !== null) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.add('hidden'), 2400);
+  toastTimer = window.setTimeout(() => toastEl.classList.add('hidden'), 2600);
 }
 
 function syncUrl(): string {
+  const activeCladeName = isFractalMode()
+    ? selectedFractalId !== null && fractalData
+      ? fractalData.names[selectedFractalId] || undefined
+      : undefined
+    : selectedClade?.name || undefined;
+
   return writeUrlState({
     dataset: currentDatasetUrl.startsWith('/') ? currentDatasetUrl : undefined,
     seed: currentSeed,
-    clade: selectedClade?.name || undefined,
+    clade: activeCladeName,
     lengthMode,
     thicknessMode,
     colorMode,
@@ -257,16 +381,111 @@ function syncUrl(): string {
 const explorer = new CladeExplorer(explorerTreeEl, explorerFilter, {
   onSelectClade: (clade, fly) => {
     selectClade(clade);
-    if (fly) jumpToClade(clade);
+    if (fly) {
+      if (tree2d.isActive()) tree2d.centerOnNode(clade.id);
+      else jumpToClade(clade);
+    }
   },
   onSetMrcaA: (clade) => setMrcaClade('A', clade),
   onSetMrcaB: (clade) => setMrcaClade('B', clade),
+  onSelectFractalNode: (nodeId, dive) => {
+    selectFractalNode(nodeId);
+    if (dive) {
+      if (tree2d.isActive()) tree2d.revealFractalNode(nodeId, true);
+      else fractalEngine?.startDiveToNode(nodeId);
+    }
+  },
+  onSetFractalMrcaA: (nodeId) => setFractalMrca('A', nodeId),
+  onSetFractalMrcaB: (nodeId) => setFractalMrca('B', nodeId),
 });
 
-// Raycasting
+// Interactive 2D Tree Canvas View (Phylogram + Radial Fan)
+function render2dBreadcrumbs(breadcrumbs: Array<{ id: number; name: string }>): void {
+  view2dBreadcrumbsEl.innerHTML = '';
+  const crumbs = breadcrumbs.slice(-5);
+  view2dRootBtn.classList.toggle('hidden', crumbs.length <= 1);
+  if (breadcrumbs.length > 5) {
+    const dots = document.createElement('span');
+    dots.className = 'crumb-sep';
+    dots.textContent = '… ›';
+    view2dBreadcrumbsEl.appendChild(dots);
+  }
+  crumbs.forEach((c, idx) => {
+    if (idx > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep';
+      sep.textContent = '›';
+      view2dBreadcrumbsEl.appendChild(sep);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `crumb-btn ${idx === crumbs.length - 1 ? 'current' : ''}`;
+    btn.textContent = c.name;
+    btn.title = `Focus 2D tree on ${c.name}`;
+    btn.addEventListener('click', () => {
+      tree2d.focusFractalNode(c.id);
+      selectFractalNode(c.id);
+    });
+    view2dBreadcrumbsEl.appendChild(btn);
+  });
+}
+
+const tree2d = new Tree2DView(canvas2d, {
+  onSelectFractal: (nodeId) => selectFractalNode(nodeId),
+  onSelectClassic: (clade) => selectClade(clade),
+  onFocusChange: (_focusId, breadcrumbs) => render2dBreadcrumbs(breadcrumbs),
+  onHover: (info) => {
+    if (info) {
+      showHoverTooltip(info.text, info.clientX, info.clientY);
+    } else {
+      hoverTooltipEl.classList.add('hidden');
+    }
+  },
+});
+tree2d.setLengthMode(lengthMode);
+tree2d.setColorMode(colorMode);
+tree2d.setHighlightSubtree(highlightSubtree);
+
+function setViewDimension(dim: '3d' | '2d'): void {
+  const to2d = dim === '2d';
+  view3dBtn.classList.toggle('active', !to2d);
+  view2dBtn.classList.toggle('active', to2d);
+
+  if (to2d) {
+    cameraRig.stopLineageTour();
+    if (questGame.active) stopSpeciesHunt();
+    if (cameraRig.getMode() === 'ant' || cameraRig.getMode() === 'fly') {
+      cameraRig.setMode('orbit');
+    }
+    fractalBarEl.classList.add('hidden');
+    view2dBarEl.classList.remove('hidden');
+    depth2dGroupEl.classList.toggle('hidden', !isFractalMode());
+    depth2dValEl.textContent = String(tree2d.getAutoDepth());
+    if (fractalData) {
+      render2dBreadcrumbs(fractalData.getNamedLineage(tree2d.getFractalFocusId()));
+    } else {
+      view2dBreadcrumbsEl.innerHTML = '';
+      view2dRootBtn.classList.add('hidden');
+    }
+    tree2d.setActive(true);
+    if (isFractalMode()) {
+      tree2d.setFractalSelection(selectedFractalId, activeFractalMrca);
+    } else {
+      tree2d.setClassicSelection(selectedClade, activeMrca);
+    }
+  } else {
+    tree2d.setActive(false);
+    view2dBarEl.classList.add('hidden');
+    if (isFractalMode()) {
+      fractalBarEl.classList.remove('hidden');
+    }
+  }
+}
+
+// Raycasting (supports both Classic and Fractal modes)
 const raycaster = new THREE.Raycaster();
 
-function raycastClade(ndc: THREE.Vector2): Clade | null {
+function raycastClassic(ndc: THREE.Vector2): Clade | null {
   const allPickables = trees.flatMap((t) => t.pickables);
   if (allPickables.length === 0) return null;
   raycaster.setFromCamera(ndc, camera);
@@ -279,14 +498,347 @@ function raycastClade(ndc: THREE.Vector2): Clade | null {
   return null;
 }
 
-// Unified Orbit + Free-Fly Camera Rig
+function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vector3 } | null {
+  if (!fractalEngine || fractalEngine.pickables.length === 0) return null;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(fractalEngine.pickables, false);
+  for (const hit of hits) {
+    if (!hit.object.visible) continue;
+    const id = hit.object.userData.fractalNodeId as number | undefined;
+    if (typeof id === 'number') {
+      return { id, point: hit.point.clone() };
+    }
+  }
+  return null;
+}
+
+function raycastFractal(ndc: THREE.Vector2): number | null {
+  return raycastFractalHit(ndc)?.id ?? null;
+}
+
+// Species Hunt Game State
+const questGame = new AntQuestGame();
+let showQuestTrailHint = false;
+let questTargetWiki: WikiSummary | null = null;
+let questWikiAbort: AbortController | null = null;
+let lastForkOptions: ForkOption[] | null = null;
+
+function getCurrentQuestProgress(branchId: number): QuestProgress | null {
+  if (!questGame.active) return null;
+  if (isFractalMode() && fractalData) {
+    return questGame.evaluateFractalProgress(fractalData, branchId);
+  }
+  if (currentRootClade && trees[0]) {
+    const rec = trees[0].branches.get(branchId);
+    if (rec) return questGame.evaluateClassicProgress(currentRootClade, rec.clade);
+  }
+  return null;
+}
+
+function updateQuestBeacon(): void {
+  if (!questGame.active || !questGame.target) {
+    questBeaconGroup.visible = false;
+    return;
+  }
+  const targetId = questGame.target.id;
+  if (isFractalMode() && fractalEngine) {
+    const tip = fractalEngine.getBranchWorldTip(targetId);
+    if (tip) {
+      questBeaconGroup.position.copy(tip.pos);
+      questBeaconGroup.scale.setScalar(Math.max(1.4, tip.radius * 5.0));
+      questBeaconGroup.visible = true;
+      return;
+    }
+  } else if (trees[0]) {
+    const rec = trees[0].branches.get(targetId);
+    if (rec) {
+      questBeaconGroup.position.copy(rec.endPos).add(trees[0].group.position);
+      questBeaconGroup.scale.setScalar(Math.max(1.8, rec.endRadius * 3.5));
+      questBeaconGroup.visible = true;
+      return;
+    }
+  }
+  questBeaconGroup.visible = false;
+}
+
+function updateQuestProgressUi(branchId: number): void {
+  if (!questGame.active || !questGame.target) return;
+
+  const progress = getCurrentQuestProgress(branchId);
+  const justWon = questGame.recordBranchVisit(branchId, progress);
+
+  questWrongEl.textContent = String(questGame.wrongTurns);
+  questHintsEl.textContent = String(questGame.hintsUsed);
+  questStreakEl.textContent = `Streak ${questGame.streak}`;
+
+  if (justWon) {
+    questTrailPill.className = 'quest-trail on-track';
+    questTrailPill.textContent = 'Target reached!';
+    showQuestVictory();
+    return;
+  }
+
+  if (progress) {
+    const hiddenCls = showQuestTrailHint ? '' : ' hidden';
+    if (progress.onTrack) {
+      questTrailPill.className = `quest-trail on-track${hiddenCls}`;
+      if (progress.stepsRemaining === 1) {
+        questTrailPill.textContent = 'Almost there! 1 branch away!';
+      } else {
+        questTrailPill.textContent = `On the right trail · ${progress.stepsRemaining} branches to go`;
+      }
+    } else {
+      questTrailPill.className = `quest-trail off-track${hiddenCls}`;
+      const plural = progress.backtrackSteps === 1 ? 'branch' : 'branches';
+      questTrailPill.textContent = `Off track · Backtrack ${progress.backtrackSteps} ${plural} to ${progress.divergenceName}`;
+    }
+  }
+
+  updateQuestBeacon();
+}
+
+function showQuestVictory(): void {
+  if (!questGame.target) return;
+  const stats = questGame.getStats();
+  questStreakEl.textContent = `Streak ${stats.streak}`;
+
+  const displayTitle = questTargetWiki?.title ?? questGame.target.scientificName;
+  victoryTitleEl.textContent = displayTitle;
+  victorySciEl.textContent =
+    displayTitle !== questGame.target.scientificName ? questGame.target.scientificName : '';
+
+  if (questTargetWiki?.thumbnailUrl) {
+    victoryThumbEl.src = questTargetWiki.thumbnailUrl;
+    victoryThumbEl.classList.remove('hidden');
+  } else {
+    victoryThumbEl.classList.add('hidden');
+  }
+
+  victoryStatsEl.innerHTML = `
+    <div class="victory-stat-box">Score<strong>${stats.score.toLocaleString()}</strong></div>
+    <div class="victory-stat-box">Time<strong>${formatTimer(stats.elapsedSeconds)}</strong></div>
+    <div class="victory-stat-box">Wrong Turns<strong>${stats.wrongTurns}</strong></div>
+    <div class="victory-stat-box">Hints Used<strong>${stats.hintsUsed}</strong></div>
+  `;
+
+  questVictoryEl.classList.remove('hidden');
+  showToast(`Found ${displayTitle}! Score: ${stats.score}`);
+}
+
+function startSpeciesHunt(): void {
+  const target =
+    isFractalMode() && fractalData
+      ? questGame.pickRandomTargetFromFractal(fractalData)
+      : currentRootClade
+        ? questGame.pickRandomTargetFromClassic(currentRootClade)
+        : null;
+
+  if (!target) {
+    showToast('No target species available in this dataset');
+    return;
+  }
+
+  // Reset tree, MRCA highlights, tours, and search cleanly before starting the hunt
+  if (tree2d.isActive()) setViewDimension('3d');
+  cameraRig.stopLineageTour();
+  clearMrca();
+  clearHover();
+  searchInput.value = '';
+  searchResultsEl.classList.add('hidden');
+
+  questGame.startRound(target);
+  questVictoryEl.classList.add('hidden');
+  questCardEl.classList.remove('hidden');
+  startQuestBtn.classList.add('active');
+
+  // Collapse left explorer drawer so Quest Card sits cleanly unobstructed
+  explorerDrawer.classList.add('collapsed');
+  toggleExplorerBtn.classList.remove('active');
+
+  // Populate initial scientific name while Wikipedia photo/common name loads
+  questTargetWiki = null;
+  questThumbEl.classList.add('hidden');
+  questCommonNameEl.textContent = target.scientificName;
+  questSciNameEl.textContent = '';
+  questDescEl.textContent = 'Loading clue & photo…';
+  questTimerEl.textContent = '0:00';
+  questWrongEl.textContent = '0';
+  questHintsEl.textContent = '0';
+  questStreakEl.textContent = `Streak ${questGame.streak}`;
+
+  if (questWikiAbort) questWikiAbort.abort();
+  const ctrl = new AbortController();
+  questWikiAbort = ctrl;
+  void fetchWikiSummary(target.scientificName, ctrl.signal)
+    .then((summary) => {
+      if (ctrl.signal.aborted || !questGame.active) return;
+      questTargetWiki = summary;
+      if (summary) {
+        questCommonNameEl.textContent = summary.title;
+        questSciNameEl.textContent =
+          summary.title.toLowerCase() !== target.scientificName.toLowerCase()
+            ? target.scientificName
+            : '';
+        questDescEl.textContent = summary.description || '';
+        if (summary.thumbnailUrl) {
+          questThumbEl.src = summary.thumbnailUrl;
+          questThumbEl.classList.remove('hidden');
+        }
+      } else {
+        questDescEl.textContent = 'Climb up the tree to find this species!';
+      }
+    })
+    .catch(() => {
+      if (!ctrl.signal.aborted) questDescEl.textContent = 'Climb up the tree to find this species!';
+    });
+
+  // Always reset to a fresh root tree at 1x and spawn the ant at the very bottom
+  if (fractalEngine) {
+    fractalEngine.resetToRoot();
+  }
+  if (cameraRig.getMode() !== 'ant') {
+    cameraRig.setMode('ant');
+  } else {
+    syncAntAdapter();
+    antController.spawnAtTreeBase();
+  }
+
+  updateQuestProgressUi(antController.getCurrentBranchId());
+  updateSelectionIndicator();
+}
+
+function stopSpeciesHunt(): void {
+  questGame.stop();
+  questCardEl.classList.add('hidden');
+  questVictoryEl.classList.add('hidden');
+  startQuestBtn.classList.remove('active');
+  questBeaconGroup.visible = false;
+  if (questWikiAbort) {
+    questWikiAbort.abort();
+    questWikiAbort = null;
+  }
+  renderForkOptions(lastForkOptions);
+}
+
+function triggerQuestHint(): void {
+  if (!questGame.active || questGame.won) return;
+  const branchId = antController.getCurrentBranchId();
+  const progress = getCurrentQuestProgress(branchId);
+  if (!progress) return;
+
+  const hintedId = questGame.useHint(progress);
+  questHintsEl.textContent = String(questGame.hintsUsed);
+
+  if (hintedId !== null) {
+    const nextName =
+      isFractalMode() && fractalData
+        ? fractalData.getDisplayName(hintedId)
+        : trees[0]?.branches.get(hintedId)?.clade.name || 'Next branch';
+    showToast(`Hint: Head toward ${nextName}!`);
+    renderForkOptions(lastForkOptions);
+  } else {
+    showToast(`Hint: Climb back down ${progress.backtrackSteps} fork(s) to ${progress.divergenceName}`);
+  }
+}
+
+// Ant Mode Controller
+function renderForkOptions(options: ForkOption[] | null): void {
+  lastForkOptions = options;
+  if (!options || options.length === 0) {
+    antForkBarEl.classList.add('hidden');
+    antForkOptionsEl.innerHTML = '';
+    return;
+  }
+
+  antForkOptionsEl.innerHTML = '';
+  options.forEach((opt, idx) => {
+    const isHinted = questGame.active && questGame.hintedBranchId === opt.id;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `fork-chip ${opt.isAimed ? 'aimed' : ''} ${isHinted ? 'hinted' : ''}`;
+
+    const keySpan = document.createElement('span');
+    keySpan.className = 'chip-key';
+    keySpan.textContent = isHinted ? '★' : String(idx + 1);
+    btn.appendChild(keySpan);
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = opt.name;
+    btn.appendChild(nameSpan);
+
+    if (!opt.isLeaf && opt.leafCount > 1) {
+      const countSpan = document.createElement('span');
+      countSpan.className = 'chip-count';
+      countSpan.textContent =
+        opt.leafCount >= 1000 ? `${(opt.leafCount / 1000).toFixed(1)}k` : String(opt.leafCount);
+      btn.appendChild(countSpan);
+    }
+
+    btn.addEventListener('click', () => antController.chooseForkBranch(opt.id));
+    antForkOptionsEl.appendChild(btn);
+  });
+
+  antForkBarEl.classList.remove('hidden');
+}
+
+const antController = new AntController(camera, canvas, {
+  onEnterBranch: (branch) => {
+    if (isFractalMode()) {
+      selectFractalNode(branch.id);
+    } else if (trees[0]) {
+      const rec = trees[0].branches.get(branch.id);
+      if (rec) selectClade(rec.clade);
+    }
+    if (questGame.active) {
+      updateQuestProgressUi(branch.id);
+    }
+  },
+  onReachLeaf: (branch) => {
+    if (questGame.active && questGame.target && branch.id === questGame.target.id) {
+      updateQuestProgressUi(branch.id);
+    } else {
+      showToast(`Ant reached ${branch.name}!`);
+    }
+  },
+  onForkOptionsChange: renderForkOptions,
+});
+scene.add(antController.group);
+
+function syncAntAdapter(): void {
+  if (fractalEngine) {
+    antController.setAdapter(fractalEngine.createCrawlAdapter());
+  } else if (trees[0]) {
+    antController.setAdapter(trees[0].createCrawlAdapter());
+  } else {
+    antController.setAdapter(null);
+  }
+}
+
+// Unified Orbit + Free-Fly + Ant Camera Rig
 const cameraRig = new CameraRig(camera, canvas, {
   onModeChange: (mode: CameraMode) => {
     modeOrbitBtn.classList.toggle('active', mode === 'orbit');
     modeFlyBtn.classList.toggle('active', mode === 'fly');
+    modeAntBtn.classList.toggle('active', mode === 'ant');
     flyHintEl.classList.toggle('hidden', mode !== 'fly' || cameraRig.isPointerLocked);
+    antHintEl.classList.toggle('hidden', mode !== 'ant');
     crosshairEl.classList.toggle('visible', mode === 'fly' && cameraRig.isPointerLocked);
     hoverTooltipEl.classList.toggle('crosshair-mode', mode === 'fly');
+
+    if (mode === 'ant') {
+      clearHover();
+      fractalEngine?.cancelDive();
+      if (fractalEngine) {
+        fractalEngine.resetToRoot();
+      }
+      syncAntAdapter();
+      antController.setActive(true);
+      showToast('Ant Mode — W/S crawl, A/D steer, 1–5 pick fork');
+    } else {
+      antController.setActive(false);
+      if (questGame.active) stopSpeciesHunt();
+    }
+    updateSelectionIndicator();
   },
   onPointerLockChange: (locked) => {
     crosshairEl.classList.toggle('visible', locked);
@@ -295,46 +847,258 @@ const cameraRig = new CameraRig(camera, canvas, {
       searchResultsEl.classList.add('hidden');
       searchInput.blur();
     } else {
-      setHoveredClade(null, 0, 0);
+      clearHover();
     }
   },
+  onManualInput: () => {
+    fractalEngine?.cancelDive();
+  },
   onPickAtNdc: (ndc) => {
-    const clade = raycastClade(ndc);
-    if (clade) {
-      selectClade(clade);
+    if (isFractalMode()) {
+      const hit = raycastFractalHit(ndc);
+      if (hit !== null) {
+        selectFractalNode(hit.id);
+        const tip = fractalEngine?.getBranchWorldTip(hit.id);
+        if (tip) cameraRig.focusOrbitTarget(tip.pos);
+      }
+    } else {
+      const clade = raycastClassic(ndc);
+      if (clade) selectClade(clade);
     }
+  },
+  onDoubleClickAtNdc: (ndc) => {
+    if (!isFractalMode() || !fractalEngine) return;
+    const id = raycastFractal(ndc);
+    if (id !== null) {
+      selectFractalNode(id);
+      fractalEngine.startDiveToNode(id);
+    }
+  },
+  onZoomTargetAtNdc: (ndc) => {
+    if (isFractalMode() && fractalEngine) {
+      const hit = raycastFractalHit(ndc);
+      if (hit) {
+        const tip = fractalEngine.getBranchWorldTip(hit.id);
+        return tip ? tip.pos : hit.point;
+      }
+      // Forgiving magnetic lock onto the closest bud/branch near the cursor ray
+      raycaster.setFromCamera(ndc, camera);
+      const near = fractalEngine.findClosestPointToRay(raycaster.ray);
+      return near ? near.point : null;
+    }
+    return null;
+  },
+  getFlySpeedScale: () => {
+    if (!isFractalMode() || !fractalEngine) return 1.0;
+    const nearest = fractalEngine.getNearestDistance(camera.position);
+    return THREE.MathUtils.clamp(nearest / 75, 0.22, 1.35);
   },
   onHoverAtNdc: (ndc, clientX, clientY) => {
     if (!ndc) {
-      setHoveredClade(null, 0, 0);
+      clearHover();
       return;
     }
-    const clade = raycastClade(ndc);
-    setHoveredClade(clade, clientX, clientY);
+    if (isFractalMode()) {
+      const id = raycastFractal(ndc);
+      setHoveredFractal(id, clientX, clientY);
+    } else {
+      const clade = raycastClassic(ndc);
+      setHoveredClassic(clade, clientX, clientY);
+    }
   },
   onRegenerate: () => {
     currentSeed = randomSeed();
     seedInput.value = String(currentSeed);
-    rebuildPrimaryTree();
+    if (fractalEngine) {
+      fractalEngine.setSeed(currentSeed);
+      frameFractalFocus();
+    } else {
+      rebuildPrimaryTree();
+    }
     syncUrl();
   },
-  onPlantSubtree: plantSubtree,
-  onJumpToSelected: () => jumpToClade(selectedClade),
+  onPlantSubtree: () => {
+    if (isFractalMode()) {
+      showToast('Plant Subtree is for single-tree datasets — double-click any bud to dive in!');
+      return;
+    }
+    plantSubtree();
+  },
+  onJumpToSelected: () => {
+    if (isFractalMode()) {
+      if (selectedFractalId !== null && fractalEngine) {
+        fractalEngine.startDiveToNode(selectedFractalId);
+      }
+    } else {
+      jumpToClade(selectedClade);
+    }
+  },
 });
 
-// Branch Material & Glow State Engine
-function refreshHighlights(): void {
-  // 1. Reset every branch to its mode-appropriate base material
+function clearHover(): void {
+  if (hoveredClade !== null) {
+    hoveredClade = null;
+    refreshClassicHighlights();
+  }
+  if (hoveredFractalId !== null) {
+    hoveredFractalId = null;
+    fractalEngine?.setHover(null);
+  }
+  hoverTooltipEl.classList.add('hidden');
+  canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'grab' : 'default';
+}
+
+function setHoveredClassic(clade: Clade | null, clientX: number, clientY: number): void {
+  if (clade !== hoveredClade) {
+    hoveredClade = clade;
+    refreshClassicHighlights();
+  }
+  if (clade) {
+    const title = clade.name || 'Unnamed clade';
+    const sub = clade.children.length === 0 ? 'species' : `${clade.leafCount} species`;
+    showHoverTooltip(`${title} · ${sub}`, clientX, clientY);
+  } else {
+    hoverTooltipEl.classList.add('hidden');
+    canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'grab' : 'default';
+  }
+}
+
+function setHoveredFractal(id: number | null, clientX: number, clientY: number): void {
+  if (id !== hoveredFractalId) {
+    hoveredFractalId = id;
+    fractalEngine?.setHover(id);
+  }
+  if (id !== null && fractalData) {
+    const title = fractalData.getDisplayName(id);
+    const leaves = fractalData.leafCounts[id];
+    const ageMa = fractalData.getAgeMa(id);
+    const ageTag = ageMa !== null && ageMa > 0.05 ? ` · ~${formatMa(ageMa)}` : '';
+    const sub = fractalData.isLeaf(id)
+      ? `${fractalData.unitSingular}${ageTag}`
+      : `${leaves.toLocaleString()} ${fractalData.unitLabel}${ageTag} · double-click to dive`;
+    showHoverTooltip(`${title} · ${sub}`, clientX, clientY);
+  } else {
+    hoverTooltipEl.classList.add('hidden');
+    canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'grab' : 'default';
+  }
+}
+
+function showHoverTooltip(text: string, clientX: number, clientY: number): void {
+  hoverTooltipEl.textContent = text;
+  hoverTooltipEl.style.left = `${clientX}px`;
+  hoverTooltipEl.style.top = `${clientY}px`;
+  hoverTooltipEl.classList.remove('hidden');
+  canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'pointer' : 'default';
+}
+
+// Geological Era & Time-Altitude Badge
+function updateGeoEraBadge(ageMa: number | null): void {
+  if (ageMa === null) {
+    geoEraBadge.classList.add('hidden');
+    return;
+  }
+  const p = getGeologicalPeriod(ageMa);
+  geoEraDot.style.background = p.color;
+  geoEraDot.style.color = p.color;
+  geoEraBadge.style.borderColor = `${p.color}88`;
+  geoEraText.textContent = `${p.period} · ${formatMa(ageMa)}`;
+  geoEraBadge.title = `${p.era} Era — ${p.period} (${p.tagline})`;
+  geoEraBadge.classList.remove('hidden');
+}
+
+// Fractal Status & Breadcrumb HUD
+function updateFractalHud(status: FractalStatus): void {
+  fractalZoomBadge.textContent = `Zoom ${formatZoomScale(status.zoomScale)}`;
+  fractalLiveBadge.textContent = `${status.activeBranchCount} live branches`;
+  if (selectedFractalId === null && !antController.isActive()) {
+    updateGeoEraBadge(status.focusAgeMa);
+  }
+
+  // Smoothly hide ground terrain when zoomed deep inside the fractal canopy
+  const atRoot = status.zoomDepth === 0;
+  environment.terrain.visible = atRoot;
+  cameraRig.setFreeOrbitPolar(!atRoot);
+
+  // Render clickable ancestor breadcrumbs
+  fractalBreadcrumbsEl.innerHTML = '';
+  const crumbs = status.breadcrumbs.slice(-6); // keep bar tidy on deep dives
+  if (status.breadcrumbs.length > 6) {
+    const dots = document.createElement('span');
+    dots.className = 'crumb-sep';
+    dots.textContent = '… ›';
+    fractalBreadcrumbsEl.appendChild(dots);
+  }
+
+  crumbs.forEach((c, idx) => {
+    if (idx > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep';
+      sep.textContent = '›';
+      fractalBreadcrumbsEl.appendChild(sep);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `crumb-btn ${idx === crumbs.length - 1 ? 'current' : ''}`;
+    btn.textContent = c.name;
+    btn.title = `Focus ${c.name}`;
+    btn.addEventListener('click', () => {
+      if (!fractalEngine) return;
+      fractalEngine.jumpFocusToNode(c.id);
+      selectFractalNode(c.id);
+      frameFractalFocus();
+    });
+    fractalBreadcrumbsEl.appendChild(btn);
+  });
+}
+
+function frameFractalFocus(): void {
+  if (fractalEngine) {
+    fractalEngine.group.updateWorldMatrix(true, true);
+    const box = new THREE.Box3();
+    for (const child of fractalEngine.group.children) {
+      // Frame tightly around branch meshes (exclude sprites & foliage puffs from inflating distance)
+      if (child instanceof THREE.Mesh && child.userData.isBranch) {
+        box.expandByObject(child);
+      }
+    }
+    if (!box.isEmpty()) {
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+
+      // Leave modest headroom for top HUD bar while keeping the tree large, bold, and crisp
+      const target = new THREE.Vector3(center.x, center.y + size.y * 0.05, center.z);
+      const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * camera.aspect);
+      const horizSpan = Math.max(size.x, size.z);
+      const distV = (size.y * 0.62) / Math.tan(vFovRad * 0.5);
+      const distH = (horizSpan * 0.74) / Math.tan(hFovRad * 0.5);
+      const dist = THREE.MathUtils.clamp(Math.max(distV, distH, 165), 180, 540);
+
+      cameraRig.orbit.target.copy(target);
+      camera.position.set(target.x + dist * 0.28, target.y + size.y * 0.10, target.z + dist * 0.96);
+      camera.lookAt(cameraRig.orbit.target);
+      if (cameraRig.getMode() === 'orbit') cameraRig.orbit.update();
+      return;
+    }
+  }
+  cameraRig.orbit.target.set(0, 108, 0);
+  camera.position.set(85, 138, 310);
+  camera.lookAt(cameraRig.orbit.target);
+  if (cameraRig.getMode() === 'orbit') cameraRig.orbit.update();
+}
+
+// Classic Branch Highlight Engine
+function refreshClassicHighlights(): void {
   for (const t of trees) {
     for (const rec of t.branches.values()) {
       rec.mesh.material = rec.baseMaterial;
     }
   }
-
   const primaryTree = trees[0];
   if (!primaryTree) return;
 
-  // 2. Apply MRCA dual-lineage glow OR standard selection lineage/subtree glow
   if (activeMrca) {
     for (const c of activeMrca.sharedPath) {
       const rec = primaryTree.branches.get(c.id);
@@ -352,8 +1116,7 @@ function refreshHighlights(): void {
     if (mrcaRec) {
       mrcaRec.mesh.material = selectedMat;
       mrcaBeaconGroup.position.copy(mrcaRec.endPos).add(primaryTree.group.position);
-      const beaconScale = Math.max(1.8, mrcaRec.endRadius * 1.45);
-      mrcaBeaconGroup.scale.setScalar(beaconScale);
+      mrcaBeaconGroup.scale.setScalar(Math.max(1.8, mrcaRec.endRadius * 1.45));
       mrcaBeaconGroup.visible = true;
     } else {
       mrcaBeaconGroup.visible = false;
@@ -376,7 +1139,6 @@ function refreshHighlights(): void {
     }
   }
 
-  // 3. Apply subtle hover highlight if hovering a different clade
   if (hoveredClade && hoveredClade.id !== selectedClade?.id) {
     for (const t of trees) {
       const rec = t.branches.get(hoveredClade.id);
@@ -385,41 +1147,51 @@ function refreshHighlights(): void {
   }
 }
 
-function setHoveredClade(clade: Clade | null, clientX: number, clientY: number): void {
-  if (clade !== hoveredClade) {
-    hoveredClade = clade;
-    refreshHighlights();
-  }
-
-  if (clade) {
-    const title = clade.name || 'Unnamed clade';
-    const sub = clade.children.length === 0 ? 'species' : `${clade.leafCount} species`;
-    hoverTooltipEl.textContent = `${title} · ${sub}`;
-    hoverTooltipEl.style.left = `${clientX}px`;
-    hoverTooltipEl.style.top = `${clientY}px`;
-    hoverTooltipEl.classList.remove('hidden');
-    canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'pointer' : 'default';
-  } else {
-    hoverTooltipEl.classList.add('hidden');
-    canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'grab' : 'default';
-  }
+// Wikipedia Info Drawer
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => {
+    const map: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return map[ch] ?? ch;
+  });
 }
 
-// Wikipedia Info Drawer
+let currentNodeGloss: string | null = null;
+
 function renderWikiState(state: 'empty' | 'loading' | 'none' | WikiSummary, cladeName?: string): void {
   wikiCardEl.innerHTML = '';
 
+  if (currentNodeGloss) {
+    const glossEl = document.createElement('div');
+    glossEl.className = 'wiki-gloss-callout';
+    glossEl.textContent = currentNodeGloss;
+    wikiCardEl.appendChild(glossEl);
+  }
+
   if (state === 'empty') {
-    wikiCardEl.innerHTML =
-      '<div class="wiki-empty">Select any branch or species to view its Wikipedia summary and photo.</div>';
+    if (!currentNodeGloss) {
+      wikiCardEl.innerHTML =
+        '<div class="wiki-empty">Select any branch or leaf to view its summary and photo.</div>';
+    }
     return;
   }
   if (state === 'loading') {
-    wikiCardEl.innerHTML = `<div class="wiki-empty">Fetching Wikipedia summary for <strong>${escapeHtml(cladeName ?? '')}</strong>…</div>`;
+    const el = document.createElement('div');
+    el.className = 'wiki-empty';
+    el.innerHTML = `Fetching Wikipedia summary for <strong>${escapeHtml(cladeName ?? '')}</strong>…`;
+    wikiCardEl.appendChild(el);
     return;
   }
   if (state === 'none') {
-    wikiCardEl.innerHTML = `<div class="wiki-empty">No Wikipedia article found for <strong>${escapeHtml(cladeName || 'this clade')}</strong>.</div>`;
+    const el = document.createElement('div');
+    el.className = 'wiki-empty';
+    el.innerHTML = `No Wikipedia article found for <strong>${escapeHtml(cladeName || 'this item')}</strong>.`;
+    wikiCardEl.appendChild(el);
     return;
   }
 
@@ -457,50 +1229,123 @@ function renderWikiState(state: 'empty' | 'loading' | 'none' | WikiSummary, clad
   wikiCardEl.appendChild(linkEl);
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => {
-    const map: Record<string, string> = {
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    };
-    return map[ch] ?? ch;
-  });
-}
-
-function loadWikiForClade(clade: Clade | null): void {
+function loadWikiByName(name: string | null, gloss: string | null = null): void {
+  currentNodeGloss = gloss;
   if (wikiAbort) {
     wikiAbort.abort();
     wikiAbort = null;
   }
-  if (!clade || !clade.name) {
-    renderWikiState(clade ? 'none' : 'empty', clade?.name);
+  if (!name) {
+    renderWikiState('empty');
     return;
   }
 
   const controller = new AbortController();
   wikiAbort = controller;
-  renderWikiState('loading', clade.name);
+  renderWikiState('loading', name);
 
-  void fetchWikiSummary(clade.name, controller.signal)
+  void fetchWikiSummary(name, controller.signal)
     .then((summary) => {
       if (controller.signal.aborted) return;
-      renderWikiState(summary ?? 'none', clade.name);
+      renderWikiState(summary ?? 'none', name);
     })
     .catch(() => {
       // Aborted or offline
     });
 }
 
-// Selection & MRCA Logic
+// Live indicator linking the Info panel to its exact highlighted 3D branch & halo ring
+function updateSelectionIndicator(): void {
+  const inAnt = antController.isActive();
+  const antBranchId = antController.getCurrentBranchId();
+
+  if (isFractalMode() && fractalData && fractalEngine) {
+    if (selectedFractalId === null) {
+      wikiSourcePillEl.classList.add('hidden');
+      selectionRingGroup.visible = false;
+      return;
+    }
+
+    const displayName = fractalData.getDisplayName(selectedFractalId);
+    const directName = fractalData.names[selectedFractalId];
+    const fallbackName = !directName
+      ? fractalData.names[fractalData.getNearestNamedAncestor(selectedFractalId)]
+      : null;
+    const labelWithWiki =
+      fallbackName && fallbackName !== displayName
+        ? `${displayName} (info: ${fallbackName})`
+        : displayName;
+
+    const isOnAntBranch = inAnt && selectedFractalId === antBranchId;
+    if (inAnt) {
+      wikiSourceTextEl.textContent = isOnAntBranch
+        ? `On branch: ${labelWithWiki}`
+        : `Viewing: ${labelWithWiki}`;
+      wikiSourceBackBtn.classList.toggle('hidden', isOnAntBranch);
+    } else {
+      wikiSourceTextEl.textContent = `Gold highlight: ${labelWithWiki}`;
+      wikiSourceBackBtn.classList.add('hidden');
+    }
+    wikiSourcePillEl.title = `Highlighted in gold with glowing collar ring on the 3D tree: ${labelWithWiki}`;
+    wikiSourcePillEl.classList.remove('hidden');
+
+    const mid = fractalEngine.getBranchWorldMid(selectedFractalId);
+    if (mid && !activeFractalMrca) {
+      selectionRingGroup.position.copy(mid.pos);
+      selectionRingGroup.quaternion.setFromUnitVectors(RING_Z_AXIS, mid.tangent);
+      selectionRingGroup.scale.setScalar(Math.max(0.35, mid.radius));
+      selectionRingGroup.visible = true;
+    } else {
+      selectionRingGroup.visible = false;
+    }
+    return;
+  }
+
+  if (selectedClade && trees[0]) {
+    const name = selectedClade.name || `Clade #${selectedClade.id}`;
+    const isOnAntBranch = inAnt && selectedClade.id === antBranchId;
+    if (inAnt) {
+      wikiSourceTextEl.textContent = isOnAntBranch ? `On branch: ${name}` : `Viewing: ${name}`;
+      wikiSourceBackBtn.classList.toggle('hidden', isOnAntBranch);
+    } else {
+      wikiSourceTextEl.textContent = `Gold highlight: ${name}`;
+      wikiSourceBackBtn.classList.add('hidden');
+    }
+    wikiSourcePillEl.title = `Highlighted in gold with glowing collar ring on the 3D tree: ${name}`;
+    wikiSourcePillEl.classList.remove('hidden');
+
+    const rec = trees[0].branches.get(selectedClade.id);
+    if (rec && !activeMrca) {
+      selectionRingGroup.position.copy(rec.midPos).add(trees[0].group.position);
+      const tan = new THREE.Vector3().subVectors(rec.endPos, rec.midPos);
+      if (tan.lengthSq() > 1e-6) {
+        selectionRingGroup.quaternion.setFromUnitVectors(RING_Z_AXIS, tan.normalize());
+      }
+      const midR = (rec.curveParams.bodyRadius + rec.endRadius) * 0.5;
+      selectionRingGroup.scale.setScalar(Math.max(0.4, midR));
+      selectionRingGroup.visible = true;
+    } else {
+      selectionRingGroup.visible = false;
+    }
+    return;
+  }
+
+  wikiSourcePillEl.classList.add('hidden');
+  selectionRingGroup.visible = false;
+}
+
+// Classic Selection & MRCA
 function selectClade(clade: Clade | null): void {
   selectedClade = clade;
   explorer.setSelected(clade);
-  refreshHighlights();
-  loadWikiForClade(clade);
+  refreshClassicHighlights();
+  tree2d.setClassicSelection(clade, activeMrca);
+  loadWikiByName(clade?.name || null);
+  updateSelectionIndicator();
   syncUrl();
+
+  diveBtn.classList.add('hidden');
+  walkLineageBtn.classList.remove('hidden');
 
   if (!clade) {
     cladeNameEl.textContent = 'Click on a branch or species to inspect';
@@ -520,12 +1365,8 @@ function selectClade(clade: Clade | null): void {
     parts.push(`${countLeaves(clade)} species`);
     parts.push(`${clade.children.length} direct branches`);
   }
-  if (clade.branchLength !== null) {
-    parts.push(`length ${clade.branchLength.toFixed(3)}`);
-  }
-  if (clade.confidence !== null) {
-    parts.push(`bootstrap ${clade.confidence}%`);
-  }
+  if (clade.branchLength !== null) parts.push(`length ${clade.branchLength.toFixed(3)}`);
+  if (clade.confidence !== null) parts.push(`bootstrap ${clade.confidence}%`);
   cladeMetaEl.textContent = parts.join(' · ');
 
   const lineage = getLineage(clade);
@@ -539,9 +1380,7 @@ function setMrcaClade(slot: 'A' | 'B', clade: Clade): void {
   mrcaALabel.textContent = mrcaA ? mrcaA.name || `Clade #${mrcaA.id}` : 'Not set';
   mrcaBLabel.textContent = mrcaB ? mrcaB.name || `Clade #${mrcaB.id}` : 'Not set';
   mrcaClearBtn.classList.toggle('hidden', !mrcaA && !mrcaB);
-  explorer.setMrcaPins(mrcaA, mrcaB);
-
-  // Open Info & MRCA tab so user sees the comparison immediately
+  explorer.setMrcaPins(mrcaA?.id ?? null, mrcaB?.id ?? null);
   openRightTab('info');
 
   if (mrcaA && mrcaB) {
@@ -556,13 +1395,239 @@ function setMrcaClade(slot: 'A' | 'B', clade: Clade): void {
     }
     mrcaResultMeta.textContent = metaParts.join(' · ');
     mrcaResultBox.classList.remove('hidden');
-    refreshHighlights();
+    refreshClassicHighlights();
+    tree2d.setClassicSelection(selectedClade, activeMrca);
     frameMrca();
   } else {
     activeMrca = null;
     mrcaResultBox.classList.add('hidden');
-    refreshHighlights();
+    refreshClassicHighlights();
+    tree2d.setClassicSelection(selectedClade, null);
     showToast(`Pinned Clade ${slot}: ${clade.name || 'Unnamed'}`);
+  }
+}
+
+// Fractal Selection & MRCA
+function selectFractalNode(nodeId: number | null): void {
+  selectedFractalId = nodeId;
+  explorer.setSelectedFractal(nodeId);
+  fractalEngine?.setSelection(nodeId, activeFractalMrca);
+  tree2d.setFractalSelection(nodeId, activeFractalMrca);
+  syncUrl();
+
+  walkLineageBtn.classList.add('hidden');
+
+  if (nodeId === null || !fractalData) {
+    const countStr = fractalData ? fractalData.speciesCount.toLocaleString() : '';
+    cladeNameEl.textContent = fractalData
+      ? `Zoom into any leafy canopy, or search ${countStr} ${fractalData.unitLabel}`
+      : 'Click on a branch to inspect';
+    cladeMetaEl.textContent = '';
+    cladeLineageEl.textContent = '';
+    selectionActionsEl.classList.add('hidden');
+    diveBtn.classList.add('hidden');
+    loadWikiByName(null, null);
+    updateSelectionIndicator();
+    if (fractalData && fractalEngine) {
+      updateGeoEraBadge(fractalData.getAgeMa(fractalEngine.getFocusRootId()));
+    }
+    return;
+  }
+
+  selectionActionsEl.classList.remove('hidden');
+  diveBtn.classList.remove('hidden');
+  const singularCap =
+    fractalData.unitSingular.charAt(0).toUpperCase() + fractalData.unitSingular.slice(1);
+  diveBtn.textContent = fractalData.isLeaf(nodeId) ? `Dive to ${singularCap}` : 'Dive In';
+
+  const displayName = fractalData.getDisplayName(nodeId);
+  cladeNameEl.textContent = displayName;
+
+  const rank = fractalData.ranks[nodeId];
+  const leaves = fractalData.leafCounts[nodeId];
+  const ageMa = fractalData.getAgeMa(nodeId);
+  const branchLen = fractalData.getBranchMa(nodeId);
+  const conf = fractalData.getConfidence(nodeId);
+  const gloss = fractalData.getGloss(nodeId);
+
+  updateGeoEraBadge(ageMa);
+
+  const metaParts: string[] = [];
+  if (rank && rank !== 'group') metaParts.push(rank);
+  metaParts.push(
+    fractalData.isLeaf(nodeId)
+      ? singularCap
+      : `${leaves.toLocaleString()} ${fractalData.unitLabel}`,
+  );
+  if (ageMa !== null) {
+    const period = getGeologicalPeriod(ageMa);
+    metaParts.push(
+      ageMa <= 0.05
+        ? 'Present (0 Ma)'
+        : `~${formatMa(ageMa)} (${period.period})`,
+    );
+  }
+  if (branchLen !== null && branchLen > 0) {
+    if (fractalData.distanceUnit === 'compression') {
+      metaParts.push(`zlib edge ${branchLen.toFixed(3)}`);
+    } else if (branchLen > 0.05) {
+      metaParts.push(`branch +${formatMa(branchLen)}`);
+    }
+  }
+  if (conf !== null) {
+    metaParts.push(`support ${conf}%`);
+  }
+  if (gloss) {
+    metaParts.push(gloss);
+  }
+  cladeMetaEl.textContent = metaParts.join(' · ');
+
+  const lineage = fractalData.getNamedLineage(nodeId).map((x) => x.name);
+  cladeLineageEl.textContent = lineage.join(' › ');
+
+  // For languages/words, clean up Wiki lookup (e.g. append " language" for pure language leaves if needed, or strip parenthetical)
+  let wikiLookupName =
+    fractalData.names[nodeId] ||
+    fractalData.names[fractalData.getNearestNamedAncestor(nodeId)] ||
+    null;
+  if (wikiLookupName && fractalData.unitLabel === 'languages' && fractalData.isLeaf(nodeId)) {
+    wikiLookupName = `${wikiLookupName} language`;
+  } else if (wikiLookupName && wikiLookupName.startsWith('*')) {
+    // Reconstructed PIE root like "*bʰer- ('to carry')": gloss card already has the full etymology!
+    wikiLookupName = 'Proto-Indo-European root';
+  }
+  loadWikiByName(wikiLookupName, gloss);
+  updateSelectionIndicator();
+}
+
+function setFractalMrca(slot: 'A' | 'B', nodeId: number): void {
+  if (!fractalData || !fractalEngine) return;
+  if (slot === 'A') fractalMrcaA = nodeId;
+  else fractalMrcaB = nodeId;
+
+  mrcaALabel.textContent = fractalMrcaA !== null ? fractalData.getDisplayName(fractalMrcaA) : 'Not set';
+  mrcaBLabel.textContent = fractalMrcaB !== null ? fractalData.getDisplayName(fractalMrcaB) : 'Not set';
+  mrcaClearBtn.classList.toggle('hidden', fractalMrcaA === null && fractalMrcaB === null);
+  explorer.setMrcaPins(fractalMrcaA, fractalMrcaB);
+  openRightTab('info');
+
+  if (fractalMrcaA !== null && fractalMrcaB !== null) {
+    activeFractalMrca = fractalData.findMrca(fractalMrcaA, fractalMrcaB);
+    const mrcaId = activeFractalMrca.mrca;
+    mrcaAncestorName.textContent = fractalData.getDisplayName(mrcaId);
+
+    const stepSummary = `${activeFractalMrca.pathToA.length} steps to A · ${activeFractalMrca.pathToB.length} steps to B`;
+    if (activeFractalMrca.divergenceMa !== null) {
+      const divMa = activeFractalMrca.divergenceMa;
+      const period = getGeologicalPeriod(divMa);
+      const totalDist = activeFractalMrca.evolutionaryDistanceMa ?? divMa * 2;
+      const dateSource = fractalData.hasRealDates ? 'Molecular divergence' : 'Calibrated divergence';
+      const cousin = estimateFractalCousinship(
+        fractalData,
+        activeFractalMrca,
+        fractalMrcaA,
+        fractalMrcaB,
+      );
+      let cousinHtml = '';
+      if (cousin) {
+        const fmtYr = (y: number) => (y < 2 ? y.toFixed(1) : y < 10 ? y.toFixed(1).replace(/\.0$/, '') : String(Math.round(y)));
+        const fasterIsB = cousin.generationsB >= cousin.generationsA;
+        const fasterName = fasterIsB ? cousin.nameB : cousin.nameA;
+        const slowerName = fasterIsB ? cousin.nameA : cousin.nameB;
+        const removedExplainer =
+          !cousin.isDirectAncestor && cousin.timesRemoved >= 100
+            ? `<div><strong>Why removed?</strong> ${escapeHtml(fasterName)} had ~${escapeHtml(cousin.timesRemovedLabel)} more generations than ${escapeHtml(slowerName)} since ${escapeHtml(cousin.mrcaName)} due to shorter average generation times.</div>`
+            : '';
+
+        cousinHtml =
+          `<div class="mrca-cousin-row">` +
+          `<span class="mrca-cousin-line">Est. ${escapeHtml(cousin.headline)}</span>` +
+          `<button id="mrca-cousin-info-btn" class="mrca-info-btn" type="button" aria-expanded="false" aria-controls="mrca-cousin-details" title="How is cousinship calculated?">i</button>` +
+          `</div>` +
+          `<div id="mrca-cousin-details" class="mrca-cousin-details hidden">` +
+          `<div class="calc-formula">Cousin = min(gen A, gen B) &minus; 1<br/>Removed = |gen A &minus; gen B|</div>` +
+          `<div class="calc-lineages">` +
+          `<div><strong>A (${escapeHtml(cousin.nameA)}):</strong> ~${escapeHtml(cousin.generationsALabel)} gens (avg ~${fmtYr(cousin.avgGenYrA)} yr/gen; ~${fmtYr(cousin.mrcaGenYr)} &rarr; ${fmtYr(cousin.endGenYrA)} yr)</div>` +
+          `<div><strong>B (${escapeHtml(cousin.nameB)}):</strong> ~${escapeHtml(cousin.generationsBLabel)} gens (avg ~${fmtYr(cousin.avgGenYrB)} yr/gen; ~${fmtYr(cousin.mrcaGenYr)} &rarr; ${fmtYr(cousin.endGenYrB)} yr)</div>` +
+          `</div>` +
+          removedExplainer +
+          `<div class="calc-section">` +
+          `<div class="calc-heading">How yr/gen is estimated</div>` +
+          `<ul class="calc-list">` +
+          `<li><strong>Clade table:</strong> Matches each node's nearest named species, genus, or clade to typical parent-age generation lengths (Pacifici et al. 2013, Bird et al. 2020, IUCN)&mdash;e.g. ~1.5 yr for early placental mammals vs. ~25 yr for modern <em>Homo sapiens</em>.</li>` +
+          `<li><strong>Branch-by-branch integration:</strong> Instead of dividing total time by modern generation length, each branch integrates <code>&Delta;t &middot; ln(G<sub>2</sub>/G<sub>1</sub>) / (G<sub>2</sub> &minus; G<sub>1</sub>)</code> as generation length shifts linearly from parent (G<sub>1</sub>) to child (G<sub>2</sub>).</li>` +
+          `<li><strong>Why the average looks low:</strong> Generations add up as <code>1/G</code>, so millions of years spent as small, fast-breeding ancestors contribute far more generations than recent long-lived lineages.</li>` +
+          `</ul>` +
+          `<div class="calc-note">Order-of-magnitude estimate: unnamed internal nodes inherit their nearest named clade's value, and deep fossil stems are estimated from body size rather than direct measurements.</div>` +
+          `</div>` +
+          `</div>`;
+      }
+      mrcaResultMeta.innerHTML =
+        `<span class="mrca-time-highlight">${dateSource}: ~${escapeHtml(formatMa(divMa))} (${escapeHtml(period.period)})</span>` +
+        cousinHtml +
+        `Total evolutionary distance: ~${escapeHtml(formatMa(totalDist))} · ${escapeHtml(stepSummary)}`;
+
+      const infoBtn = document.getElementById('mrca-cousin-info-btn');
+      const detailsEl = document.getElementById('mrca-cousin-details');
+      if (infoBtn && detailsEl) {
+        infoBtn.addEventListener('click', () => {
+          const isOpen = !detailsEl.classList.toggle('hidden');
+          infoBtn.setAttribute('aria-expanded', String(isOpen));
+        });
+      }
+      updateGeoEraBadge(divMa);
+    } else if (
+      fractalData.distanceUnit === 'compression' &&
+      activeFractalMrca.evolutionaryDistanceMa !== null
+    ) {
+      mrcaResultMeta.innerHTML =
+        `<span class="mrca-time-highlight">Compression distance (zlib): ${activeFractalMrca.evolutionaryDistanceMa.toFixed(3)}</span>` +
+        `Benedetto et al. (2002) relative-entropy NJ · ${escapeHtml(stepSummary)}`;
+    } else {
+      const mrcaGloss = fractalData.getGloss(mrcaId);
+      mrcaResultMeta.innerHTML =
+        (mrcaGloss ? `<span class="mrca-time-highlight">${escapeHtml(mrcaGloss)}</span>` : '') +
+        escapeHtml(stepSummary);
+    }
+    mrcaResultBox.classList.remove('hidden');
+
+    fractalEngine.jumpFocusToNode(mrcaId);
+    fractalEngine.ensurePathExpanded(fractalMrcaA, 4);
+    fractalEngine.ensurePathExpanded(fractalMrcaB, 4);
+    fractalEngine.setSelection(mrcaId, activeFractalMrca);
+    if (tree2d.isActive()) {
+      tree2d.focusFractalNode(mrcaId);
+      tree2d.revealFractalNode(fractalMrcaA, false);
+      tree2d.revealFractalNode(fractalMrcaB, false);
+      tree2d.setFractalSelection(mrcaId, activeFractalMrca);
+      tree2d.fitToView();
+    } else {
+      frameFractalFocus();
+    }
+    updateFractalMrcaBeacon();
+    updateSelectionIndicator();
+  } else {
+    activeFractalMrca = null;
+    mrcaResultBox.classList.add('hidden');
+    mrcaBeaconGroup.visible = false;
+    fractalEngine.setSelection(selectedFractalId, null);
+    tree2d.setFractalSelection(selectedFractalId, null);
+    showToast(`Pinned Clade ${slot}: ${fractalData.getDisplayName(nodeId)}`);
+  }
+}
+
+function updateFractalMrcaBeacon(): void {
+  if (!activeFractalMrca || !fractalEngine) {
+    mrcaBeaconGroup.visible = false;
+    return;
+  }
+  const tip = fractalEngine.getBranchWorldTip(activeFractalMrca.mrca);
+  if (tip) {
+    mrcaBeaconGroup.position.copy(tip.pos);
+    mrcaBeaconGroup.scale.setScalar(Math.max(2.0, tip.radius * 1.45));
+    mrcaBeaconGroup.visible = true;
+  } else {
+    mrcaBeaconGroup.visible = false;
   }
 }
 
@@ -570,15 +1635,46 @@ function clearMrca(): void {
   mrcaA = null;
   mrcaB = null;
   activeMrca = null;
+  fractalMrcaA = null;
+  fractalMrcaB = null;
+  activeFractalMrca = null;
   mrcaALabel.textContent = 'Not set';
   mrcaBLabel.textContent = 'Not set';
   mrcaClearBtn.classList.add('hidden');
   mrcaResultBox.classList.add('hidden');
+  mrcaBeaconGroup.visible = false;
   explorer.setMrcaPins(null, null);
-  refreshHighlights();
+  refreshClassicHighlights();
+  fractalEngine?.setSelection(selectedFractalId, null);
+  if (isFractalMode()) tree2d.setFractalSelection(selectedFractalId, null);
+  else tree2d.setClassicSelection(selectedClade, null);
+  updateSelectionIndicator();
 }
 
 function frameMrca(): void {
+  if (isFractalMode()) {
+    if (activeFractalMrca && fractalEngine) {
+      if (tree2d.isActive()) {
+        tree2d.focusFractalNode(activeFractalMrca.mrca);
+        if (fractalMrcaA !== null) tree2d.revealFractalNode(fractalMrcaA, false);
+        if (fractalMrcaB !== null) tree2d.revealFractalNode(fractalMrcaB, false);
+        tree2d.fitToView();
+        return;
+      }
+      fractalEngine.jumpFocusToNode(activeFractalMrca.mrca);
+      if (fractalMrcaA !== null) fractalEngine.ensurePathExpanded(fractalMrcaA, 4);
+      if (fractalMrcaB !== null) fractalEngine.ensurePathExpanded(fractalMrcaB, 4);
+      frameFractalFocus();
+      updateFractalMrcaBeacon();
+    }
+    return;
+  }
+
+  if (tree2d.isActive() && activeMrca) {
+    tree2d.centerOnNode(activeMrca.mrca.id);
+    return;
+  }
+
   if (!activeMrca || !trees[0]) return;
   const primary = trees[0];
   const box = new THREE.Box3();
@@ -594,7 +1690,6 @@ function frameMrca(): void {
   box.getCenter(center);
   box.getSize(size);
   const dist = Math.max(45, size.length() * 1.15);
-
   const dir = new THREE.Vector3().subVectors(camera.position, center);
   if (dir.lengthSq() < 1) dir.set(0.3, 0.25, 1);
   dir.normalize();
@@ -603,20 +1698,35 @@ function frameMrca(): void {
   cameraRig.flyTo(dest, center);
 }
 
-// Tree Building & Forest Management
-function clearTrees(): void {
+// Scene Teardown Helpers
+function clearClassicTrees(): void {
   for (const t of trees) {
     scene.remove(t.group);
     t.dispose();
   }
   trees = [];
   mrcaBeaconGroup.visible = false;
+  selectionRingGroup.visible = false;
+}
+
+function clearFractalEngine(): void {
+  if (fractalEngine) {
+    scene.remove(fractalEngine.group);
+    fractalEngine.dispose();
+    fractalEngine = null;
+  }
+  fractalData = null;
+  selectedFractalId = null;
+  hoveredFractalId = null;
+  fractalBarEl.classList.add('hidden');
+  environment.terrain.visible = true;
+  cameraRig.setFreeOrbitPolar(false);
 }
 
 function rebuildPrimaryTree(): void {
   if (!currentRootClade) return;
   cameraRig.stopLineageTour();
-  clearTrees();
+  clearClassicTrees();
 
   const tree = buildFractalTree(
     currentRootClade,
@@ -632,8 +1742,9 @@ function rebuildPrimaryTree(): void {
   );
   scene.add(tree.group);
   trees.push(tree);
-  refreshHighlights();
-  updateStats();
+  refreshClassicHighlights();
+  updateClassicStats();
+  syncAntAdapter();
 }
 
 function plantSubtree(): void {
@@ -702,27 +1813,118 @@ function startWalkLineage(): void {
     (completed) => {
       tourBanner.classList.add('hidden');
       if (selectedClade) explorer.setSelected(selectedClade);
-      if (completed) {
-        showToast(`Arrived at ${selectedClade?.name || 'target clade'}`);
-      }
+      if (completed) showToast(`Arrived at ${selectedClade?.name || 'target clade'}`);
     },
   );
 }
 
-function updateStats(): void {
+function updateClassicStats(): void {
   if (!currentRootClade) return;
   const leaves = countLeaves(currentRootClade);
   const depth = getMaxDepth(currentRootClade);
   statsBadge.textContent = `${leaves} species · depth ${depth}`;
 }
 
+// Dataset Loaders (Fractal JSON & Classic PhyloXML/Newick)
+function loadFractalDataset(raw: RawFractalDataset): void {
+  cameraRig.stopLineageTour();
+  clearClassicTrees();
+  clearFractalEngine();
+  currentRootClade = null;
+  allNamedClades = [];
+  selectedClade = null;
+
+  fractalData = new FractalTreeData(raw);
+  searchInput.value = '';
+  searchResultsEl.classList.add('hidden');
+  clearMrca();
+
+  fractalEngine = new FractalTreeEngine(
+    fractalData,
+    {
+      baseBark: barkMaterial,
+      selected: selectedMat,
+      lineage: lineageMat,
+      subtree: subtreeMat,
+      hover: hoverMat,
+      mrcaShared: mrcaSharedMat,
+      mrcaA: mrcaAMat,
+      mrcaB: mrcaBMat,
+    },
+    currentSeed,
+    lengthMode,
+    colorMode,
+    showFoliage,
+    {
+      onStatusChange: (status) => {
+        updateFractalHud(status);
+        updateFractalMrcaBeacon();
+        updateQuestBeacon();
+        updateSelectionIndicator();
+      },
+      onCameraTransform: (offset, scale) => {
+        cameraRig.applyFloatingOriginTransform(offset, scale);
+        antController.applyFloatingOriginTransform(offset, scale);
+      },
+      onDiveArrive: (nodeId) => {
+        if (fractalData) {
+          showToast(`Arrived at ${fractalData.getDisplayName(nodeId)}`);
+        }
+      },
+    },
+  );
+  fractalEngine.setHighlightSubtree(highlightSubtree);
+
+  if (colorMode === 'confidence' && !fractalData.hasConfidences()) {
+    showToast('No confidence values in this dataset — try All Mammals (VertLife Molecular)');
+  }
+
+  scene.add(fractalEngine.group);
+  fractalBarEl.classList.toggle('hidden', tree2d.isActive());
+  const dateTag =
+    fractalData.distanceUnit === 'compression'
+      ? 'Zipping (zlib)'
+      : fractalData.unitLabel === 'words'
+        ? 'PIE Cognates'
+        : fractalData.unitLabel === 'languages'
+          ? 'Glottolog'
+          : fractalData.hasRealDates
+            ? 'Molecular Ma'
+            : 'Time-Calibrated';
+  statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
+
+  tree2d.setUnitLabel(fractalData.unitLabel);
+  tree2d.setFractalData(fractalData, 0);
+  depth2dGroupEl.classList.toggle('hidden', !tree2d.isActive());
+  depth2dValEl.textContent = String(tree2d.getAutoDepth());
+  render2dBreadcrumbs(fractalData.getNamedLineage(0));
+
+  explorer.setFractalTree(fractalData);
+  selectFractalNode(null);
+  syncAntAdapter();
+  if (questGame.active) {
+    startSpeciesHunt();
+  } else if (!antController.isActive()) {
+    frameFractalFocus();
+  }
+
+  if (pendingInitialCladeName) {
+    const found = fractalData.findExactByName(pendingInitialCladeName);
+    pendingInitialCladeName = null;
+    if (found !== null) {
+      selectFractalNode(found);
+      fractalEngine.startDiveToNode(found);
+    }
+  }
+}
+
 function loadTreeFromText(content: string, filename = ''): void {
+  clearFractalEngine();
   currentRootClade = parseTreeText(content, filename);
   allNamedClades = collectClades(currentRootClade).filter((c) => c.name.length > 0);
   searchInput.value = '';
   searchResultsEl.classList.add('hidden');
 
-  // Warn gently if dataset lacks branch lengths / confidences when those modes are active
   if (lengthMode === 'branchLength' && !hasBranchLengths(currentRootClade)) {
     showToast('This dataset has no branch lengths — using organic spacing');
   }
@@ -731,14 +1933,22 @@ function loadTreeFromText(content: string, filename = ''): void {
   }
 
   clearMrca();
+  tree2d.setUnitLabel('species');
+  tree2d.setClassicData(currentRootClade);
+  depth2dGroupEl.classList.add('hidden');
+  view2dBreadcrumbsEl.innerHTML = '';
+  view2dRootBtn.classList.add('hidden');
   explorer.setTree(currentRootClade);
   selectClade(null);
   rebuildPrimaryTree();
 
   const depth = Math.max(4, getMaxDepth(currentRootClade));
-  cameraRig.frameTree(depth);
+  if (questGame.active) {
+    startSpeciesHunt();
+  } else {
+    cameraRig.frameTree(depth);
+  }
 
-  // Restore shared clade from URL if present on initial load
   if (pendingInitialCladeName) {
     const match = allNamedClades.find(
       (c) => c.name.toLowerCase() === pendingInitialCladeName!.toLowerCase(),
@@ -757,8 +1967,13 @@ async function loadDatasetUrl(url: string): Promise<void> {
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
-    loadTreeFromText(text, url);
+    if (url.endsWith('.json')) {
+      const json = (await res.json()) as RawFractalDataset;
+      loadFractalDataset(json);
+    } else {
+      const text = await res.text();
+      loadTreeFromText(text, url);
+    }
     syncUrl();
   } catch (err) {
     console.error(err);
@@ -799,8 +2014,101 @@ closeRightBtn.addEventListener('click', () => {
 tabInfoBtn.addEventListener('click', () => openRightTab('info'));
 tabControlsBtn.addEventListener('click', () => openRightTab('controls'));
 
-modeOrbitBtn.addEventListener('click', () => cameraRig.setMode('orbit'));
-modeFlyBtn.addEventListener('click', () => cameraRig.setMode('fly', true));
+view3dBtn.addEventListener('click', () => setViewDimension('3d'));
+view2dBtn.addEventListener('click', () => setViewDimension('2d'));
+
+layoutPhyloBtn.addEventListener('click', () => {
+  layoutPhyloBtn.classList.add('active');
+  layoutRadialBtn.classList.remove('active');
+  tree2d.setLayout('phylogram');
+});
+layoutRadialBtn.addEventListener('click', () => {
+  layoutRadialBtn.classList.add('active');
+  layoutPhyloBtn.classList.remove('active');
+  tree2d.setLayout('radial');
+});
+depth2dDecBtn.addEventListener('click', () => {
+  tree2d.setAutoDepth(tree2d.getAutoDepth() - 1);
+  depth2dValEl.textContent = String(tree2d.getAutoDepth());
+});
+depth2dIncBtn.addEventListener('click', () => {
+  tree2d.setAutoDepth(tree2d.getAutoDepth() + 1);
+  depth2dValEl.textContent = String(tree2d.getAutoDepth());
+});
+view2dFitBtn.addEventListener('click', () => tree2d.fitToView());
+view2dRootBtn.addEventListener('click', () => {
+  if (fractalData) {
+    tree2d.focusFractalNode(0);
+    selectFractalNode(null);
+  }
+});
+
+modeOrbitBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  if (questGame.active) stopSpeciesHunt();
+  cameraRig.setMode('orbit');
+});
+modeFlyBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  if (questGame.active) stopSpeciesHunt();
+  cameraRig.setMode('fly', true);
+});
+modeAntBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  cameraRig.setMode('ant');
+});
+
+startQuestBtn.addEventListener('click', () => {
+  if (questGame.active) {
+    stopSpeciesHunt();
+  } else {
+    startSpeciesHunt();
+  }
+});
+
+questCloseBtn.addEventListener('click', stopSpeciesHunt);
+questTrailToggle.addEventListener('change', () => {
+  showQuestTrailHint = questTrailToggle.checked;
+  questTrailPill.classList.toggle('hidden', !showQuestTrailHint && !questGame.won);
+});
+questHintBtn.addEventListener('click', triggerQuestHint);
+questNewBtn.addEventListener('click', startSpeciesHunt);
+questBaseBtn.addEventListener('click', () => {
+  if (fractalEngine && fractalEngine.getZoomDepth() > 0) {
+    fractalEngine.resetToRoot();
+  }
+  antController.spawnAtTreeBase();
+});
+questDiffSelect.addEventListener('change', () => {
+  questGame.difficulty = questDiffSelect.value as QuestDifficulty;
+  if (questGame.active) startSpeciesHunt();
+});
+victoryNextBtn.addEventListener('click', startSpeciesHunt);
+victoryKeepBtn.addEventListener('click', () => {
+  questVictoryEl.classList.add('hidden');
+});
+
+window.addEventListener('keydown', (e) => {
+  if (!questGame.active || questGame.won || e.repeat) return;
+  if (e.target instanceof HTMLElement) {
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  }
+  if (e.code === 'KeyH') {
+    triggerQuestHint();
+  }
+});
+
+fractalResetBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  fractalEngine.resetToRoot();
+  if (antController.isActive()) {
+    antController.spawnAtTreeBase();
+  } else {
+    selectFractalNode(null);
+    frameFractalFocus();
+  }
+});
 
 datasetSelect.addEventListener('change', () => {
   void loadDatasetUrl(datasetSelect.value);
@@ -810,7 +2118,11 @@ async function handleUploadedFile(file: File): Promise<void> {
   try {
     const text = await file.text();
     currentDatasetUrl = file.name;
-    loadTreeFromText(text, file.name);
+    if (file.name.toLowerCase().endsWith('.json')) {
+      loadFractalDataset(JSON.parse(text) as RawFractalDataset);
+    } else {
+      loadTreeFromText(text, file.name);
+    }
     showToast(`Loaded ${file.name}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Invalid tree file';
@@ -825,7 +2137,6 @@ treeUploadInput.addEventListener('change', () => {
   treeUploadInput.value = '';
 });
 
-// Drag-and-drop support across the entire viewport
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => {
   if (!e.dataTransfer?.types.includes('Files')) return;
@@ -852,7 +2163,16 @@ window.addEventListener('drop', (e) => {
 regenBtn.addEventListener('click', () => {
   currentSeed = randomSeed();
   seedInput.value = String(currentSeed);
-  rebuildPrimaryTree();
+  if (fractalEngine) {
+    fractalEngine.setSeed(currentSeed);
+    if (antController.isActive()) {
+      antController.spawnAtTreeBase();
+    } else {
+      frameFractalFocus();
+    }
+  } else {
+    rebuildPrimaryTree();
+  }
   syncUrl();
 });
 
@@ -860,7 +2180,12 @@ applySeedBtn.addEventListener('click', () => {
   const parsed = Number.parseInt(seedInput.value, 10);
   if (Number.isFinite(parsed) && parsed > 0) {
     currentSeed = parsed;
-    rebuildPrimaryTree();
+    if (fractalEngine) {
+      fractalEngine.setSeed(currentSeed);
+      frameFractalFocus();
+    } else {
+      rebuildPrimaryTree();
+    }
     syncUrl();
     showToast(`Applied seed #${currentSeed}`);
   }
@@ -878,7 +2203,13 @@ shareBtn.addEventListener('click', () => {
   }
 });
 
-plantBtn.addEventListener('click', plantSubtree);
+plantBtn.addEventListener('click', () => {
+  if (isFractalMode()) {
+    showToast('Plant Subtree applies to single-tree datasets');
+  } else {
+    plantSubtree();
+  }
+});
 
 todSlider.addEventListener('input', () => {
   const h = Number.parseFloat(todSlider.value);
@@ -889,26 +2220,52 @@ todSlider.addEventListener('input', () => {
 
 lengthModeSelect.addEventListener('change', () => {
   lengthMode = lengthModeSelect.value as LengthMode;
-  if (currentRootClade && lengthMode === 'branchLength' && !hasBranchLengths(currentRootClade)) {
-    showToast('This dataset has no branch lengths — try Tree of Life or Primates');
+  tree2d.setLengthMode(lengthMode);
+  if (fractalEngine && fractalData) {
+    fractalEngine.setLengthMode(lengthMode);
+    if (antController.isActive()) {
+      syncAntAdapter();
+      antController.spawnAtTreeBase();
+    }
+    if (lengthMode === 'branchLength') {
+      showToast(
+        fractalData.distanceUnit === 'compression'
+          ? 'Branch lengths scaled by zlib compression distance'
+          : fractalData.hasDates()
+            ? 'Branch lengths scaled by evolutionary time (Ma)'
+            : 'This dataset has uniform branch lengths',
+      );
+    }
+  } else {
+    if (currentRootClade && lengthMode === 'branchLength' && !hasBranchLengths(currentRootClade)) {
+      showToast('This dataset has no branch lengths — try Tree of Life or Primates');
+    }
+    rebuildPrimaryTree();
   }
-  rebuildPrimaryTree();
   syncUrl();
 });
 
 thicknessModeSelect.addEventListener('change', () => {
   thicknessMode = thicknessModeSelect.value as ThicknessMode;
-  rebuildPrimaryTree();
+  if (!isFractalMode()) rebuildPrimaryTree();
   syncUrl();
 });
 
 colorModeSelect.addEventListener('change', () => {
   colorMode = colorModeSelect.value as ColorMode;
+  tree2d.setColorMode(colorMode);
   confidenceLegend.classList.toggle('hidden', colorMode !== 'confidence');
-  if (currentRootClade && colorMode === 'confidence' && !hasConfidences(currentRootClade)) {
-    showToast('This dataset has no bootstrap values — try Tree of Life');
+  if (fractalEngine) {
+    if (colorMode === 'confidence' && fractalData && !fractalData.hasConfidences()) {
+      showToast('No confidence scores in this dataset — try All Mammals (VertLife Molecular)');
+    }
+    fractalEngine.setColorMode(colorMode);
+  } else {
+    if (currentRootClade && colorMode === 'confidence' && !hasConfidences(currentRootClade)) {
+      showToast('This dataset has no bootstrap values — try Tree of Life');
+    }
+    rebuildPrimaryTree();
   }
-  rebuildPrimaryTree();
   syncUrl();
 });
 
@@ -920,24 +2277,71 @@ labelModeSelect.addEventListener('change', () => {
 foliageToggle.addEventListener('change', () => {
   showFoliage = foliageToggle.checked;
   for (const t of trees) t.foliage.setVisible(showFoliage);
+  fractalEngine?.setShowFoliage(showFoliage);
   syncUrl();
 });
 
 subtreeGlowToggle.addEventListener('change', () => {
   highlightSubtree = subtreeGlowToggle.checked;
-  refreshHighlights();
+  tree2d.setHighlightSubtree(highlightSubtree);
+  refreshClassicHighlights();
+  fractalEngine?.setHighlightSubtree(highlightSubtree);
 });
 
-walkLineageBtn.addEventListener('click', startWalkLineage);
-jumpBtn.addEventListener('click', () => jumpToClade(selectedClade));
+diveBtn.addEventListener('click', () => {
+  if (selectedFractalId !== null) {
+    if (tree2d.isActive()) {
+      tree2d.focusFractalNode(selectedFractalId);
+    } else if (fractalEngine) {
+      fractalEngine.startDiveToNode(selectedFractalId);
+    }
+  }
+});
+
+walkLineageBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  startWalkLineage();
+});
+jumpBtn.addEventListener('click', () => {
+  if (isFractalMode()) {
+    if (selectedFractalId !== null) {
+      if (tree2d.isActive()) tree2d.revealFractalNode(selectedFractalId, true);
+      else fractalEngine?.startDiveToNode(selectedFractalId);
+    }
+  } else if (selectedClade) {
+    if (tree2d.isActive()) tree2d.centerOnNode(selectedClade.id);
+    else jumpToClade(selectedClade);
+  }
+});
+
 setABtn.addEventListener('click', () => {
-  if (selectedClade) setMrcaClade('A', selectedClade);
+  if (isFractalMode()) {
+    if (selectedFractalId !== null) setFractalMrca('A', selectedFractalId);
+  } else if (selectedClade) {
+    setMrcaClade('A', selectedClade);
+  }
 });
+
 setBBtn.addEventListener('click', () => {
-  if (selectedClade) setMrcaClade('B', selectedClade);
+  if (isFractalMode()) {
+    if (selectedFractalId !== null) setFractalMrca('B', selectedFractalId);
+  } else if (selectedClade) {
+    setMrcaClade('B', selectedClade);
+  }
 });
+
 mrcaClearBtn.addEventListener('click', clearMrca);
 mrcaFlyBtn.addEventListener('click', frameMrca);
+wikiSourceBackBtn.addEventListener('click', () => {
+  if (!antController.isActive()) return;
+  const antBranchId = antController.getCurrentBranchId();
+  if (isFractalMode()) {
+    selectFractalNode(antBranchId);
+  } else if (trees[0]) {
+    const rec = trees[0].branches.get(antBranchId);
+    if (rec) selectClade(rec.clade);
+  }
+});
 
 tourPauseBtn.addEventListener('click', () => {
   const paused = cameraRig.toggleTourPause();
@@ -945,12 +2349,47 @@ tourPauseBtn.addEventListener('click', () => {
 });
 tourStopBtn.addEventListener('click', () => cameraRig.stopLineageTour());
 
-// Top-bar quick search
+// Top-bar quick search (instant across 59,190 species in Fractal mode OR all classic clades)
 function renderSearchResults(query: string): void {
   const q = query.trim().toLowerCase();
   searchResultsEl.innerHTML = '';
   if (!q) {
     searchResultsEl.classList.add('hidden');
+    return;
+  }
+
+  if (isFractalMode() && fractalData && fractalEngine) {
+    const matches = fractalData.search(q, 25);
+    if (matches.length === 0) {
+      searchResultsEl.classList.add('hidden');
+      return;
+    }
+
+    for (const id of matches) {
+      const li = document.createElement('li');
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = fractalData.names[id];
+      li.appendChild(nameSpan);
+
+      const tag = document.createElement('span');
+      tag.className = 'leaf-tag';
+      tag.textContent = fractalData.isLeaf(id)
+        ? fractalData.unitSingular
+        : `${fractalData.leafCounts[id].toLocaleString()}`;
+      li.appendChild(tag);
+
+      li.addEventListener('click', () => {
+        selectFractalNode(id);
+        if (tree2d.isActive()) {
+          tree2d.revealFractalNode(id, true);
+        } else {
+          fractalEngine?.startDiveToNode(id);
+        }
+        searchResultsEl.classList.add('hidden');
+      });
+      searchResultsEl.appendChild(li);
+    }
+    searchResultsEl.classList.remove('hidden');
     return;
   }
 
@@ -978,7 +2417,11 @@ function renderSearchResults(query: string): void {
 
     li.addEventListener('click', () => {
       selectClade(clade);
-      jumpToClade(clade);
+      if (tree2d.isActive()) {
+        tree2d.centerOnNode(clade.id);
+      } else {
+        jumpToClade(clade);
+      }
       searchResultsEl.classList.add('hidden');
     });
     searchResultsEl.appendChild(li);
@@ -999,6 +2442,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  tree2d.resize();
 });
 
 const topBarEl = document.querySelector('.top-bar');
@@ -1019,23 +2463,58 @@ function animate(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
   const elapsed = clock.elapsedTime;
 
-  cameraRig.update(dt);
-  environment.update(elapsed);
+  if (tree2d.isActive()) {
+    tree2d.renderIfNeeded();
+    return;
+  }
 
-  const priorityIds = new Set<number>();
-  if (selectedClade) priorityIds.add(selectedClade.id);
-  if (hoveredClade) priorityIds.add(hoveredClade.id);
-  if (mrcaA) priorityIds.add(mrcaA.id);
-  if (mrcaB) priorityIds.add(mrcaB.id);
-  if (activeMrca) priorityIds.add(activeMrca.mrca.id);
+  cameraRig.update(dt);
+  antController.update(dt, elapsed);
+  environment.update(elapsed);
 
   const occupiedLabelBoxes: ScreenBox[] = [];
   const viewW = window.innerWidth;
   const viewH = window.innerHeight;
 
-  for (const t of trees) {
-    t.foliage.updateWind(elapsed);
-    t.updateLabelLod(camera, viewW, viewH, labelMode, priorityIds, occupiedLabelBoxes);
+  if (fractalEngine) {
+    const priorityIds = new Set<number>();
+    if (selectedFractalId !== null) priorityIds.add(selectedFractalId);
+    if (hoveredFractalId !== null) priorityIds.add(hoveredFractalId);
+    if (fractalMrcaA !== null) priorityIds.add(fractalMrcaA);
+    if (fractalMrcaB !== null) priorityIds.add(fractalMrcaB);
+    if (activeFractalMrca) priorityIds.add(activeFractalMrca.mrca);
+
+    fractalEngine.update(
+      dt,
+      elapsed,
+      camera,
+      cameraRig.orbit.target,
+      viewW,
+      viewH,
+      labelMode,
+      priorityIds,
+      occupiedLabelBoxes,
+      antController.isActive(),
+    );
+    fractalLiveBadge.textContent = `${fractalEngine.getActiveBranchCount()} live branches`;
+  } else {
+    const priorityIds = new Set<number>();
+    if (selectedClade) priorityIds.add(selectedClade.id);
+    if (hoveredClade) priorityIds.add(hoveredClade.id);
+    if (mrcaA) priorityIds.add(mrcaA.id);
+    if (mrcaB) priorityIds.add(mrcaB.id);
+    if (activeMrca) priorityIds.add(activeMrca.mrca.id);
+
+    for (const t of trees) {
+      t.foliage.updateWind(elapsed);
+      t.updateLabelLod(camera, viewW, viewH, labelMode, priorityIds, occupiedLabelBoxes);
+    }
+  }
+
+  if (selectionRingGroup.visible) {
+    const pulse = 1 + Math.sin(elapsed * 3.6) * 0.03;
+    selectionRingInner.scale.setScalar(pulse);
+    selectionRingOuter.scale.setScalar(1 + Math.sin(elapsed * 3.6 - 0.8) * 0.05);
   }
 
   if (mrcaBeaconGroup.visible) {
@@ -1043,6 +2522,19 @@ function animate(): void {
     beaconCore.scale.setScalar(pulse);
     beaconRing.rotation.z = elapsed * 1.4;
     beaconRing.rotation.x = Math.PI / 2 + Math.sin(elapsed * 2.0) * 0.35;
+  }
+
+  if (questGame.active) {
+    if (!questGame.won) {
+      questTimerEl.textContent = formatTimer(questGame.getElapsedSeconds());
+    }
+    updateQuestBeacon();
+    if (questBeaconGroup.visible) {
+      const pulse = 1 + Math.sin(elapsed * 5.0) * 0.18;
+      questBeaconCore.scale.setScalar(pulse);
+      questBeaconCore.rotation.y = elapsed * 2.2;
+      questBeaconRing.rotation.z = -elapsed * 1.8;
+    }
   }
 
   renderer.render(scene, camera);

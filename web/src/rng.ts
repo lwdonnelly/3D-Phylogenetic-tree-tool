@@ -92,7 +92,7 @@ export function writeUrlState(state: UrlAppState): string {
   if (state.dataset) params.set('dataset', state.dataset);
   if (state.seed !== undefined) params.set('seed', String(state.seed));
   if (state.clade) params.set('clade', state.clade);
-  if (state.lengthMode && state.lengthMode !== 'organic') params.set('length', state.lengthMode);
+  if (state.lengthMode && state.lengthMode !== 'branchLength') params.set('length', state.lengthMode);
   if (state.thicknessMode && state.thicknessMode !== 'depth') params.set('thickness', state.thicknessMode);
   if (state.colorMode && state.colorMode !== 'bark') params.set('color', state.colorMode);
   if (state.tod !== undefined && Math.abs(state.tod - 14.5) > 0.15) {

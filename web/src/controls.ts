@@ -4,13 +4,17 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import { Clade } from './phylo';
 import { LineageWaypoint } from './treeBuilder';
 
-export type CameraMode = 'orbit' | 'fly';
+export type CameraMode = 'orbit' | 'fly' | 'ant';
 
 export interface CameraRigActions {
   onModeChange: (mode: CameraMode) => void;
   onPointerLockChange: (locked: boolean) => void;
   onPickAtNdc: (ndc: THREE.Vector2) => void;
+  onDoubleClickAtNdc?: (ndc: THREE.Vector2) => void;
   onHoverAtNdc: (ndc: THREE.Vector2 | null, clientX: number, clientY: number) => void;
+  onZoomTargetAtNdc?: (ndc: THREE.Vector2) => THREE.Vector3 | null;
+  getFlySpeedScale?: () => number;
+  onManualInput?: () => void;
   onRegenerate: () => void;
   onPlantSubtree: () => void;
   onJumpToSelected: () => void;
@@ -40,6 +44,7 @@ export class CameraRig {
 
   private mode: CameraMode = 'orbit';
   private flyTarget: FlyTarget | null = null;
+  private softOrbitTarget: THREE.Vector3 | null = null;
   private tour: LineageTour | null = null;
 
   private pointerDownPos: { x: number; y: number } | null = null;
@@ -65,8 +70,9 @@ export class CameraRig {
     this.orbit = new OrbitControls(camera, canvas);
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.08;
+    this.orbit.zoomSpeed = 1.25;
     this.orbit.maxDistance = 1600;
-    this.orbit.minDistance = 4;
+    this.orbit.minDistance = 2;
     this.orbit.maxPolarAngle = Math.PI * 0.495;
     this.orbit.target.set(0, 65, 0);
 
@@ -83,11 +89,19 @@ export class CameraRig {
 
     this.orbit.addEventListener('start', () => {
       this.flyTarget = null;
+      this.softOrbitTarget = null;
       if (this.tour) this.stopLineageTour();
+      this.actions.onManualInput?.();
+    });
+
+    canvas.addEventListener('dblclick', (e) => {
+      if (this.mode !== 'orbit') return;
+      this.setNdcFromEvent(e);
+      this.actions.onDoubleClickAtNdc?.(this.ndc);
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || this.mode === 'ant') return;
       if (this.mode === 'fly') {
         if (this.pointerLock.isLocked) {
           this.actions.onPickAtNdc(this.centerNdc);
@@ -116,10 +130,29 @@ export class CameraRig {
     });
 
     canvas.addEventListener('pointerleave', () => {
-      if (this.mode === 'orbit') {
+      if (this.mode === 'ant') {
+      return;
+    }
+
+    if (this.mode === 'orbit') {
         this.actions.onHoverAtNdc(null, 0, 0);
       }
     });
+
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode === 'orbit' && e.deltaY < 0 && this.actions.onZoomTargetAtNdc) {
+          this.setNdcFromEvent(e);
+          const zoomPt = this.actions.onZoomTargetAtNdc(this.ndc);
+          if (zoomPt) {
+            // Pull orbit target smoothly toward the branch/bud under the cursor (OneZoom / Google Earth feel)
+            this.orbit.target.lerp(zoomPt, 0.34);
+          }
+        }
+      },
+      { passive: true },
+    );
 
     window.addEventListener('wheel', (e) => {
       if (this.mode === 'fly' && this.pointerLock.isLocked) {
@@ -166,6 +199,12 @@ export class CameraRig {
       if (autoLock) {
         this.pointerLock.lock();
       }
+    } else if (nextMode === 'ant') {
+      if (this.pointerLock.isLocked) {
+        this.pointerLock.unlock();
+      }
+      this.orbit.enabled = false;
+      this.actions.onHoverAtNdc(null, 0, 0);
     } else {
       if (this.pointerLock.isLocked) {
         this.pointerLock.unlock();
@@ -189,9 +228,49 @@ export class CameraRig {
     this.camera.position.copy(pos);
     this.orbit.target.copy(center);
     this.camera.lookAt(center);
+    if (this.mode === 'ant') {
+      return;
+    }
+
     if (this.mode === 'orbit') {
       this.orbit.update();
     }
+  }
+
+  /**
+   * Seamlessly applies a floating-origin translate+scale transform:
+   *   P' = (P + offset) * scale
+   * to camera, orbit target, and any active fly target in a single frame.
+   */
+  public applyFloatingOriginTransform(offset: THREE.Vector3, scale: number): void {
+    this.camera.position.add(offset).multiplyScalar(scale);
+    this.orbit.target.add(offset).multiplyScalar(scale);
+    if (this.flyTarget) {
+      this.flyTarget.destPos.add(offset).multiplyScalar(scale);
+      this.flyTarget.lookAt.add(offset).multiplyScalar(scale);
+    }
+    if (this.softOrbitTarget) {
+      this.softOrbitTarget.add(offset).multiplyScalar(scale);
+    }
+    if (this.mode === 'ant') {
+      return;
+    }
+
+    if (this.mode === 'orbit') {
+      this.orbit.update();
+    }
+  }
+
+  /**
+   * Gently shifts orbit focus toward a clicked branch/bud without jolting camera position.
+   */
+  public focusOrbitTarget(point: THREE.Vector3): void {
+    if (this.mode !== 'orbit') return;
+    this.softOrbitTarget = point.clone();
+  }
+
+  public setFreeOrbitPolar(allowUnderneath: boolean): void {
+    this.orbit.maxPolarAngle = allowUnderneath ? Math.PI * 0.92 : Math.PI * 0.495;
   }
 
   public flyTo(destPos: THREE.Vector3, lookAt: THREE.Vector3): void {
@@ -332,14 +411,26 @@ export class CameraRig {
       return;
     }
 
+    if (this.mode === 'ant') {
+      return;
+    }
+
     if (this.mode === 'orbit') {
+      if (this.softOrbitTarget) {
+        this.orbit.target.lerp(this.softOrbitTarget, Math.min(1, dt * 6.5));
+        if (this.orbit.target.distanceTo(this.softOrbitTarget) < 0.4) {
+          this.orbit.target.copy(this.softOrbitTarget);
+          this.softOrbitTarget = null;
+        }
+      }
       this.orbit.update();
       return;
     }
 
-    // Free-Fly mode
+    // Free-Fly mode (distance-adaptive speed in fractal mode)
     if (this.pointerLock.isLocked) {
-      const step = this.moveSpeed * dt;
+      const speedScale = this.actions.getFlySpeedScale ? this.actions.getFlySpeedScale() : 1.0;
+      const step = this.moveSpeed * speedScale * dt;
       this.camera.getWorldDirection(this.forwardVec);
       this.rightVec.crossVectors(this.forwardVec, this.camera.up).normalize();
 
@@ -358,7 +449,7 @@ export class CameraRig {
     }
   }
 
-  private setNdcFromEvent(e: PointerEvent): void {
+  private setNdcFromEvent(e: MouseEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     this.ndc.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -388,18 +479,22 @@ export class CameraRig {
       case 'KeyW':
         this.keys.forward = true;
         if (this.tour) this.stopLineageTour();
+        this.actions.onManualInput?.();
         break;
       case 'KeyS':
         this.keys.back = true;
         if (this.tour) this.stopLineageTour();
+        this.actions.onManualInput?.();
         break;
       case 'KeyA':
         this.keys.left = true;
         if (this.tour) this.stopLineageTour();
+        this.actions.onManualInput?.();
         break;
       case 'KeyD':
         this.keys.right = true;
         if (this.tour) this.stopLineageTour();
+        this.actions.onManualInput?.();
         break;
       case 'Space':
         if (this.mode === 'fly') {
@@ -413,7 +508,9 @@ export class CameraRig {
         break;
       case 'KeyV':
         if (!e.repeat) {
-          this.setMode(this.mode === 'orbit' ? 'fly' : 'orbit', true);
+          const next: CameraMode =
+            this.mode === 'orbit' ? 'fly' : this.mode === 'fly' ? 'ant' : 'orbit';
+          this.setMode(next, next === 'fly');
         }
         break;
       case 'KeyQ':

@@ -8,6 +8,7 @@
   <body>
     <div id="app">
       <canvas id="scene"></canvas>
+      <canvas id="scene-2d" class="scene-2d hidden"></canvas>
 
       <!-- Centered crosshair (shown in Free-Fly pointer-locked mode) -->
       <div id="crosshair" aria-hidden="true">
@@ -41,19 +42,38 @@
 
         <div class="top-group">
           <select id="dataset-select" aria-label="Dataset">
-            <option value="/data/reptile-tree.xml">Reptile Tree (PhyloXML)</option>
-            <option value="/data/tree-of-life.xml">Tree of Life (PhyloXML)</option>
-            <option value="/data/primates.nwk">Primates (Newick)</option>
-            <option value="/data/apaf.xml">Apaf (Test XML)</option>
+            <optgroup label="Biology &amp; Evolution">
+              <option value="/data/vertebrates.fractal.json">All Vertebrates — 59,190 Species (Time-Calibrated)</option>
+              <option value="/data/mammals.fractal.json">All Mammals — 5,911 Species (VertLife Molecular, Ma)</option>
+              <option value="/data/reptile-tree.xml">Reptile Tree (PhyloXML)</option>
+              <option value="/data/tree-of-life.xml">Tree of Life (PhyloXML)</option>
+              <option value="/data/primates.nwk">Primates (Newick)</option>
+              <option value="/data/apaf.xml">Apaf (Test XML)</option>
+            </optgroup>
+            <optgroup label="Human Languages &amp; Etymology">
+              <option value="/data/languages-zipping.fractal.json">Human Languages — Zipping Tree (Benedetto et al. 2002)</option>
+              <option value="/data/languages-glottolog.fractal.json">World Languages — 7,913 Languages (Glottolog)</option>
+              <option value="/data/etymology-pie.fractal.json">English Etymology — PIE Roots &amp; Cognates (817 Words)</option>
+            </optgroup>
           </select>
 
           <label class="btn" for="tree-upload" title="Upload PhyloXML or Newick file">Load…</label>
           <input id="tree-upload" type="file" accept=".xml,.phyloxml,.nwk,.newick,.tre,.txt" hidden />
 
+          <div class="segmented" role="group" aria-label="View Mode">
+            <button id="view-3d-btn" class="seg-btn active" type="button" title="3D Tree View">3D</button>
+            <button id="view-2d-btn" class="seg-btn" type="button" title="Interactive 2D Phylogram &amp; Radial Tree View">2D</button>
+          </div>
+
           <div class="segmented" role="group" aria-label="Camera Mode">
             <button id="mode-orbit-btn" class="seg-btn active" type="button" title="Orbit camera (V)">Orbit</button>
             <button id="mode-fly-btn" class="seg-btn" type="button" title="Free-fly camera (V)">Free-Fly</button>
+            <button id="mode-ant-btn" class="seg-btn" type="button" title="Crawl up the tree as an ant (V)">Ant</button>
           </div>
+
+          <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play Species Hunt: climb as an ant to find a random species!">
+            Species Hunt
+          </button>
 
           <button id="regen-btn" class="btn" type="button" title="New random seed (Q)">Regenerate</button>
           <button id="share-btn" class="btn" type="button" title="Copy shareable URL with current seed & settings">Share</button>
@@ -75,9 +95,102 @@
         </div>
       </header>
 
+      <!-- Fractal Zoom Breadcrumb & Scale Bar (shown in Fractal Zoom mode) -->
+      <div id="fractal-bar" class="fractal-bar hud-glass hidden">
+        <span id="fractal-zoom-badge" class="badge zoom-badge">Zoom 1.0&times;</span>
+        <span id="geo-era-badge" class="badge geo-era-badge hidden" title="Geological period at current evolutionary depth">
+          <i id="geo-era-dot" class="geo-dot"></i>
+          <span id="geo-era-text">Cambrian &middot; 535 Ma</span>
+        </span>
+        <span id="fractal-live-badge" class="fractal-meta">0 live branches</span>
+        <nav id="fractal-breadcrumbs" class="fractal-breadcrumbs" aria-label="Fractal zoom depth"></nav>
+        <button id="fractal-reset-btn" class="btn" type="button" title="Zoom back out to root (1x)">Root (1&times;)</button>
+      </div>
+
+      <!-- Interactive 2D Tree Controls Bar (shown in 2D View mode) -->
+      <div id="view2d-bar" class="fractal-bar hud-glass hidden">
+        <div class="segmented" role="group" aria-label="2D Layout">
+          <button id="layout-phylo-btn" class="seg-btn active" type="button" title="Horizontal Phylogram with time axis">Phylogram</button>
+          <button id="layout-radial-btn" class="seg-btn" type="button" title="360° Radial Fan tree">Radial</button>
+        </div>
+        <div id="depth2d-group" class="depth2d-group">
+          <span class="fractal-meta">Depth</span>
+          <button id="depth2d-dec-btn" class="btn btn-compact" type="button" title="Show fewer levels">&minus;</button>
+          <span id="depth2d-val" class="badge">5</span>
+          <button id="depth2d-inc-btn" class="btn btn-compact" type="button" title="Show more levels">+</button>
+        </div>
+        <button id="view2d-fit-btn" class="btn" type="button" title="Fit entire 2D tree in view">Fit</button>
+        <nav id="view2d-breadcrumbs" class="fractal-breadcrumbs" aria-label="2D subtree focus"></nav>
+        <button id="view2d-root-btn" class="btn hidden" type="button" title="Return 2D focus to tree root">Root</button>
+      </div>
+
       <!-- Free-Fly hint pill -->
       <div id="fly-hint" class="fly-hint hidden">
-        Click scene to fly (WASD + Space/Shift · Scroll speed · Click to pick · Esc to unlock · V for Orbit)
+        Click scene to fly (WASD + Space/Shift · Scroll speed · Click to pick · Esc to unlock · V for next mode)
+      </div>
+
+      <!-- Ant Mode hint pill -->
+      <div id="ant-hint" class="fly-hint hidden">
+        Ant Mode: W/S Crawl &middot; A/D Steer on bark &middot; Shift Sprint &middot; 1–5 Pick Fork &middot; Drag Look &middot; R Base
+      </div>
+
+      <!-- Species Hunt Quest Card -->
+      <aside id="quest-card" class="quest-card hud-glass hidden">
+        <div class="quest-header">
+          <div class="quest-title-group">
+            <span class="quest-kicker">SPECIES HUNT</span>
+            <span id="quest-streak" class="badge quest-streak-badge">Streak 0</span>
+          </div>
+          <div class="quest-header-actions">
+            <select id="quest-difficulty" class="quest-diff-select" aria-label="Quest pool">
+              <option value="iconic">Iconic Animals</option>
+              <option value="all">All Species</option>
+            </select>
+            <button id="quest-close-btn" class="icon-close" type="button" title="End Species Hunt">&times;</button>
+          </div>
+        </div>
+
+        <div class="quest-target-row">
+          <img id="quest-thumb" class="quest-thumb hidden" alt="Target species" />
+          <div class="quest-target-info">
+            <div id="quest-common-name" class="quest-common-name">Loading target…</div>
+            <div id="quest-sci-name" class="quest-sci-name"></div>
+            <div id="quest-desc" class="quest-desc"></div>
+          </div>
+        </div>
+
+        <label class="quest-trail-toggle">
+          <input id="quest-trail-toggle" type="checkbox" />
+          <span>Show trail hint</span>
+        </label>
+        <div id="quest-trail-pill" class="quest-trail on-track hidden">Start climbing up the trunk!</div>
+
+        <div class="quest-metrics">
+          <span>Time <strong id="quest-timer">0:00</strong></span>
+          <span>Wrong turns <strong id="quest-wrong">0</strong></span>
+          <span>Hints <strong id="quest-hints">0</strong></span>
+        </div>
+
+        <div class="quest-actions">
+          <button id="quest-hint-btn" class="btn btn-accent" type="button" title="Highlight the right fork (H)">Hint (H)</button>
+          <button id="quest-new-btn" class="btn" type="button" title="Pick a different random species">New Target</button>
+          <button id="quest-base-btn" class="btn" type="button" title="Return ant to base (R)">Base (R)</button>
+        </div>
+      </aside>
+
+      <!-- Species Hunt Victory Modal -->
+      <div id="quest-victory" class="quest-victory hidden">
+        <div class="victory-card hud-glass">
+          <div class="victory-kicker">SPECIES FOUND!</div>
+          <img id="victory-thumb" class="victory-thumb hidden" alt="Found species" />
+          <h2 id="victory-title" class="victory-title">—</h2>
+          <div id="victory-sci" class="victory-sci"></div>
+          <div id="victory-stats" class="victory-stats"></div>
+          <div class="victory-actions">
+            <button id="victory-next-btn" class="btn btn-quest" type="button">Next Hunt</button>
+            <button id="victory-keep-btn" class="btn" type="button">Keep Exploring</button>
+          </div>
+        </div>
       </div>
 
       <!-- Left Drawer: Synced 2D Clade Explorer -->
@@ -109,6 +222,11 @@
         <div id="tab-info" class="drawer-body">
           <section class="card-section">
             <div class="section-title">Wikipedia Info</div>
+            <div id="wiki-source-pill" class="wiki-source-pill hidden">
+              <span class="wiki-source-dot" aria-hidden="true"></span>
+              <span id="wiki-source-text" class="wiki-source-text"></span>
+              <button id="wiki-source-back-btn" class="link-btn hidden" type="button" title="Show info for the branch the ant is standing on">&larr; Ant</button>
+            </div>
             <div id="wiki-card" class="wiki-card">
               <div class="wiki-empty">Select any branch or species to view its Wikipedia summary and photo.</div>
             </div>
@@ -158,8 +276,8 @@
             <div class="field-row">
               <label for="length-mode">Branch Length</label>
               <select id="length-mode">
+                <option value="branchLength" selected>Evolutionary (Branch Lengths)</option>
                 <option value="organic">Organic (Uniform)</option>
-                <option value="branchLength">Evolutionary (Branch Lengths)</option>
               </select>
             </div>
 
@@ -232,6 +350,12 @@
         </div>
       </aside>
 
+      <!-- Upcoming Fork Compass (shown in Ant Mode when approaching a branch split) -->
+      <div id="ant-fork-bar" class="ant-fork-bar hud-glass hidden">
+        <span class="fork-label">Fork ahead:</span>
+        <div id="ant-fork-options" class="fork-options"></div>
+      </div>
+
       <!-- Active Guided Tour Banner -->
       <div id="tour-banner" class="tour-banner hud-glass hidden">
         <div class="tour-info">
@@ -252,6 +376,9 @@
           <div id="clade-lineage" class="clade-lineage"></div>
         </div>
         <div id="selection-actions" class="selection-actions hidden">
+          <button id="dive-btn" class="btn btn-accent hidden" type="button" title="Dive smoothly down the fractal into this clade">
+            Dive In
+          </button>
           <button id="walk-lineage-btn" class="btn btn-accent" type="button" title="Fly smoothly along the bark from root to this clade">
             Walk Lineage
           </button>

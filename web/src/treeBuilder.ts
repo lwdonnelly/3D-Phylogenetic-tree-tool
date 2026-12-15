@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { Clade, collectClades, getAncestors, getMaxDepth } from './phylo';
 import { SeededRng } from './rng';
 import { createFoliageSystem, FoliageSystem, FoliageTip } from './foliage';
+import {
+  CrawlBranch,
+  CrawlTreeAdapter,
+  CurveSampleParams,
+  estimateCurveLength,
+  sampleBranchCurve,
+} from './crawlAdapter';
 
 /**
  * Right-handed orthonormal frame along a branch:
@@ -38,6 +45,7 @@ export interface BranchRecord {
   endPos: THREE.Vector3;
   endTangent: THREE.Vector3;
   endRadius: number;
+  curveParams: CurveSampleParams;
 }
 
 export interface ScreenBox {
@@ -72,6 +80,7 @@ export interface BuiltTree {
   foliage: FoliageSystem;
   primitiveCount: number;
   getLineageWaypoints: (clade: Clade) => LineageWaypoint[];
+  createCrawlAdapter: () => CrawlTreeAdapter;
   updateLabelLod: (
     camera: THREE.PerspectiveCamera,
     viewW: number,
@@ -237,6 +246,7 @@ function buildCurvedBranchGeometry(
   geometry: THREE.BufferGeometry;
   endFrame: BranchFrame;
   midPos: THREE.Vector3;
+  curveParams: CurveSampleParams;
   triangleCount: number;
 } {
   const p0 = startFrame.pos.clone();
@@ -378,7 +388,19 @@ function buildCurvedBranchGeometry(
     vCoord: curVCoord,
   };
 
-  return { geometry, endFrame, midPos, triangleCount };
+  const curveParams: CurveSampleParams = {
+    p0: p0.clone(),
+    p1: p1.clone(),
+    p2: p2.clone(),
+    startTangent: startFrame.tangent.clone(),
+    startU: startFrame.uAxis.clone(),
+    startRadius: startFrame.radius,
+    bodyRadius: startFrame.radius,
+    endRadius: Math.max(0.05, endRadius),
+    isRootBase: isRootTrunk,
+  };
+
+  return { geometry, endFrame, midPos, curveParams, triangleCount };
 }
 
 export function buildFractalTree(
@@ -493,7 +515,7 @@ export function buildFractalTree(
         : Math.max(0.08, nextLengthVec.x);
     }
 
-    const { geometry, endFrame, midPos, triangleCount } = buildCurvedBranchGeometry(
+    const { geometry, endFrame, midPos, curveParams, triangleCount } = buildCurvedBranchGeometry(
       startFrame,
       targetDir,
       segLength,
@@ -520,6 +542,7 @@ export function buildFractalTree(
       endPos: endFrame.pos.clone(),
       endTangent: endFrame.tangent.clone(),
       endRadius: endFrame.radius,
+      curveParams: { ...curveParams, worldOffset: origin.clone() },
     });
     primitiveCount += triangleCount;
 
@@ -658,6 +681,27 @@ export function buildFractalTree(
       }
       return waypoints;
     },
+    createCrawlAdapter: (): CrawlTreeAdapter => ({
+      getRootId: () => rootClade.id,
+      getBranch: (id: number): CrawlBranch | null => {
+        const rec = branches.get(id);
+        if (!rec) return null;
+        return {
+          id: rec.clade.id,
+          parentId: rec.clade.parent?.id ?? null,
+          childIds: rec.clade.children.map((c) => c.id),
+          name: rec.clade.name || (rec.clade.parent === null ? 'Root' : 'Unnamed clade'),
+          leafCount: rec.clade.leafCount,
+          isLeaf: rec.clade.children.length === 0,
+          arcLength: estimateCurveLength(
+            rec.curveParams.p0,
+            rec.curveParams.p1,
+            rec.curveParams.p2,
+          ),
+          sampleAt: (t: number) => sampleBranchCurve(rec.curveParams, t),
+        };
+      },
+    }),
     updateLabelLod: (
       camera: THREE.PerspectiveCamera,
       viewW: number,

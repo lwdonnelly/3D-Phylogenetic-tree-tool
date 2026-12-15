@@ -32,6 +32,11 @@ import { FractalStatus, FractalTreeEngine } from './fractalEngine';
 import { formatMa, getGeologicalPeriod } from './geology';
 import { estimateFractalCousinship } from './cousinship';
 import { Tree2DView } from './tree2d';
+import {
+  ICONIC_ALL_LIFE_SPECIES,
+  OpenTreeSearchMatch,
+  OpenTreeStreamingClient,
+} from './openTreeApi';
 import { AntController, ForkOption } from './antController';
 import { AntQuestGame, formatTimer, QuestDifficulty, QuestProgress } from './antGame';
 import { CameraMode, CameraRig } from './controls';
@@ -52,6 +57,7 @@ const antHintEl = document.getElementById('ant-hint') as HTMLDivElement;
 const antForkBarEl = document.getElementById('ant-fork-bar') as HTMLDivElement;
 const antForkOptionsEl = document.getElementById('ant-fork-options') as HTMLDivElement;
 const statsBadge = document.getElementById('stats-badge') as HTMLSpanElement;
+const streamBadgeEl = document.getElementById('stream-badge') as HTMLSpanElement;
 
 const fractalBarEl = document.getElementById('fractal-bar') as HTMLDivElement;
 const fractalZoomBadge = document.getElementById('fractal-zoom-badge') as HTMLSpanElement;
@@ -59,6 +65,9 @@ const geoEraBadge = document.getElementById('geo-era-badge') as HTMLSpanElement;
 const geoEraDot = document.getElementById('geo-era-dot') as HTMLElement;
 const geoEraText = document.getElementById('geo-era-text') as HTMLSpanElement;
 const fractalLiveBadge = document.getElementById('fractal-live-badge') as HTMLSpanElement;
+const depth3dDecBtn = document.getElementById('depth3d-dec-btn') as HTMLButtonElement;
+const depth3dValEl = document.getElementById('depth3d-val') as HTMLSpanElement;
+const depth3dIncBtn = document.getElementById('depth3d-inc-btn') as HTMLButtonElement;
 const fractalBreadcrumbsEl = document.getElementById('fractal-breadcrumbs') as HTMLElement;
 const fractalResetBtn = document.getElementById('fractal-reset-btn') as HTMLButtonElement;
 
@@ -339,6 +348,7 @@ let fractalData: FractalTreeData | null = null;
 let fractalEngine: FractalTreeEngine | null = null;
 let selectedFractalId: number | null = null;
 let hoveredFractalId: number | null = null;
+let antPreviewBranchId: number | null = null;
 let fractalMrcaA: number | null = null;
 let fractalMrcaB: number | null = null;
 let activeFractalMrca: FractalMrcaResult | null = null;
@@ -365,7 +375,10 @@ function syncUrl(): string {
     : selectedClade?.name || undefined;
 
   return writeUrlState({
-    dataset: currentDatasetUrl.startsWith('/') ? currentDatasetUrl : undefined,
+    dataset:
+      currentDatasetUrl.startsWith('/') || currentDatasetUrl.startsWith('api:')
+        ? currentDatasetUrl
+        : undefined,
     seed: currentSeed,
     clade: activeCladeName,
     lengthMode,
@@ -430,6 +443,21 @@ function render2dBreadcrumbs(breadcrumbs: Array<{ id: number; name: string }>): 
   });
 }
 
+// Live Open Tree of Life v3 Streaming Client (2.38M+ species on demand)
+const openTreeClient = new OpenTreeStreamingClient((busy) => {
+  streamBadgeEl.classList.toggle('hidden', !busy);
+});
+
+function handleStreamExpand(nodeId: number): void {
+  const data = fractalData;
+  if (!data || !data.isStreaming || !data.needsStreaming(nodeId)) return;
+  void openTreeClient.expandNode(data, nodeId, 3).then((added) => {
+    if (!added || fractalData !== data) return;
+    fractalEngine?.notifyNodeStreamed(nodeId);
+    tree2d.notifyStreamUpdate();
+  });
+}
+
 const tree2d = new Tree2DView(canvas2d, {
   onSelectFractal: (nodeId) => selectFractalNode(nodeId),
   onSelectClassic: (clade) => selectClade(clade),
@@ -441,6 +469,7 @@ const tree2d = new Tree2DView(canvas2d, {
       hoverTooltipEl.classList.add('hidden');
     }
   },
+  onRequestStreamExpand: handleStreamExpand,
 });
 tree2d.setLengthMode(lengthMode);
 tree2d.setColorMode(colorMode);
@@ -621,11 +650,70 @@ function showQuestVictory(): void {
     <div class="victory-stat-box">Hints Used<strong>${stats.hintsUsed}</strong></div>
   `;
 
+  questCardEl.classList.add('hidden');
   questVictoryEl.classList.remove('hidden');
   showToast(`Found ${displayTitle}! Score: ${stats.score}`);
+
+  // Smoothly zoom all the way back out to show the whole tree shape in lower detail
+  // with the winning evolutionary path from root to the found species highlighted!
+  const foundId = questGame.target.id;
+  if (cameraRig.getMode() !== 'orbit') {
+    cameraRig.setMode('orbit');
+  }
+  if (isFractalMode() && fractalEngine) {
+    fractalEngine.startVictoryZoomOut(foundId, () => {
+      flyToFractalOverview();
+      selectFractalNode(foundId);
+      updateSelectionIndicator();
+      updateQuestBeacon();
+    });
+  } else if (trees[0]) {
+    const box = new THREE.Box3().setFromObject(trees[0].group);
+    if (!box.isEmpty()) {
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const dist = Math.max(90, size.length() * 1.05);
+      const dest = new THREE.Vector3(center.x + dist * 0.28, center.y + size.y * 0.14, center.z + dist * 0.96);
+      cameraRig.flyTo(dest, center);
+    }
+  }
 }
 
+let recentLiveQuestNames: string[] = [];
+let startingLiveQuest = false;
+
 function startSpeciesHunt(): void {
+  if (fractalData?.isStreaming) {
+    if (startingLiveQuest) return;
+    const data = fractalData;
+    const candidates = ICONIC_ALL_LIFE_SPECIES.filter((n) => !recentLiveQuestNames.includes(n));
+    const pool = candidates.length > 0 ? candidates : ICONIC_ALL_LIFE_SPECIES;
+    const chosenName = pool[Math.floor(Math.random() * pool.length)];
+    recentLiveQuestNames.push(chosenName);
+    if (recentLiveQuestNames.length > 15) recentLiveQuestNames.shift();
+
+    startingLiveQuest = true;
+    showToast('Selecting a target from 2.38M species on Earth…');
+    void openTreeClient
+      .resolveNameAndStitch(data, chosenName)
+      .then((localId) => {
+        startingLiveQuest = false;
+        if (localId === null || fractalData !== data) {
+          showToast('Could not fetch target from Open Tree — try again!');
+          return;
+        }
+        const liveTarget = questGame.buildTargetFromFractalId(data, localId);
+        launchSpeciesHuntRound(liveTarget);
+      })
+      .catch(() => {
+        startingLiveQuest = false;
+        showToast('Could not reach Open Tree API — try again!');
+      });
+    return;
+  }
+
   const target =
     isFractalMode() && fractalData
       ? questGame.pickRandomTargetFromFractal(fractalData)
@@ -637,6 +725,11 @@ function startSpeciesHunt(): void {
     showToast('No target species available in this dataset');
     return;
   }
+
+  launchSpeciesHuntRound(target);
+}
+
+function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFromFractalId']>): void {
 
   // Reset tree, MRCA highlights, tours, and search cleanly before starting the hunt
   if (tree2d.isActive()) setViewDimension('3d');
@@ -708,6 +801,7 @@ function startSpeciesHunt(): void {
 }
 
 function stopSpeciesHunt(): void {
+  fractalEngine?.cancelVictoryZoomOut();
   questGame.stop();
   questCardEl.classList.add('hidden');
   questVictoryEl.classList.add('hidden');
@@ -755,7 +849,10 @@ function renderForkOptions(options: ForkOption[] | null): void {
     const isHinted = questGame.active && questGame.hintedBranchId === opt.id;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `fork-chip ${opt.isAimed ? 'aimed' : ''} ${isHinted ? 'hinted' : ''}`;
+    btn.className = `fork-chip ${opt.isAimed ? 'aimed' : ''} ${opt.isHighlighted ? 'previewed' : ''} ${isHinted ? 'hinted' : ''}`;
+    btn.title = opt.isHighlighted
+      ? `Click or press ${idx + 1} to clear highlight`
+      : `Click or press ${idx + 1} to highlight ${opt.name} on the tree`;
 
     const keySpan = document.createElement('span');
     keySpan.className = 'chip-key';
@@ -774,7 +871,7 @@ function renderForkOptions(options: ForkOption[] | null): void {
       btn.appendChild(countSpan);
     }
 
-    btn.addEventListener('click', () => antController.chooseForkBranch(opt.id));
+    btn.addEventListener('click', () => antController.toggleHighlightForkBranch(opt.id));
     antForkOptionsEl.appendChild(btn);
   });
 
@@ -784,6 +881,15 @@ function renderForkOptions(options: ForkOption[] | null): void {
 const antController = new AntController(camera, canvas, {
   onEnterBranch: (branch) => {
     if (isFractalMode()) {
+      if (fractalData?.isStreaming) {
+        // Proactively stream full sibling sets for current branch and its children so forks are genuine!
+        handleStreamExpand(branch.id);
+        for (const cid of fractalData.getChildren(branch.id).slice(0, 6)) {
+          if (fractalData.needsStreaming(cid)) {
+            handleStreamExpand(cid);
+          }
+        }
+      }
       selectFractalNode(branch.id);
     } else if (trees[0]) {
       const rec = trees[0].branches.get(branch.id);
@@ -801,6 +907,34 @@ const antController = new AntController(camera, canvas, {
     }
   },
   onForkOptionsChange: renderForkOptions,
+  onHighlightForkBranch: (branchId) => {
+    antPreviewBranchId = branchId;
+    if (isFractalMode()) {
+      fractalEngine?.setPreviewPath(branchId);
+      if (!antController.isActive()) return;
+      if (branchId !== null) {
+        selectFractalNode(branchId);
+      } else {
+        const antBranchId = antController.getCurrentBranchId();
+        if (selectedFractalId !== antBranchId) {
+          selectFractalNode(antBranchId);
+        }
+      }
+    } else {
+      refreshClassicHighlights();
+      if (!antController.isActive() || !trees[0]) return;
+      if (branchId !== null) {
+        const rec = trees[0].branches.get(branchId);
+        if (rec) selectClade(rec.clade);
+      } else {
+        const antBranchId = antController.getCurrentBranchId();
+        if (selectedClade?.id !== antBranchId) {
+          const rec = trees[0].branches.get(antBranchId);
+          if (rec) selectClade(rec.clade);
+        }
+      }
+    }
+  },
 });
 scene.add(antController.group);
 
@@ -833,10 +967,10 @@ const cameraRig = new CameraRig(camera, canvas, {
       }
       syncAntAdapter();
       antController.setActive(true);
-      showToast('Ant Mode — W/S crawl, A/D steer, 1–5 pick fork');
+      showToast('Ant Mode — W/S crawl, A/D steer, 1–5 highlight path');
     } else {
       antController.setActive(false);
-      if (questGame.active) stopSpeciesHunt();
+      if (questGame.active && !questGame.won) stopSpeciesHunt();
     }
     updateSelectionIndicator();
   },
@@ -852,6 +986,7 @@ const cameraRig = new CameraRig(camera, canvas, {
   },
   onManualInput: () => {
     fractalEngine?.cancelDive();
+    fractalEngine?.cancelVictoryZoomOut();
   },
   onPickAtNdc: (ndc) => {
     if (isFractalMode()) {
@@ -1051,7 +1186,7 @@ function updateFractalHud(status: FractalStatus): void {
   });
 }
 
-function frameFractalFocus(): void {
+function computeFractalOverviewCamera(): { pos: THREE.Vector3; target: THREE.Vector3 } {
   if (fractalEngine) {
     fractalEngine.group.updateWorldMatrix(true, true);
     const box = new THREE.Box3();
@@ -1075,18 +1210,31 @@ function frameFractalFocus(): void {
       const distV = (size.y * 0.62) / Math.tan(vFovRad * 0.5);
       const distH = (horizSpan * 0.74) / Math.tan(hFovRad * 0.5);
       const dist = THREE.MathUtils.clamp(Math.max(distV, distH, 165), 180, 540);
-
-      cameraRig.orbit.target.copy(target);
-      camera.position.set(target.x + dist * 0.28, target.y + size.y * 0.10, target.z + dist * 0.96);
-      camera.lookAt(cameraRig.orbit.target);
-      if (cameraRig.getMode() === 'orbit') cameraRig.orbit.update();
-      return;
+      const pos = new THREE.Vector3(
+        target.x + dist * 0.28,
+        target.y + size.y * 0.10,
+        target.z + dist * 0.96,
+      );
+      return { pos, target };
     }
   }
-  cameraRig.orbit.target.set(0, 108, 0);
-  camera.position.set(85, 138, 310);
+  return {
+    pos: new THREE.Vector3(85, 138, 310),
+    target: new THREE.Vector3(0, 108, 0),
+  };
+}
+
+function frameFractalFocus(): void {
+  const { pos, target } = computeFractalOverviewCamera();
+  cameraRig.orbit.target.copy(target);
+  camera.position.copy(pos);
   camera.lookAt(cameraRig.orbit.target);
   if (cameraRig.getMode() === 'orbit') cameraRig.orbit.update();
+}
+
+function flyToFractalOverview(): void {
+  const { pos, target } = computeFractalOverviewCamera();
+  cameraRig.flyTo(pos, target);
 }
 
 // Classic Branch Highlight Engine
@@ -1136,6 +1284,17 @@ function refreshClassicHighlights(): void {
       }
       const selRec = primaryTree.branches.get(selectedClade.id);
       if (selRec) selRec.mesh.material = selectedMat;
+    }
+  }
+
+  if (antPreviewBranchId !== null && antPreviewBranchId !== selectedClade?.id) {
+    const previewRec = primaryTree.branches.get(antPreviewBranchId);
+    if (previewRec) {
+      for (const desc of getDescendants(previewRec.clade)) {
+        const dRec = primaryTree.branches.get(desc.id);
+        if (dRec) dRec.mesh.material = hoverMat;
+      }
+      previewRec.mesh.material = mrcaAMat;
     }
   }
 
@@ -1825,8 +1984,12 @@ function updateClassicStats(): void {
   statsBadge.textContent = `${leaves} species · depth ${depth}`;
 }
 
-// Dataset Loaders (Fractal JSON & Classic PhyloXML/Newick)
+// Dataset Loaders (Fractal JSON, Live Open Tree API & Classic PhyloXML/Newick)
 function loadFractalDataset(raw: RawFractalDataset): void {
+  loadFractalDatasetData(new FractalTreeData(raw));
+}
+
+function loadFractalDatasetData(data: FractalTreeData): void {
   cameraRig.stopLineageTour();
   clearClassicTrees();
   clearFractalEngine();
@@ -1834,7 +1997,7 @@ function loadFractalDataset(raw: RawFractalDataset): void {
   allNamedClades = [];
   selectedClade = null;
 
-  fractalData = new FractalTreeData(raw);
+  fractalData = data;
   searchInput.value = '';
   searchResultsEl.classList.add('hidden');
   clearMrca();
@@ -1871,9 +2034,11 @@ function loadFractalDataset(raw: RawFractalDataset): void {
           showToast(`Arrived at ${fractalData.getDisplayName(nodeId)}`);
         }
       },
+      onRequestStreamExpand: handleStreamExpand,
     },
   );
   fractalEngine.setHighlightSubtree(highlightSubtree);
+  depth3dValEl.textContent = String(fractalEngine.getDisplayDepth());
 
   if (colorMode === 'confidence' && !fractalData.hasConfidences()) {
     showToast('No confidence values in this dataset — try All Mammals (VertLife Molecular)');
@@ -1881,8 +2046,9 @@ function loadFractalDataset(raw: RawFractalDataset): void {
 
   scene.add(fractalEngine.group);
   fractalBarEl.classList.toggle('hidden', tree2d.isActive());
-  const dateTag =
-    fractalData.distanceUnit === 'compression'
+  const dateTag = fractalData.isStreaming
+    ? 'Live API'
+    : fractalData.distanceUnit === 'compression'
       ? 'Zipping (zlib)'
       : fractalData.unitLabel === 'words'
         ? 'PIE Cognates'
@@ -1963,16 +2129,22 @@ function loadTreeFromText(content: string, filename = ''): void {
 
 async function loadDatasetUrl(url: string): Promise<void> {
   currentDatasetUrl = url;
-  statsBadge.textContent = 'Loading…';
+  statsBadge.textContent = url === 'api:opentree' ? 'Connecting to Open Tree…' : 'Loading…';
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    if (url.endsWith('.json')) {
-      const json = (await res.json()) as RawFractalDataset;
-      loadFractalDataset(json);
+    if (url === 'api:opentree') {
+      const liveData = await openTreeClient.createInitialData();
+      loadFractalDatasetData(liveData);
+      showToast(`Connected to Open Tree of Life (${liveData.speciesCount.toLocaleString()} species live!)`);
     } else {
-      const text = await res.text();
-      loadTreeFromText(text, url);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (url.endsWith('.json')) {
+        const json = (await res.json()) as RawFractalDataset;
+        loadFractalDataset(json);
+      } else {
+        const text = await res.text();
+        loadTreeFromText(text, url);
+      }
     }
     syncUrl();
   } catch (err) {
@@ -2086,6 +2258,7 @@ questDiffSelect.addEventListener('change', () => {
 victoryNextBtn.addEventListener('click', startSpeciesHunt);
 victoryKeepBtn.addEventListener('click', () => {
   questVictoryEl.classList.add('hidden');
+  stopSpeciesHunt();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -2108,6 +2281,18 @@ fractalResetBtn.addEventListener('click', () => {
     selectFractalNode(null);
     frameFractalFocus();
   }
+});
+
+depth3dDecBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  fractalEngine.setDisplayDepth(fractalEngine.getDisplayDepth() - 1);
+  depth3dValEl.textContent = String(fractalEngine.getDisplayDepth());
+});
+
+depth3dIncBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  fractalEngine.setDisplayDepth(fractalEngine.getDisplayDepth() + 1);
+  depth3dValEl.textContent = String(fractalEngine.getDisplayDepth());
 });
 
 datasetSelect.addEventListener('change', () => {
@@ -2289,6 +2474,8 @@ subtreeGlowToggle.addEventListener('change', () => {
 });
 
 diveBtn.addEventListener('click', () => {
+  searchInput.blur();
+  diveBtn.blur();
   if (selectedFractalId !== null) {
     if (tree2d.isActive()) {
       tree2d.focusFractalNode(selectedFractalId);
@@ -2334,6 +2521,7 @@ mrcaClearBtn.addEventListener('click', clearMrca);
 mrcaFlyBtn.addEventListener('click', frameMrca);
 wikiSourceBackBtn.addEventListener('click', () => {
   if (!antController.isActive()) return;
+  antController.clearHighlightForkBranch();
   const antBranchId = antController.getCurrentBranchId();
   if (isFractalMode()) {
     selectFractalNode(antBranchId);
@@ -2349,33 +2537,84 @@ tourPauseBtn.addEventListener('click', () => {
 });
 tourStopBtn.addEventListener('click', () => cameraRig.stopLineageTour());
 
-// Top-bar quick search (instant across 59,190 species in Fractal mode OR all classic clades)
+// Top-bar quick search (instant local search + live Open Tree TNRS autocomplete across 2.38M species)
+let liveSearchTimer: number | null = null;
+let liveSearchAbort: AbortController | null = null;
+
+function appendLiveSearchItems(matches: OpenTreeSearchMatch[], data: FractalTreeData): void {
+  const existingNames = new Set<string>();
+  for (const li of searchResultsEl.querySelectorAll('li')) {
+    const t = li.firstChild?.textContent?.trim().toLowerCase();
+    if (t) existingNames.add(t);
+  }
+
+  for (const m of matches) {
+    if (existingNames.has(m.name.toLowerCase())) continue;
+    existingNames.add(m.name.toLowerCase());
+
+    const li = document.createElement('li');
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = m.name;
+    li.appendChild(nameSpan);
+
+    const tag = document.createElement('span');
+    tag.className = 'leaf-tag';
+    tag.textContent = m.isHigher ? 'Open Tree clade' : 'Open Tree species';
+    li.appendChild(tag);
+
+    li.addEventListener('click', () => {
+      searchResultsEl.classList.add('hidden');
+      showToast(`Fetching lineage for ${m.name}…`);
+      void openTreeClient.resolveAndStitchTaxon(data, m.ottId).then((localId) => {
+        if (localId === null || fractalData !== data) {
+          showToast(`Could not locate ${m.name} in synthetic tree`);
+          return;
+        }
+        selectFractalNode(localId);
+        if (tree2d.isActive()) {
+          tree2d.revealFractalNode(localId, true);
+        } else {
+          fractalEngine?.startDiveToNode(localId);
+        }
+      });
+    });
+    searchResultsEl.appendChild(li);
+  }
+  if (searchResultsEl.children.length > 0) {
+    searchResultsEl.classList.remove('hidden');
+  }
+}
+
 function renderSearchResults(query: string): void {
   const q = query.trim().toLowerCase();
   searchResultsEl.innerHTML = '';
+  if (liveSearchTimer !== null) {
+    window.clearTimeout(liveSearchTimer);
+    liveSearchTimer = null;
+  }
+  if (liveSearchAbort) {
+    liveSearchAbort.abort();
+    liveSearchAbort = null;
+  }
   if (!q) {
     searchResultsEl.classList.add('hidden');
     return;
   }
 
   if (isFractalMode() && fractalData && fractalEngine) {
-    const matches = fractalData.search(q, 25);
-    if (matches.length === 0) {
-      searchResultsEl.classList.add('hidden');
-      return;
-    }
-
+    const data = fractalData;
+    const matches = data.search(q, 15);
     for (const id of matches) {
       const li = document.createElement('li');
       const nameSpan = document.createElement('span');
-      nameSpan.textContent = fractalData.names[id];
+      nameSpan.textContent = data.names[id];
       li.appendChild(nameSpan);
 
       const tag = document.createElement('span');
       tag.className = 'leaf-tag';
-      tag.textContent = fractalData.isLeaf(id)
-        ? fractalData.unitSingular
-        : `${fractalData.leafCounts[id].toLocaleString()}`;
+      tag.textContent = data.isLeaf(id)
+        ? data.unitSingular
+        : `${data.leafCounts[id].toLocaleString()}`;
       li.appendChild(tag);
 
       li.addEventListener('click', () => {
@@ -2389,7 +2628,44 @@ function renderSearchResults(query: string): void {
       });
       searchResultsEl.appendChild(li);
     }
-    searchResultsEl.classList.remove('hidden');
+
+    if (matches.length > 0) {
+      searchResultsEl.classList.remove('hidden');
+    } else if (!data.isStreaming) {
+      searchResultsEl.classList.add('hidden');
+    }
+
+    // For Live Open Tree of Life (2.38M species), also query TNRS autocomplete live!
+    if (data.isStreaming && q.length >= 2) {
+      if (matches.length === 0) {
+        const loadingLi = document.createElement('li');
+        loadingLi.textContent = `Searching 2.38M species for "${query.trim()}"…`;
+        loadingLi.style.opacity = '0.7';
+        loadingLi.dataset.loadingItem = '1';
+        searchResultsEl.appendChild(loadingLi);
+        searchResultsEl.classList.remove('hidden');
+      }
+
+      liveSearchTimer = window.setTimeout(() => {
+        const ctrl = new AbortController();
+        liveSearchAbort = ctrl;
+        void openTreeClient
+          .autocomplete(query.trim(), ctrl.signal)
+          .then((liveMatches) => {
+            if (ctrl.signal.aborted || fractalData !== data) return;
+            for (const el of searchResultsEl.querySelectorAll('[data-loading-item="1"]')) {
+              el.remove();
+            }
+            appendLiveSearchItems(liveMatches, data);
+            if (searchResultsEl.children.length === 0) {
+              searchResultsEl.classList.add('hidden');
+            }
+          })
+          .catch(() => {
+            // Aborted or network hiccup
+          });
+      }, 200);
+    }
     return;
   }
 
@@ -2480,6 +2756,7 @@ function animate(): void {
     const priorityIds = new Set<number>();
     if (selectedFractalId !== null) priorityIds.add(selectedFractalId);
     if (hoveredFractalId !== null) priorityIds.add(hoveredFractalId);
+    if (antPreviewBranchId !== null) priorityIds.add(antPreviewBranchId);
     if (fractalMrcaA !== null) priorityIds.add(fractalMrcaA);
     if (fractalMrcaB !== null) priorityIds.add(fractalMrcaB);
     if (activeFractalMrca) priorityIds.add(activeFractalMrca.mrca);
@@ -2501,6 +2778,7 @@ function animate(): void {
     const priorityIds = new Set<number>();
     if (selectedClade) priorityIds.add(selectedClade.id);
     if (hoveredClade) priorityIds.add(hoveredClade.id);
+    if (antPreviewBranchId !== null) priorityIds.add(antPreviewBranchId);
     if (mrcaA) priorityIds.add(mrcaA.id);
     if (mrcaB) priorityIds.add(mrcaB.id);
     if (activeMrca) priorityIds.add(activeMrca.mrca.id);

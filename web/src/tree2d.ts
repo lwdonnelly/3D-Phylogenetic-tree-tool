@@ -10,6 +10,7 @@ export interface Tree2DCallbacks {
   onSelectClassic: (clade: Clade) => void;
   onFocusChange?: (focusId: number, breadcrumbs: Array<{ id: number; name: string }>) => void;
   onHover?: (info: { text: string; clientX: number; clientY: number } | null) => void;
+  onRequestStreamExpand?: (nodeId: number) => void;
 }
 
 interface LayoutNode {
@@ -181,7 +182,7 @@ export class Tree2DView {
   }
 
   public setAutoDepth(depth: number): void {
-    const clamped = Math.max(2, Math.min(12, Math.round(depth)));
+    const clamped = Math.max(2, Math.round(depth));
     if (this.autoDepth === clamped) return;
     this.autoDepth = clamped;
     this.manuallyExpanded.clear();
@@ -399,6 +400,11 @@ export class Tree2DView {
     this.requestRender();
   }
 
+  public notifyStreamUpdate(): void {
+    this.rebuildLayout();
+    this.requestRender();
+  }
+
   public requestRender(): void {
     this.needsRender = true;
   }
@@ -422,7 +428,7 @@ export class Tree2DView {
       // Use geological Ma axis when dataset carries real/calibrated geological dates (rootAge > 1 Ma)
       this.useMaAxis = data.hasDates() && this.rootAgeMa !== null && this.rootAgeMa > 1.0;
 
-      const MAX_VISIBLE_NODES = 650;
+      const MAX_VISIBLE_NODES = Math.max(650, Math.round(Math.pow(this.autoDepth, 2.2) * 28));
       let count = 0;
 
       const buildFractal = (
@@ -469,7 +475,7 @@ export class Tree2DView {
           for (const cid of childIds) {
             node.children.push(buildFractal(cid, id, relDepth + 1));
           }
-        } else if (!isLeaf && childIds.length > 0) {
+        } else if (!isLeaf && (childIds.length > 0 || data.needsStreaming(id))) {
           node.isCollapsedClade = true;
         }
 
@@ -1003,6 +1009,12 @@ export class Tree2DView {
 
   private toggleNodeExpand(node: LayoutNode): void {
     if (node.isLeaf) return;
+    if (this.fractalData?.needsStreaming(node.id)) {
+      this.manuallyCollapsed.delete(node.id);
+      this.manuallyExpanded.add(node.id);
+      this.callbacks.onRequestStreamExpand?.(node.id);
+      return;
+    }
     if (node.isCollapsedClade) {
       this.manuallyCollapsed.delete(node.id);
       this.manuallyExpanded.add(node.id);
@@ -1100,6 +1112,9 @@ export class Tree2DView {
           this.callbacks.onSelectFractal(hit.node.id);
           this.centerOnNode(hit.node.id);
         } else {
+          if (this.fractalData.needsStreaming(hit.node.id)) {
+            this.callbacks.onRequestStreamExpand?.(hit.node.id);
+          }
           this.focusFractalNode(hit.node.id);
           this.callbacks.onSelectFractal(hit.node.id);
         }

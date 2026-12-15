@@ -131,6 +131,16 @@ export class AntQuestGame {
   private lastBranchId: number | null = null;
   private recentTargetIds: number[] = [];
 
+  public buildTargetFromFractalId(data: FractalTreeData, chosenId: number): QuestTarget {
+    this.rememberTarget(chosenId);
+    return {
+      id: chosenId,
+      scientificName: data.names[chosenId] || data.getDisplayName(chosenId),
+      lineageIds: data.getAncestors(chosenId),
+      lineageNames: data.getNamedLineage(chosenId).map((x) => x.name),
+    };
+  }
+
   public pickRandomTargetFromFractal(data: FractalTreeData): QuestTarget | null {
     const pool: number[] = [];
 

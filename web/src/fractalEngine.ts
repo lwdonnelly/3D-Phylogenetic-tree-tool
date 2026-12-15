@@ -77,6 +77,7 @@ export interface FractalEngineCallbacks {
   onStatusChange: (status: FractalStatus) => void;
   onCameraTransform: (offset: THREE.Vector3, scale: number) => void;
   onDiveArrive?: (nodeId: number) => void;
+  onRequestStreamExpand?: (nodeId: number) => void;
 }
 
 export interface FractalHighlightMaterials {
@@ -95,11 +96,11 @@ const RADIAL_SEGMENTS = 14;
 const CURVE_STEPS = 8;
 const U_REPEATS = 2;
 
-const MAX_ACTIVE_BRANCHES = 440;
-const EXPAND_SCREEN_RATIO = 0.015;
-const COLLAPSE_SCREEN_RATIO = 0.0032;
-const INITIAL_AUTO_DEPTH = 10;
-const INITIAL_BRANCH_BUDGET = 175;
+const BASE_MAX_ACTIVE_BRANCHES = 560;
+const EXPAND_SCREEN_RATIO = 0.018;
+const COLLAPSE_SCREEN_RATIO = 0.0045;
+const LOD_TOGGLE_COOLDOWN_SEC = 2.2;
+const DEFAULT_DISPLAY_DEPTH = 10;
 
 /** Deterministic hash -> float in [0, 1) keyed by (seed, nodeId, salt). */
 function hashFloat(seed: number, nodeId: number, salt: number): number {
@@ -227,6 +228,9 @@ function buildCurvedTube(
   isRootBase: boolean,
   isLeafTwig: boolean,
   insetAlongParent: number,
+  radialSegments = RADIAL_SEGMENTS,
+  curveSteps = CURVE_STEPS,
+  domeRingsOverride?: number,
 ): {
   geometry: THREE.BufferGeometry;
   endFrame: BranchFrame;
@@ -243,8 +247,8 @@ function buildCurvedTube(
     .addScaledVector(p1, 0.5)
     .addScaledVector(p2, 0.25);
 
-  const stride = RADIAL_SEGMENTS + 1;
-  const ringCount = CURVE_STEPS + 1;
+  const stride = radialSegments + 1;
+  const ringCount = curveSteps + 1;
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
@@ -265,7 +269,7 @@ function buildCurvedTube(
   const d1 = new THREE.Vector3().subVectors(p2, p1);
 
   for (let step = 0; step < ringCount; step++) {
-    const t = step / CURVE_STEPS;
+    const t = step / curveSteps;
     const omt = 1 - t;
 
     tmpPos
@@ -307,8 +311,8 @@ function buildCurvedTube(
     }
     prevPos.copy(tmpPos);
 
-    for (let i = 0; i <= RADIAL_SEGMENTS; i++) {
-      const theta = (i / RADIAL_SEGMENTS) * Math.PI * 2;
+    for (let i = 0; i <= radialSegments; i++) {
+      const theta = (i / radialSegments) * Math.PI * 2;
       tmpNorm
         .set(0, 0, 0)
         .addScaledVector(curU, Math.cos(theta))
@@ -318,14 +322,14 @@ function buildCurvedTube(
       tmpVert.copy(tmpPos).addScaledVector(tmpNorm, r);
       positions.push(tmpVert.x, tmpVert.y, tmpVert.z);
       normals.push(tmpNorm.x, tmpNorm.y, tmpNorm.z);
-      uvs.push((i / RADIAL_SEGMENTS) * U_REPEATS, curVCoord);
+      uvs.push((i / radialSegments) * U_REPEATS, curVCoord);
     }
   }
 
-  for (let step = 0; step < CURVE_STEPS; step++) {
+  for (let step = 0; step < curveSteps; step++) {
     const row0 = step * stride;
     const row1 = (step + 1) * stride;
-    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
+    for (let i = 0; i < radialSegments; i++) {
       const a = row0 + i;
       const b = row0 + i + 1;
       const c = row1 + i + 1;
@@ -335,8 +339,8 @@ function buildCurvedTube(
   }
 
   // Smooth rounded hemispherical bark dome at the end of EVERY branch (no hollow pipes or flat shelves!)
-  const domeRings = isLeafTwig ? 2 : 3;
-  let prevRow = CURVE_STEPS * stride;
+  const domeRings = domeRingsOverride ?? (isLeafTwig ? 2 : 3);
+  let prevRow = curveSteps * stride;
   for (let dr = 1; dr <= domeRings; dr++) {
     const phi = (dr / domeRings) * (Math.PI * 0.5);
     const ringR = Math.cos(phi) * endRadius;
@@ -345,8 +349,8 @@ function buildCurvedTube(
     const domeV = curVCoord + (axial / Math.max(0.001, endRadius * 3.8));
     const curRow = positions.length / 3;
 
-    for (let i = 0; i <= RADIAL_SEGMENTS; i++) {
-      const theta = (i / RADIAL_SEGMENTS) * Math.PI * 2;
+    for (let i = 0; i <= radialSegments; i++) {
+      const theta = (i / radialSegments) * Math.PI * 2;
       const radDir = new THREE.Vector3()
         .addScaledVector(curU, Math.cos(theta))
         .addScaledVector(curV, Math.sin(theta));
@@ -358,10 +362,10 @@ function buildCurvedTube(
       tmpVert.copy(domeCenter).addScaledVector(radDir, ringR);
       positions.push(tmpVert.x, tmpVert.y, tmpVert.z);
       normals.push(tmpNorm.x, tmpNorm.y, tmpNorm.z);
-      uvs.push((i / RADIAL_SEGMENTS) * U_REPEATS, domeV);
+      uvs.push((i / radialSegments) * U_REPEATS, domeV);
     }
 
-    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
+    for (let i = 0; i < radialSegments; i++) {
       const a = prevRow + i;
       const b = prevRow + i + 1;
       const c = curRow + i + 1;
@@ -416,8 +420,15 @@ export class FractalTreeEngine {
 
   private readonly active = new Map<number, ActiveBranch>();
   private readonly ancestorStubs = new THREE.Group();
+  private readonly lodCanopyGroup = new THREE.Group();
+  private readonly ancestorLodMeshes = new Map<
+    number,
+    { mesh: THREE.Mesh; baseMaterial: THREE.MeshStandardMaterial; ancestorDist: number }
+  >();
   private readonly tintedBarkPool = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly lodBarkMatPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly leafMatPool = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly lodCanopyMatPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly rebaseStack: RebaseRecord[] = [];
 
   private focusRootId = 0;
@@ -429,14 +440,18 @@ export class FractalTreeEngine {
   private colorMode: ColorMode;
   private showFoliage: boolean;
   private highlightSubtree = true;
+  private displayDepth = DEFAULT_DISPLAY_DEPTH;
 
   private selectedId: number | null = null;
   private hoveredId: number | null = null;
+  private previewPathId: number | null = null;
   private activeMrca: FractalMrcaResult | null = null;
 
-  // Cooldown prevents rapid rebase ping-ponging
+  // Cooldown prevents rapid rebase ping-ponging & branch LOD popping
   private rebaseCooldown = 0;
   private readonly lastRebaseCheckCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private readonly lodCooldownUntil = new Map<number, number>();
+  private lastElapsed = 0;
   /** Active branch the ant is currently crawling on (protected from LOD collapse & starvation). */
   private antActiveBranchId: number | null = null;
 
@@ -444,6 +459,13 @@ export class FractalTreeEngine {
   private diveQueue: number[] | null = null;
   private diveTargetId: number | null = null;
   private diveStepTimer = 0;
+
+  // Animated Species Hunt victory zoom-out to full-tree low-detail overview
+  private zoomOutActive = false;
+  private zoomOutTargetId: number | null = null;
+  private zoomOutStepTimer = 0;
+  private zoomOutOnComplete: (() => void) | null = null;
+  private victoryPathTargetId: number | null = null;
 
   // Reusable math temporaries
   private readonly tmpProj = new THREE.Vector3();
@@ -462,10 +484,44 @@ export class FractalTreeEngine {
     this.colorMode = colorMode;
     this.showFoliage = showFoliage;
     this.group.name = `FractalTree(${data.title})`;
+    this.ancestorStubs.add(this.lodCanopyGroup);
     this.group.add(this.ancestorStubs);
 
     this.focusRootFrame = this.makeDefaultRootFrame();
-    this.rebuildFromFocusRoot(new Set<number>(), INITIAL_AUTO_DEPTH);
+    this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
+    this.emitStatus();
+  }
+
+  private getInitialBranchBudget(): number {
+    // Uncapped depth: scales smoothly with displayDepth so increasing depth opens deeper limbs
+    return Math.round(Math.max(50, 30 + Math.pow(this.displayDepth, 1.55) * 4.2));
+  }
+
+  private getMaxActiveBranches(): number {
+    return Math.max(BASE_MAX_ACTIVE_BRANCHES, this.getInitialBranchBudget() + 260);
+  }
+
+  public getDisplayDepth(): number {
+    return this.displayDepth;
+  }
+
+  public setDisplayDepth(depth: number): void {
+    const clamped = Math.max(2, Math.round(depth));
+    if (this.displayDepth === clamped) return;
+    this.displayDepth = clamped;
+    this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
+    if (this.data.isStreaming) {
+      const rootDepth = this.data.depths[this.focusRootId];
+      let streamCount = 0;
+      for (const rec of this.active.values()) {
+        const relDepth = this.data.depths[rec.id] - rootDepth;
+        if (!rec.expanded && relDepth < this.displayDepth && this.data.needsStreaming(rec.id)) {
+          this.callbacks.onRequestStreamExpand?.(rec.id);
+          streamCount++;
+          if (streamCount >= 8) break;
+        }
+      }
+    }
     this.emitStatus();
   }
 
@@ -501,6 +557,59 @@ export class FractalTreeEngine {
     this.diveTargetId = null;
   }
 
+  public isZoomingOut(): boolean {
+    return this.zoomOutActive;
+  }
+
+  public cancelVictoryZoomOut(): void {
+    this.zoomOutActive = false;
+    this.zoomOutTargetId = null;
+    this.zoomOutOnComplete = null;
+  }
+
+  /**
+   * Smoothly zooms all the way back out through the fractal rebase stack to show
+   * the entire tree shape in clean lower detail, keeping the winning root-to-species
+   * lineage expanded and highlighted!
+   */
+  public startVictoryZoomOut(foundNodeId: number, onComplete?: () => void): void {
+    this.cancelDive();
+    this.zoomOutActive = true;
+    this.zoomOutTargetId = foundNodeId;
+    this.victoryPathTargetId = foundNodeId;
+    this.zoomOutStepTimer = 0;
+    this.zoomOutOnComplete = onComplete ?? null;
+  }
+
+  /**
+   * Rebuilds the entire tree from root (1×) in a crisp lower-detail overview silhouette,
+   * preserving the full lineage path from root to `highlightNodeId` so you can see
+   * exactly where the found species sits within the whole tree!
+   */
+  public buildLowDetailOverview(highlightNodeId: number | null): void {
+    this.cancelDive();
+    this.rebaseStack.length = 0;
+    this.focusRootId = 0;
+    this.zoomScale = 1.0;
+    this.focusRootFrame = this.makeDefaultRootFrame();
+
+    const preserved = new Set<number>();
+    if (highlightNodeId !== null) {
+      for (const ancId of this.data.getAncestors(highlightNodeId)) {
+        preserved.add(ancId);
+      }
+      this.victoryPathTargetId = highlightNodeId;
+    }
+
+    const lowDetailDepth = Math.min(this.displayDepth, 5);
+    this.rebuildFromFocusRoot(preserved, lowDetailDepth, 110);
+    if (highlightNodeId !== null) {
+      this.selectedId = highlightNodeId;
+      this.refreshHighlights();
+    }
+    this.emitStatus();
+  }
+
   public setSeed(seed: number): void {
     this.seed = seed;
     this.resetToRoot();
@@ -516,7 +625,7 @@ export class FractalTreeEngine {
       for (const r of this.active.values()) {
         if (r.expanded) preserved.add(r.id);
       }
-      this.rebuildFromFocusRoot(preserved, INITIAL_AUTO_DEPTH);
+      this.rebuildFromFocusRoot(preserved, this.displayDepth);
       this.emitStatus();
     }
   }
@@ -529,11 +638,16 @@ export class FractalTreeEngine {
         b.tipMaterial.color.copy(this.computeCanopyPuffColor(b.id));
       }
     }
+    if (this.rebaseStack.length > 0) {
+      this.buildAncestorStubs();
+      this.rebuildPickables();
+    }
     this.refreshHighlights();
   }
 
   public setShowFoliage(show: boolean): void {
     this.showFoliage = show;
+    this.lodCanopyGroup.visible = show;
     for (const b of this.active.values()) {
       if (b.tipObject) {
         b.tipObject.visible = show && (this.data.isLeaf(b.id) || b.tipOpacity > 0.02);
@@ -555,6 +669,12 @@ export class FractalTreeEngine {
   public setHover(hoveredId: number | null): void {
     if (this.hoveredId === hoveredId) return;
     this.hoveredId = hoveredId;
+    this.refreshHighlights();
+  }
+
+  public setPreviewPath(previewPathId: number | null): void {
+    if (this.previewPathId === previewPathId) return;
+    this.previewPathId = previewPathId;
     this.refreshHighlights();
   }
 
@@ -613,6 +733,9 @@ export class FractalTreeEngine {
       },
       ensureExpanded: (id: number) => {
         this.antActiveBranchId = id;
+        if (this.data.needsStreaming(id)) {
+          this.callbacks.onRequestStreamExpand?.(id);
+        }
         const rec = this.active.get(id);
         if (rec && !rec.expanded) {
           this.expandNode(id, true, true);
@@ -620,7 +743,9 @@ export class FractalTreeEngine {
       },
       ensureAntRebase: (branchId: number, antT: number) => {
         this.antActiveBranchId = branchId;
-        if (this.rebaseCooldown > 0) return;
+        const urgentBottomRebase =
+          branchId === this.focusRootId && antT <= 0.05 && this.rebaseStack.length > 0;
+        if (this.rebaseCooldown > 0 && !urgentBottomRebase) return;
 
         // If ant climbed down to the base of focusRoot and there's a parent, rebase up seamlessly!
         if (branchId === this.focusRootId && antT <= 0.24 && this.rebaseStack.length > 0) {
@@ -653,11 +778,13 @@ export class FractalTreeEngine {
 
   public resetToRoot(): void {
     this.cancelDive();
+    this.cancelVictoryZoomOut();
+    this.victoryPathTargetId = null;
     this.rebaseStack.length = 0;
     this.focusRootId = 0;
     this.zoomScale = 1.0;
     this.focusRootFrame = this.makeDefaultRootFrame();
-    this.rebuildFromFocusRoot(new Set<number>(), INITIAL_AUTO_DEPTH);
+    this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
     this.emitStatus();
   }
 
@@ -667,6 +794,8 @@ export class FractalTreeEngine {
    */
   public jumpFocusToNode(targetId: number): void {
     this.cancelDive();
+    this.cancelVictoryZoomOut();
+    this.victoryPathTargetId = null;
     const chain = this.data.getAncestors(targetId);
 
     // Replay rebase stack deterministically from root to targetId so `rebaseUp` stays seamless!
@@ -701,7 +830,7 @@ export class FractalTreeEngine {
       };
     }
 
-    this.rebuildFromFocusRoot(new Set<number>(), INITIAL_AUTO_DEPTH);
+    this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
     this.emitStatus();
   }
 
@@ -710,6 +839,8 @@ export class FractalTreeEngine {
    * to any target species/clade in the 59,000+ species tree!
    */
   public startDiveToNode(targetId: number): void {
+    this.cancelVictoryZoomOut();
+    this.victoryPathTargetId = null;
     const targetAnc = this.data.getAncestors(targetId);
     const focusIdx = targetAnc.indexOf(this.focusRootId);
 
@@ -1290,7 +1421,8 @@ export class FractalTreeEngine {
     refPos: THREE.Vector3,
   ): void {
     let guard = 0;
-    while (this.active.size + needed > MAX_ACTIVE_BRANCHES && guard < 40) {
+    const maxBranches = this.getMaxActiveBranches();
+    while (this.active.size + needed > maxBranches && guard < 40) {
       guard++;
       let victimId: number | null = null;
       let victimScore = -1;
@@ -1312,14 +1444,50 @@ export class FractalTreeEngine {
     }
   }
 
+  /**
+   * Called after new children have been streamed into `this.data` for `nodeId`.
+   * Smoothly sprouts the newly arrived child branches (both for unexpanded buds
+   * and for partially stitched search ancestors).
+   */
+  public notifyNodeStreamed(nodeId: number): void {
+    const rec = this.active.get(nodeId);
+    if (!rec) return;
+    const children = this.data.getChildren(nodeId);
+    if (children.length === 0) return;
+
+    if (!rec.expanded) {
+      this.expandNode(nodeId, true, true);
+      return;
+    }
+
+    // Node was already partially expanded (e.g. from search stitching); add any missing siblings
+    const maxBranches = this.getMaxActiveBranches();
+    let added = false;
+    for (const childId of children) {
+      if (this.active.has(childId)) continue;
+      if (this.active.size >= maxBranches) break;
+      const childStart = this.computeChildStartFrame(nodeId, childId, rec.endFrame);
+      this.createActiveBranch(childId, nodeId, childStart, true);
+      added = true;
+    }
+    if (added) {
+      this.rebuildPickables();
+      this.refreshHighlights();
+    }
+  }
+
   private expandNode(nodeId: number, animateGrow: boolean, force = false): void {
     const rec = this.active.get(nodeId);
     if (!rec || rec.expanded) return;
 
+    if (this.data.needsStreaming(nodeId)) {
+      this.callbacks.onRequestStreamExpand?.(nodeId);
+    }
+
     const children = this.data.getChildren(nodeId);
     if (children.length === 0) return;
 
-    if (this.active.size + children.length > MAX_ACTIVE_BRANCHES) {
+    if (this.active.size + children.length > this.getMaxActiveBranches()) {
       if (!force) return;
       const protectedIds = new Set<number>(this.data.getAncestors(nodeId));
       protectedIds.add(this.focusRootId);
@@ -1354,6 +1522,9 @@ export class FractalTreeEngine {
       this.createActiveBranch(childId, nodeId, childStart, animateGrow);
     }
 
+    if (animateGrow) {
+      this.lodCooldownUntil.set(nodeId, this.lastElapsed + LOD_TOGGLE_COOLDOWN_SEC);
+    }
     this.rebuildPickables();
     this.refreshHighlights();
   }
@@ -1367,6 +1538,7 @@ export class FractalTreeEngine {
       this.removeSubtree(childId);
     }
     rec.expanded = false;
+    this.lodCooldownUntil.set(nodeId, this.lastElapsed + LOD_TOGGLE_COOLDOWN_SEC);
     if (rec.tipObject && this.showFoliage) {
       rec.tipObject.visible = true;
       if (rec.tipMaterial) {
@@ -1427,58 +1599,279 @@ export class FractalTreeEngine {
       }
     }
     this.active.clear();
+    this.lodCooldownUntil.clear();
     this.clearAncestorStubs();
   }
 
+  private getLodBarkMaterialForNode(
+    nodeId: number,
+    depthFade: number,
+  ): THREE.MeshStandardMaterial {
+    const srcMat = this.getBarkMaterialForNode(nodeId);
+    // Bucket fade into 3 subtle depth tiers (0 = near, 1 = mid, 2 = far) so distant LOD
+    // branches keep natural bark tones without washing out to bright white horizon fog!
+    const tier = depthFade < 0.35 ? 0 : depthFade < 0.7 ? 1 : 2;
+    const key = `${srcMat.color.getHexString()}_${tier}`;
+    let mat = this.lodBarkMatPool.get(key);
+    if (!mat) {
+      mat = srcMat.clone();
+      mat.fog = false;
+      const dim = tier === 0 ? 0.96 : tier === 1 ? 0.84 : 0.72;
+      mat.color.multiplyScalar(dim);
+      mat.roughness = 0.96;
+      this.lodBarkMatPool.set(key, mat);
+    }
+    return mat;
+  }
+
+  private getLodCanopyMaterial(nodeId: number): THREE.MeshStandardMaterial {
+    const color = this.computeCanopyPuffColor(nodeId).multiplyScalar(0.86);
+    const key = color.getHexString();
+    let mat = this.lodCanopyMatPool.get(key);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        map: getLeafClusterTexture(),
+        color,
+        fog: false,
+        transparent: false,
+        alphaTest: 0.28,
+        side: THREE.DoubleSide,
+        roughness: 0.88,
+        metalness: 0.0,
+      });
+      this.lodCanopyMatPool.set(key, mat);
+    }
+    return mat;
+  }
+
+  private addLodCanopyPuff(nodeId: number, endFrame: BranchFrame, puffScale: number): void {
+    const puff = new THREE.Group();
+    const leafGeo = getClusterGeometry();
+    const mat = this.getLodCanopyMaterial(nodeId);
+
+    const up = new THREE.Vector3(0, 1, 0);
+    puff.position.copy(endFrame.pos).addScaledVector(endFrame.tangent, -puffScale * 0.10);
+    puff.quaternion.setFromUnitVectors(up, endFrame.tangent);
+    puff.scale.setScalar(puffScale);
+
+    // Lightweight 3-tuft low-detail canopy silhouette (no shadow casting)
+    for (let i = 0; i < 3; i++) {
+      const az = (i / 3) * Math.PI * 2 + hashFloat(this.seed, nodeId, 80 + i) * 0.6;
+      const tuft = new THREE.Mesh(leafGeo, mat);
+      tuft.rotation.set(Math.cos(az) * 0.68, az, Math.sin(az) * 0.68);
+      tuft.scale.setScalar(1.12);
+      tuft.position.set(Math.cos(az) * 0.24, 0.10, Math.sin(az) * 0.24);
+      puff.add(tuft);
+    }
+    this.lodCanopyGroup.add(puff);
+  }
+
   private clearAncestorStubs(): void {
-    while (this.ancestorStubs.children.length > 0) {
-      const obj = this.ancestorStubs.children[0];
+    this.ancestorLodMeshes.clear();
+    while (this.lodCanopyGroup.children.length > 0) {
+      this.lodCanopyGroup.remove(this.lodCanopyGroup.children[0]);
+    }
+    for (let i = this.ancestorStubs.children.length - 1; i >= 0; i--) {
+      const obj = this.ancestorStubs.children[i];
+      if (obj === this.lodCanopyGroup) continue;
       this.ancestorStubs.remove(obj);
-      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      if (obj instanceof THREE.Mesh && obj.userData.ownsGeometry) {
+        obj.geometry.dispose();
+      }
     }
   }
 
   /**
-   * Draws a tapering parent-trunk continuation extending seamlessly behind
-   * `focusRoot` whenever zoomed inside the fractal so you never see an open cut.
+   * Builds a lightweight Low-Detail (LOD) representation of the rest of the tree
+   * around and behind `focusRoot` whenever zoomed/dived deep into the fractal:
+   * - Full ancestor trunk chain extending back toward the base (seamless at the immediate parent)
+   * - Low-poly sibling & cousin boughs branching off those ancestors (richness-prioritized)
+   * - Lightweight canopy foliage clouds at unexpanded LOD tips
+   * Everything uses exact cumulative rebase transforms so joints align seamlessly while staying
+   * well within the camera far plane and a tight polygon budget!
    */
   private buildAncestorStubs(): void {
     this.clearAncestorStubs();
+    this.lodCanopyGroup.visible = this.showFoliage;
     if (this.rebaseStack.length === 0) return;
 
-    const top = this.rebaseStack[this.rebaseStack.length - 1];
-    const k = top.scaleFactor;
+    const MAX_ANCESTOR_LEVELS = 14;
+    const MAX_LOD_BRANCHES = 120;
+    const MAX_LOD_DISTANCE = 4800;
+    const MAX_LOD_RADIUS = 1200;
 
-    // Build parent branch transformed into current focusRoot space
-    const parentStartInCur: BranchFrame = {
-      pos: top.parentFrame.pos.clone().sub(top.childStartInParent).multiplyScalar(k),
-      tangent: top.parentFrame.tangent.clone(),
-      uAxis: top.parentFrame.uAxis.clone(),
-      vAxis: top.parentFrame.vAxis.clone(),
-      radius: top.parentFrame.radius * k,
-      vCoord: top.parentFrame.vCoord,
-    };
+    interface LodTask {
+      nodeId: number;
+      parentId: number;
+      startFrame: BranchFrame;
+      subDepth: number;
+      maxSubDepth: number;
+      ancestorDist: number;
+      leaves: number;
+    }
 
-    const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
-      this.computeBranchTransform(top.parentId, parentStartInCur, top.parentId === 0);
-    const { geometry } = buildCurvedTube(
-      parentStartInCur,
-      targetDir,
-      segLength,
-      bodyRadius,
-      endRadius,
-      top.parentId === 0,
-      false,
-      insetAlongParent,
-    );
-    const mat = this.getBarkMaterialForNode(top.parentId);
-    const mesh = new THREE.Mesh(geometry, mat);
-    mesh.receiveShadow = true;
-    mesh.userData = { fractalNodeId: top.parentId, isBranch: true };
-    this.ancestorStubs.add(mesh);
+    const lodQueue: LodTask[] = [];
+    let builtCount = 0;
+
+    // 1. Walk backward up `rebaseStack` from immediate parent toward tree base,
+    //    accumulating exact affine map P_cur = P_i * cumScale + cumOffset.
+    let cumScale = 1.0;
+    const cumOffset = new THREE.Vector3(0, 0, 0);
+    const stackLen = this.rebaseStack.length;
+
+    for (let i = stackLen - 1; i >= 0 && stackLen - 1 - i < MAX_ANCESTOR_LEVELS; i--) {
+      const rec = this.rebaseStack[i];
+      const ancestorDist = stackLen - 1 - i; // 0 = immediate parent, 1 = grandparent, ...
+      cumScale *= rec.scaleFactor;
+      cumOffset.addScaledVector(rec.childStartInParent, -cumScale);
+
+      const ancRadius = rec.parentFrame.radius * cumScale;
+      const ancPos = rec.parentFrame.pos.clone().multiplyScalar(cumScale).add(cumOffset);
+      if (ancestorDist > 0 && (ancRadius > MAX_LOD_RADIUS || ancPos.length() > MAX_LOD_DISTANCE)) {
+        break;
+      }
+
+      const ancStartFrame: BranchFrame = {
+        pos: ancPos,
+        tangent: rec.parentFrame.tangent.clone(),
+        uAxis: rec.parentFrame.uAxis.clone(),
+        vAxis: rec.parentFrame.vAxis.clone(),
+        radius: ancRadius,
+        vCoord: rec.parentFrame.vCoord,
+      };
+
+      const isTrueRoot = rec.parentId === 0;
+      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
+        this.computeBranchTransform(rec.parentId, ancStartFrame, isTrueRoot);
+
+      // Immediate parent uses slightly higher tessellation so the seam behind focusRoot is seamless;
+      // deeper ancestors use coarse low-poly LOD tubes!
+      const radSegs = ancestorDist === 0 ? 10 : 7;
+      const steps = ancestorDist === 0 ? 6 : 4;
+      const { geometry, endFrame } = buildCurvedTube(
+        ancStartFrame,
+        targetDir,
+        segLength,
+        bodyRadius,
+        endRadius,
+        isTrueRoot,
+        false,
+        insetAlongParent,
+        radSegs,
+        steps,
+        ancestorDist === 0 ? 2 : 1,
+      );
+
+      const depthFade = Math.min(1, ancPos.length() / (MAX_LOD_DISTANCE * 0.75));
+      const baseMat =
+        ancestorDist === 0
+          ? this.getBarkMaterialForNode(rec.parentId)
+          : this.getLodBarkMaterialForNode(rec.parentId, depthFade);
+      const mesh = new THREE.Mesh(geometry, baseMat);
+      mesh.receiveShadow = ancestorDist === 0;
+      mesh.userData = { fractalNodeId: rec.parentId, isBranch: true, ownsGeometry: true };
+      this.ancestorStubs.add(mesh);
+      this.ancestorLodMeshes.set(rec.parentId, { mesh, baseMaterial: baseMat, ancestorDist });
+      builtCount++;
+
+      // Enqueue all sibling limbs branching off this ancestor (excluding the path we're diving along!)
+      const activeChildOnPath =
+        i === stackLen - 1 ? this.focusRootId : this.rebaseStack[i + 1].parentId;
+      const maxSubDepth = ancestorDist === 0 ? 3 : ancestorDist <= 2 ? 2 : 1;
+
+      for (const sibId of this.data.getChildren(rec.parentId)) {
+        if (sibId === activeChildOnPath) continue;
+        const sibStart = this.computeChildStartFrame(rec.parentId, sibId, endFrame);
+        if (sibStart.pos.length() > MAX_LOD_DISTANCE || sibStart.radius > MAX_LOD_RADIUS) continue;
+        lodQueue.push({
+          nodeId: sibId,
+          parentId: rec.parentId,
+          startFrame: sibStart,
+          subDepth: 0,
+          maxSubDepth,
+          ancestorDist,
+          leaves: this.data.leafCounts[sibId],
+        });
+      }
+    }
+
+    // 2. Expand nearby sibling & cousin boughs in low detail, prioritized by proximity & species richness
+    while (lodQueue.length > 0 && builtCount < MAX_LOD_BRANCHES) {
+      lodQueue.sort((a, b) => {
+        if (a.ancestorDist !== b.ancestorDist) return a.ancestorDist - b.ancestorDist;
+        if (a.subDepth !== b.subDepth) return a.subDepth - b.subDepth;
+        return b.leaves - a.leaves;
+      });
+
+      const task = lodQueue.shift()!;
+      if (task.startFrame.pos.length() > MAX_LOD_DISTANCE) continue;
+
+      const isLeaf = this.data.isLeaf(task.nodeId);
+      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
+        this.computeBranchTransform(task.nodeId, task.startFrame, false);
+
+      const { geometry, endFrame } = buildCurvedTube(
+        task.startFrame,
+        targetDir,
+        segLength,
+        bodyRadius,
+        endRadius,
+        false,
+        isLeaf,
+        insetAlongParent,
+        6,
+        3,
+        1,
+      );
+
+      const depthFade = Math.min(1, task.startFrame.pos.length() / (MAX_LOD_DISTANCE * 0.75));
+      const baseMat = this.getLodBarkMaterialForNode(task.nodeId, depthFade);
+      const mesh = new THREE.Mesh(geometry, baseMat);
+      mesh.userData = { fractalNodeId: task.nodeId, isBranch: true, ownsGeometry: true };
+      this.ancestorStubs.add(mesh);
+      this.ancestorLodMeshes.set(task.nodeId, {
+        mesh,
+        baseMaterial: baseMat,
+        ancestorDist: task.ancestorDist + 1,
+      });
+      builtCount++;
+
+      const children = this.data.getChildren(task.nodeId);
+      const canExpandMore =
+        !isLeaf &&
+        children.length > 0 &&
+        task.subDepth + 1 < task.maxSubDepth &&
+        builtCount + children.length <= MAX_LOD_BRANCHES &&
+        endFrame.pos.length() < MAX_LOD_DISTANCE * 0.88;
+
+      if (canExpandMore) {
+        for (const chId of children) {
+          const chStart = this.computeChildStartFrame(task.nodeId, chId, endFrame);
+          lodQueue.push({
+            nodeId: chId,
+            parentId: task.nodeId,
+            startFrame: chStart,
+            subDepth: task.subDepth + 1,
+            maxSubDepth: task.maxSubDepth,
+            ancestorDist: task.ancestorDist,
+            leaves: this.data.leafCounts[chId],
+          });
+        }
+      } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
+        // Cap terminal or unexpanded LOD boughs with a lightweight low-detail foliage puff
+        const puffScale = isLeaf
+          ? Math.max(2.0, task.startFrame.radius * 2.2)
+          : Math.max(endFrame.radius * 3.8, 3.2);
+        this.addLodCanopyPuff(task.nodeId, endFrame, puffScale);
+      }
+    }
   }
 
-  private rebuildFromFocusRoot(preservedExpanded: Set<number>, autoExpandDepth: number): void {
+  private rebuildFromFocusRoot(
+    preservedExpanded: Set<number>,
+    autoExpandDepth: number,
+    budgetOverride?: number,
+  ): void {
     this.clearAllActive();
     this.buildAncestorStubs();
 
@@ -1500,7 +1893,14 @@ export class FractalTreeEngine {
     const queue: Array<{ id: number; depth: number; leaves: number }> = [
       { id: rootRec.id, depth: 0, leaves: this.data.leafCounts[rootRec.id] },
     ];
-    const autoBudget = preservedExpanded.size > 0 ? Math.min(260, MAX_ACTIVE_BRANCHES - 120) : INITIAL_BRANCH_BUDGET;
+    const maxBranches = this.getMaxActiveBranches();
+    const initialBudget = budgetOverride ?? this.getInitialBranchBudget();
+    const autoBudget =
+      budgetOverride !== undefined
+        ? budgetOverride
+        : preservedExpanded.size > 0
+          ? Math.min(Math.max(260, initialBudget), maxBranches - 120)
+          : initialBudget;
 
     while (queue.length > 0) {
       // Expand ant's lineage first, then preserved nodes, then richest clades
@@ -1521,7 +1921,7 @@ export class FractalTreeEngine {
 
       const children = this.data.getChildren(cur.id);
       if (children.length === 0) continue;
-      const limit = isAntLineage || isPreserved ? MAX_ACTIVE_BRANCHES : autoBudget;
+      const limit = isAntLineage || isPreserved ? maxBranches : autoBudget;
       if (!isAntLineage && this.active.size + children.length > limit) continue;
 
       this.expandNode(cur.id, false, isAntLineage);
@@ -1536,8 +1936,8 @@ export class FractalTreeEngine {
 
   private rebuildPickables(): void {
     this.pickables.length = 0;
-    for (const obj of this.ancestorStubs.children) {
-      this.pickables.push(obj);
+    for (const rec of this.ancestorLodMeshes.values()) {
+      this.pickables.push(rec.mesh);
     }
     for (const rec of this.active.values()) {
       this.pickables.push(rec.mesh);
@@ -1556,21 +1956,24 @@ export class FractalTreeEngine {
     for (const rec of this.active.values()) {
       rec.mesh.material = rec.baseMaterial;
     }
+    for (const rec of this.ancestorLodMeshes.values()) {
+      rec.mesh.material = rec.baseMaterial;
+    }
 
     if (this.activeMrca) {
       for (const id of this.activeMrca.sharedPath) {
-        const b = this.active.get(id);
+        const b = this.active.get(id) ?? this.ancestorLodMeshes.get(id);
         if (b) b.mesh.material = this.materials.mrcaShared;
       }
       for (const id of this.activeMrca.pathToA) {
-        const b = this.active.get(id);
+        const b = this.active.get(id) ?? this.ancestorLodMeshes.get(id);
         if (b) b.mesh.material = this.materials.mrcaA;
       }
       for (const id of this.activeMrca.pathToB) {
-        const b = this.active.get(id);
+        const b = this.active.get(id) ?? this.ancestorLodMeshes.get(id);
         if (b) b.mesh.material = this.materials.mrcaB;
       }
-      const mrcaB = this.active.get(this.activeMrca.mrca);
+      const mrcaB = this.active.get(this.activeMrca.mrca) ?? this.ancestorLodMeshes.get(this.activeMrca.mrca);
       if (mrcaB) mrcaB.mesh.material = this.materials.selected;
     } else if (this.selectedId !== null) {
       if (this.highlightSubtree) {
@@ -1587,15 +1990,37 @@ export class FractalTreeEngine {
         }
       }
       for (const ancId of this.data.getAncestors(this.selectedId)) {
-        const b = this.active.get(ancId);
-        if (b) b.mesh.material = this.materials.lineage;
+        const activeB = this.active.get(ancId);
+        if (activeB) {
+          activeB.mesh.material = this.materials.lineage;
+        } else {
+          // Only apply lineage glow to the immediate parent stub; keep distant LOD ancestors natural bark
+          const lodB = this.ancestorLodMeshes.get(ancId);
+          if (lodB && lodB.ancestorDist === 0) {
+            lodB.mesh.material = this.materials.lineage;
+          }
+        }
       }
-      const selB = this.active.get(this.selectedId);
+      const selB = this.active.get(this.selectedId) ?? this.ancestorLodMeshes.get(this.selectedId);
       if (selB) selB.mesh.material = this.materials.selected;
     }
 
+    if (this.previewPathId !== null && this.previewPathId !== this.selectedId) {
+      const stack = [this.previewPathId];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        const b = this.active.get(cur);
+        if (!b) continue;
+        b.mesh.material =
+          cur === this.previewPathId ? this.materials.mrcaA : this.materials.hover;
+        if (b.expanded) {
+          for (const ch of this.data.getChildren(cur)) stack.push(ch);
+        }
+      }
+    }
+
     if (this.hoveredId !== null && this.hoveredId !== this.selectedId) {
-      const hb = this.active.get(this.hoveredId);
+      const hb = this.active.get(this.hoveredId) ?? this.ancestorLodMeshes.get(this.hoveredId);
       if (hb) hb.mesh.material = this.materials.hover;
     }
   }
@@ -1710,6 +2135,7 @@ export class FractalTreeEngine {
     occupiedBoxes: ScreenBox[],
     skipAutoRebase = false,
   ): void {
+    this.lastElapsed = elapsed;
     if (this.rebaseCooldown > 0) this.rebaseCooldown = Math.max(0, this.rebaseCooldown - dt);
 
     // 1. Animate sprouting branches, wind-swaying foliage, and smooth parting cross-fade on canopy puffs
@@ -1761,8 +2187,10 @@ export class FractalTreeEngine {
       }
     }
 
-    // 2. Advance animated Dive-to-Species tunnel if active
-    if (this.diveQueue !== null && this.diveTargetId !== null) {
+    // 2. Advance animated Dive-to-Species tunnel or Victory Zoom-Out if active
+    if (this.zoomOutActive) {
+      this.updateVictoryZoomOut(dt, camera, orbitTarget);
+    } else if (this.diveQueue !== null && this.diveTargetId !== null) {
       this.updateDive(dt, camera, orbitTarget);
     }
 
@@ -1775,6 +2203,9 @@ export class FractalTreeEngine {
     if (this.diveTargetId !== null) {
       for (const a of this.data.getAncestors(this.diveTargetId)) protectedForLod.add(a);
     }
+    if (this.victoryPathTargetId !== null) {
+      for (const a of this.data.getAncestors(this.victoryPathTargetId)) protectedForLod.add(a);
+    }
     if (this.antActiveBranchId !== null) {
       for (const a of this.data.getAncestors(this.antActiveBranchId)) protectedForLod.add(a);
     }
@@ -1786,6 +2217,9 @@ export class FractalTreeEngine {
 
     for (const rec of this.active.values()) {
       if (this.data.isLeaf(rec.id)) continue;
+      const inCooldown = (this.lodCooldownUntil.get(rec.id) ?? 0) > elapsed;
+      if (inCooldown) continue;
+
       const dist = Math.max(0.5, camPos.distanceTo(rec.endFrame.pos));
       const screenRatio = (rec.endFrame.radius * 2.0) / dist;
 
@@ -1807,27 +2241,36 @@ export class FractalTreeEngine {
       }
     }
 
-    if (collapseCandidate) {
-      this.collapseNode(collapseCandidate.id);
-    }
-    if (expandCandidate) {
-      const needed = this.data.getChildren(expandCandidate.id).length;
-      if (this.active.size + needed <= MAX_ACTIVE_BRANCHES) {
-        this.expandNode(expandCandidate.id, true);
-      } else if (
-        lowestExpanded &&
-        lowestExpanded.score < expandCandidate.score * 0.55
-      ) {
-        // Evict a much smaller/farther sibling subtree so close-up buds never starve!
-        this.collapseNode(lowestExpanded.id);
-        if (this.active.size + needed <= MAX_ACTIVE_BRANCHES) {
-          this.expandNode(expandCandidate.id, true);
+    // Skip screen-space blooming while actively zooming out
+    if (!this.zoomOutActive) {
+      if (collapseCandidate) {
+        this.collapseNode(collapseCandidate.id);
+      }
+      if (expandCandidate) {
+        if (this.data.needsStreaming(expandCandidate.id)) {
+          this.callbacks.onRequestStreamExpand?.(expandCandidate.id);
+        }
+        const needed = this.data.getChildren(expandCandidate.id).length;
+        const maxBranches = this.getMaxActiveBranches();
+        if (needed > 0) {
+          if (this.active.size + needed <= maxBranches) {
+            this.expandNode(expandCandidate.id, true);
+          } else if (
+            lowestExpanded &&
+            lowestExpanded.score < expandCandidate.score * 0.30
+          ) {
+            // Evict only a dramatically smaller/farther sibling (3.3x hysteresis prevents pop thrashing!)
+            this.collapseNode(lowestExpanded.id);
+            if (this.active.size + needed <= maxBranches) {
+              this.expandNode(expandCandidate.id, true);
+            }
+          }
         }
       }
     }
 
-    // 4. Seamless floating-origin scale rebasing (automatic on manual zoom/fly; Ant mode drives its own rebase)
-    if (!skipAutoRebase && this.rebaseCooldown <= 0 && this.diveQueue === null) {
+    // 4. Seamless floating-origin scale rebasing (automatic on manual zoom/fly; Ant mode & victory zoom-out drive their own)
+    if (!skipAutoRebase && this.rebaseCooldown <= 0 && this.diveQueue === null && !this.zoomOutActive) {
       this.checkAutoRebase(camPos, orbitTarget);
     }
 
@@ -1909,6 +2352,45 @@ export class FractalTreeEngine {
         this.ensurePathExpanded(this.diveTargetId, 4);
       }
     }
+  }
+
+  private updateVictoryZoomOut(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    orbitTarget: THREE.Vector3,
+  ): void {
+    const focusRec = this.active.get(this.focusRootId);
+    const focusCenter = focusRec ? focusRec.midPos : new THREE.Vector3(0, 30, 0);
+
+    // Pull the camera smoothly backward away from the twig while lifting toward the whole-tree silhouette
+    const offset = new THREE.Vector3().subVectors(camera.position, orbitTarget);
+    if (offset.lengthSq() < 1) offset.set(0.3, 0.25, 1).multiplyScalar(40);
+    const pullFactor = Math.exp(Math.min(0.1, dt) * 2.4);
+    offset.multiplyScalar(pullFactor);
+    orbitTarget.lerp(focusCenter, Math.min(1, dt * 3.0));
+    camera.position.copy(orbitTarget).add(offset);
+    camera.lookAt(orbitTarget);
+
+    this.zoomOutStepTimer += dt;
+
+    if (this.rebaseStack.length > 0) {
+      const farEnough = camera.position.distanceTo(focusCenter) > 165;
+      if (farEnough || this.zoomOutStepTimer > 0.22) {
+        this.zoomOutStepTimer = 0;
+        this.rebaseUp();
+      }
+      return;
+    }
+
+    // Reached the full tree root (Zoom 1.0×): build the clean lower-detail whole-tree overview
+    // with the winning evolutionary path highlighted from root to found species!
+    const foundId = this.zoomOutTargetId;
+    const cb = this.zoomOutOnComplete;
+    this.zoomOutActive = false;
+    this.zoomOutTargetId = null;
+    this.zoomOutOnComplete = null;
+    this.buildLowDetailOverview(foundId);
+    cb?.();
   }
 
   /**
@@ -2132,8 +2614,12 @@ export class FractalTreeEngine {
   public dispose(): void {
     this.clearAllActive();
     for (const m of this.tintedBarkPool.values()) m.dispose();
+    for (const m of this.lodBarkMatPool.values()) m.dispose();
     for (const m of this.leafMatPool.values()) m.dispose();
+    for (const m of this.lodCanopyMatPool.values()) m.dispose();
     this.tintedBarkPool.clear();
+    this.lodBarkMatPool.clear();
     this.leafMatPool.clear();
+    this.lodCanopyMatPool.clear();
   }
 }

@@ -38,12 +38,14 @@
           </button>
           <span class="brand">PhyloTree 3D</span>
           <span id="stats-badge" class="badge">Loading…</span>
+          <span id="stream-badge" class="badge stream-badge hidden">Streaming Open Tree…</span>
         </div>
 
         <div class="top-group">
           <select id="dataset-select" aria-label="Dataset">
             <optgroup label="Biology &amp; Evolution">
               <option value="/data/vertebrates.fractal.json">All Vertebrates — 59,190 Species (Time-Calibrated)</option>
+              <option value="api:opentree">All Life on Earth — 2.38M Species (Open Tree Live API)</option>
               <option value="/data/mammals.fractal.json">All Mammals — 5,911 Species (VertLife Molecular, Ma)</option>
               <option value="/data/reptile-tree.xml">Reptile Tree (PhyloXML)</option>
               <option value="/data/tree-of-life.xml">Tree of Life (PhyloXML)</option>
@@ -51,9 +53,10 @@
               <option value="/data/apaf.xml">Apaf (Test XML)</option>
             </optgroup>
             <optgroup label="Human Languages &amp; Etymology">
+              <option value="/data/etymology-world.fractal.json">English Etymology — All World Roots (45,000 Words)</option>
+              <option value="/data/etymology-pie.fractal.json">English Etymology — PIE Roots &amp; Cognates (817 Words)</option>
               <option value="/data/languages-zipping.fractal.json">Human Languages — Zipping Tree (Benedetto et al. 2002)</option>
               <option value="/data/languages-glottolog.fractal.json">World Languages — 7,913 Languages (Glottolog)</option>
-              <option value="/data/etymology-pie.fractal.json">English Etymology — PIE Roots &amp; Cognates (817 Words)</option>
             </optgroup>
           </select>
 
@@ -102,6 +105,12 @@
           <i id="geo-era-dot" class="geo-dot"></i>
           <span id="geo-era-text">Cambrian &middot; 535 Ma</span>
         </span>
+        <div class="depth2d-group" title="Adjust how many branching levels stay open in 3D">
+          <span class="fractal-meta">Depth</span>
+          <button id="depth3d-dec-btn" class="btn btn-compact" type="button" title="Show fewer 3D levels">&minus;</button>
+          <span id="depth3d-val" class="badge">10</span>
+          <button id="depth3d-inc-btn" class="btn btn-compact" type="button" title="Show deeper 3D levels">+</button>
+        </div>
         <span id="fractal-live-badge" class="fractal-meta">0 live branches</span>
         <nav id="fractal-breadcrumbs" class="fractal-breadcrumbs" aria-label="Fractal zoom depth"></nav>
         <button id="fractal-reset-btn" class="btn" type="button" title="Zoom back out to root (1x)">Root (1&times;)</button>
@@ -131,7 +140,7 @@
 
       <!-- Ant Mode hint pill -->
       <div id="ant-hint" class="fly-hint hidden">
-        Ant Mode: W/S Crawl &middot; A/D Steer on bark &middot; Shift Sprint &middot; 1–5 Pick Fork &middot; Drag Look &middot; R Base
+        Ant Mode: W/S Crawl &middot; A/D Steer on bark &middot; Shift Sprint &middot; 1–5 Highlight Path &middot; Drag Look &middot; R Base
       </div>
 
       <!-- Species Hunt Quest Card -->

@@ -7,12 +7,14 @@ export interface ForkOption {
   leafCount: number;
   isLeaf: boolean;
   isAimed: boolean;
+  isHighlighted: boolean;
 }
 
 export interface AntCallbacks {
   onEnterBranch: (branch: CrawlBranch) => void;
   onReachLeaf: (branch: CrawlBranch) => void;
   onForkOptionsChange: (options: ForkOption[] | null) => void;
+  onHighlightForkBranch?: (branchId: number | null) => void;
 }
 
 interface LegRig {
@@ -273,7 +275,8 @@ export class AntController {
   private gaitPhase = 0;
   private notifiedLeafId: number | null = null;
   private lastForkSignature = '';
-  private queuedForkChildId: number | null = null;
+  private highlightedForkChildId: number | null = null;
+  private lastExitedBranchId: number | null = null;
   private boundaryCooldown = 0;
   private boundaryBlend: BoundaryBlend | null = null;
 
@@ -371,6 +374,7 @@ export class AntController {
     } else {
       this.boundaryBlend = null;
       this.lastForkSignature = '';
+      this.setHighlightedForkBranch(null);
       this.callbacks.onForkOptionsChange(null);
     }
   }
@@ -382,7 +386,8 @@ export class AntController {
     this.t = 0.07;
     this.theta = -Math.PI * 0.5;
     this.heading = 0;
-    this.queuedForkChildId = null;
+    this.setHighlightedForkBranch(null);
+    this.lastExitedBranchId = null;
     this.notifiedLeafId = null;
     this.boundaryBlend = null;
     this.boundaryCooldown = 0;
@@ -403,6 +408,8 @@ export class AntController {
 
   public applyFloatingOriginTransform(offset: THREE.Vector3, scale: number): void {
     if (!this.active) return;
+    this.antWorldPos.add(offset).multiplyScalar(scale);
+    this.currentAntScale *= scale;
     this.smoothCamPos.add(offset).multiplyScalar(scale);
     this.smoothLookAt.add(offset).multiplyScalar(scale);
     if (this.boundaryBlend) {
@@ -412,51 +419,204 @@ export class AntController {
   }
 
   /**
-   * Explicitly chooses a branch at the upcoming fork (via 1–5 or clicking a Fork HUD chip).
-   * If the ant is already waiting at the fork rim, smoothly crosses right onto it!
+   * Toggles a 3D preview highlight on a fork path ahead (`1`–`5` or clicking a Fork HUD chip)
+   * without forcing a fork choice or moving the ant — so you can see where each path goes
+   * and steer onto it naturally.
    */
-  public chooseForkBranch(childId: number): void {
+  public toggleHighlightForkBranch(childId: number): void {
     if (!this.active || !this.adapter) return;
     const branch = this.adapter.getBranch(this.branchId);
     if (!branch || !branch.childIds.includes(childId)) return;
 
-    this.queuedForkChildId = childId;
-    if (Math.cos(this.heading) < 0.25) {
-      this.heading = 0;
-    }
-
-    // If the ant is already parked at the fork waiting for a choice, enter immediately!
-    if (this.t >= 0.94) {
-      this.adapter.ensureExpanded?.(branch.id);
-      const nextBranch = this.adapter.getBranch(childId);
-      if (nextBranch) {
-        const emergeT = this.computeEmergenceT(branch, nextBranch);
-        this.transitionToBranch(nextBranch, emergeT, emergeT, true);
-        return;
-      }
-    }
-
+    const nextHighlight = this.highlightedForkChildId === childId ? null : childId;
+    this.setHighlightedForkBranch(nextHighlight);
     this.updateForkHud(branch);
   }
 
+  public clearHighlightForkBranch(): void {
+    if (this.highlightedForkChildId === null) return;
+    this.setHighlightedForkBranch(null);
+    const branch = this.adapter?.getBranch(this.branchId);
+    if (branch) this.updateForkHud(branch);
+  }
+
+  private setHighlightedForkBranch(branchId: number | null): void {
+    if (this.highlightedForkChildId === branchId) return;
+    this.highlightedForkChildId = branchId;
+    this.callbacks.onHighlightForkBranch?.(branchId);
+  }
+
+  private clearHighlightUnlessSibling(nextBranch: CrawlBranch): void {
+    if (this.highlightedForkChildId === null) return;
+    if (this.highlightedForkChildId === nextBranch.id) {
+      this.setHighlightedForkBranch(null);
+      return;
+    }
+    const hlBranch = this.adapter?.getBranch(this.highlightedForkChildId);
+    const isSiblingOfNext =
+      hlBranch !== null &&
+      hlBranch !== undefined &&
+      nextBranch.parentId !== null &&
+      hlBranch.parentId === nextBranch.parentId;
+    if (!isSiblingOfNext) {
+      this.setHighlightedForkBranch(null);
+    }
+  }
+
   /**
-   * Finds the smallest `t` on `childBranch` where its outer bark clears `parentBranch`'s
-   * rounded fork dome so the ant never walks inside wood.
+   * Tests whether `point` lies inside `branch`'s actual 3D bark mesh (curved tube for t < 1,
+   * plus the rounded `0.78 * r` hemispherical dome at t = 1 — never an oversized full sphere past t = 1!).
    */
-  private computeEmergenceT(parentBranch: CrawlBranch | null, childBranch: CrawlBranch): number {
-    if (!parentBranch) return 0.04;
+  private sampleBranchPenetration(
+    branch: CrawlBranch,
+    point: THREE.Vector3,
+  ): {
+    inside: boolean;
+    onEndDome: boolean;
+    t: number;
+    radialDist: number;
+    sample: CrawlSample;
+    outNormal: THREE.Vector3;
+    surfacePos: THREE.Vector3;
+  } {
+    const { t, sample } = closestSampleOnBranch(branch, point);
+    const toPt = new THREE.Vector3().subVectors(point, sample.pos);
+    const axial = toPt.dot(sample.tangent);
+    const radialVec = toPt.clone().addScaledVector(sample.tangent, -axial);
+    const radialDist = radialVec.length();
+    const r = Math.max(0.05, sample.radius);
+
+    // Behind/below the start of `branch` (t = 0): never treat it as an infinite backward cylinder!
+    if (t <= 0.005 && axial < -0.05) {
+      const outNormal =
+        radialDist > 1e-5
+          ? radialVec.clone().divideScalar(radialDist)
+          : this.antWorldNormal.clone();
+      return {
+        inside: false,
+        onEndDome: false,
+        t,
+        radialDist,
+        sample,
+        outNormal,
+        surfacePos: point.clone(),
+      };
+    }
+
+    // Past the tip of `branch`: test against its true flattened dome (height = 0.78 * r)
+    if (t >= 0.995 && axial > 0) {
+      const domeH = r * 0.78;
+      const nx = radialDist / r;
+      const ny = axial / domeH;
+      const ellipSq = nx * nx + ny * ny;
+      const outNormal = new THREE.Vector3();
+      if (radialDist > 1e-5) {
+        outNormal.copy(radialVec).multiplyScalar(1 / (r * r));
+      }
+      outNormal.addScaledVector(sample.tangent, axial / (domeH * domeH));
+      if (outNormal.lengthSq() < 1e-8) outNormal.copy(sample.tangent);
+      else outNormal.normalize();
+
+      const scale = ellipSq > 1e-8 ? 1 / Math.sqrt(ellipSq) : 1;
+      const surfacePos = sample.pos
+        .clone()
+        .addScaledVector(radialVec, scale)
+        .addScaledVector(sample.tangent, axial * scale)
+        .addScaledVector(outNormal, 0.05);
+
+      return {
+        inside: ellipSq < 1.0,
+        onEndDome: true,
+        t,
+        radialDist,
+        sample,
+        outNormal,
+        surfacePos,
+      };
+    }
+
+    // Along the branch body cylinder (0 <= t < 0.995)
+    const outNormal =
+      radialDist > 1e-5
+        ? radialVec.clone().divideScalar(radialDist)
+        : this.antWorldNormal.clone();
+    const minSurfaceDist = r + 0.05;
+    const surfacePos = sample.pos.clone().addScaledVector(outNormal, minSurfaceDist);
+
+    return {
+      inside: radialDist < minSurfaceDist,
+      onEndDome: false,
+      t,
+      radialDist,
+      sample,
+      outNormal,
+      surfacePos,
+    };
+  }
+
+  /**
+   * Finds the smallest `t` on `childBranch` right where its visible bark surface
+   * emerges outside `parentBranch`'s tube+dome AND any thicker sibling trunk
+   * (so choosing a side branch lands directly on its visible bark, never buried
+   * inside the thicker main trunk beside it!).
+   */
+  private computeEmergenceT(
+    parentBranch: CrawlBranch | null,
+    childBranch: CrawlBranch,
+    approachNormal?: THREE.Vector3,
+  ): number {
+    if (!parentBranch) return 0.01;
     const parentEnd = parentBranch.sampleAt(1.0);
     const childStart = childBranch.sampleAt(0.0);
-    if (childStart.radius >= parentEnd.radius * 0.85) return 0.04;
+    if (childStart.radius >= parentEnd.radius * 0.85) return 0.01;
 
-    const clearanceDist = parentEnd.radius * 0.88;
-    for (let probe = 0.06; probe <= 0.42; probe += 0.03) {
+    // Gather thicker siblings at this fork so side branches emerge cleanly past the main trunk
+    const thickerSiblings: CrawlBranch[] = [];
+    if (this.adapter) {
+      for (const sibId of parentBranch.childIds) {
+        if (sibId === childBranch.id) continue;
+        const sib = this.adapter.getBranch(sibId);
+        if (sib && sib.sampleAt(0.0).radius > childStart.radius * 1.08) {
+          thickerSiblings.push(sib);
+        }
+      }
+    }
+
+    const trueNormal = new THREE.Vector3();
+    const surfacePt = new THREE.Vector3();
+    for (let probe = 0.04; probe <= 0.46; probe += 0.02) {
       const s = childBranch.sampleAt(probe);
-      if (s.pos.distanceTo(parentEnd.pos) + s.radius * 0.45 >= clearanceDist) {
+      if (approachNormal) {
+        // Project approachNormal onto childBranch's actual cross-section (matching updateAntPose!)
+        const nU = approachNormal.dot(s.uAxis);
+        const nV = approachNormal.dot(s.vAxis);
+        if (nU * nU + nV * nV > 1e-5) {
+          const theta = Math.atan2(nV, nU);
+          trueNormal
+            .set(0, 0, 0)
+            .addScaledVector(s.uAxis, Math.cos(theta))
+            .addScaledVector(s.vAxis, Math.sin(theta))
+            .normalize();
+        } else {
+          trueNormal.copy(s.uAxis);
+        }
+        surfacePt.copy(s.pos).addScaledVector(trueNormal, s.radius + 0.05);
+      } else {
+        surfacePt.copy(s.pos).addScaledVector(s.tangent, s.radius * 0.5);
+      }
+      if (this.sampleBranchPenetration(parentBranch, surfacePt).inside) continue;
+      let blockedBySibling = false;
+      for (const sib of thickerSiblings) {
+        if (this.sampleBranchPenetration(sib, surfacePt).inside) {
+          blockedBySibling = true;
+          break;
+        }
+      }
+      if (!blockedBySibling) {
         return probe;
       }
     }
-    return 0.22;
+    return 0.24;
   }
 
   public update(dt: number, elapsed: number): void {
@@ -483,11 +643,9 @@ export class AntController {
     const turnSpeed = 2.6;
     if (this.keys.left) {
       this.heading -= turnSpeed * dt;
-      this.queuedForkChildId = null;
     }
     if (this.keys.right) {
       this.heading += turnSpeed * dt;
-      this.queuedForkChildId = null;
     }
 
     while (this.heading > Math.PI) this.heading -= Math.PI * 2;
@@ -501,9 +659,10 @@ export class AntController {
 
     const travelDist = moveDir * speed * dt;
     let dArc = 0;
+    let dCirc = 0;
     if (Math.abs(travelDist) > 1e-5) {
       dArc = Math.cos(this.heading) * travelDist;
-      const dCirc = Math.sin(this.heading) * travelDist;
+      dCirc = Math.sin(this.heading) * travelDist;
 
       this.t += dArc / Math.max(0.5, branch.arcLength);
       this.theta += dCirc / Math.max(0.15, sample.radius);
@@ -514,28 +673,83 @@ export class AntController {
       }
     }
 
-    // Handle branch boundaries smoothly: no invisible walls on main trunks, no teleporting to unchosen forks
-    if (this.t >= 0.98 && dArc > 0 && this.boundaryCooldown <= 0) {
+    // Require genuine downward travel (not merely walking horizontally around the trunk!)
+    // to cross a downward boundary onto the parent branch.
+    const movingDownward = dArc < -1e-4 && Math.abs(dArc) >= Math.abs(dCirc) * 0.45;
+
+    // Handle branch boundaries smoothly: no invisible walls on main trunks, minimal seam gap
+    if (this.t >= 0.992 && dArc > 0 && this.boundaryCooldown <= 0) {
       if (branch.isLeaf || branch.childIds.length === 0) {
-        this.t = 0.985;
+        this.t = 0.992;
         if (this.notifiedLeafId !== branch.id) {
           this.notifiedLeafId = branch.id;
           this.callbacks.onReachLeaf(branch);
         }
       } else {
         this.adapter.ensureExpanded?.(branch.id);
-        const chosenId = this.resolveAlignedForkChild(branch, sample);
-        const nextBranch = chosenId !== null ? this.adapter.getBranch(chosenId) : null;
+        let chosenId = this.resolveAlignedForkChild(branch, sample);
+        let nextBranch = chosenId !== null ? this.adapter.getBranch(chosenId) : null;
         if (nextBranch) {
-          const emergeT = this.computeEmergenceT(branch, nextBranch);
+          let emergeT = this.computeEmergenceT(branch, nextBranch, this.antWorldNormal);
+
+          // If `nextBranch` is a narrower side branch that hasn't even emerged out of its
+          // thicker sibling trunk at this seam (landing spot is buried inside the trunk OR
+          // requires jumping across the trunk to reach it!), flow smoothly onto that thicker
+          // sibling trunk right under our feet instead of teleporting! Once the ant walks up
+          // the trunk and physically reaches the side branch's emerging collar,
+          // `resolveNeighborBarkCollision` will step smoothly onto it there.
+          {
+            const landSample = nextBranch.sampleAt(emergeT);
+            const nU = this.antWorldNormal.dot(landSample.uAxis);
+            const nV = this.antWorldNormal.dot(landSample.vAxis);
+            const landNormal = new THREE.Vector3();
+            if (nU * nU + nV * nV > 1e-5) {
+              const theta = Math.atan2(nV, nU);
+              landNormal
+                .addScaledVector(landSample.uAxis, Math.cos(theta))
+                .addScaledVector(landSample.vAxis, Math.sin(theta))
+                .normalize();
+            } else {
+              landNormal.copy(landSample.uAxis);
+            }
+            const landPt = landSample.pos
+              .clone()
+              .addScaledVector(landNormal, landSample.radius + 0.05);
+            const seamDist = landPt.distanceTo(this.antWorldPos);
+            const nextStartR = nextBranch.sampleAt(0.0).radius;
+
+            let bestThickerSib: CrawlBranch | null = null;
+            let bestSibR = nextStartR * 1.04;
+            for (const sibId of branch.childIds) {
+              if (sibId === nextBranch.id) continue;
+              const sib = this.adapter.getBranch(sibId);
+              if (!sib) continue;
+              const sibR = sib.sampleAt(0.0).radius;
+              if (sibR <= bestSibR) continue;
+              const notTouchingHere = !this.sampleBranchPenetration(nextBranch, this.antWorldPos).inside;
+              const farLeap = seamDist > Math.max(2.2, sample.radius * 0.36);
+              if (
+                this.sampleBranchPenetration(sib, landPt).inside ||
+                (notTouchingHere && farLeap)
+              ) {
+                bestThickerSib = sib;
+                bestSibR = sibR;
+              }
+            }
+            if (bestThickerSib) {
+              nextBranch = bestThickerSib;
+              emergeT = this.computeEmergenceT(branch, nextBranch, this.antWorldNormal);
+            }
+          }
+
           this.transitionToBranch(nextBranch, emergeT, emergeT, true);
           branch = nextBranch;
         } else {
           // Only pauses when dead-center between two symmetric Y-fork limbs — nudge A/D slightly to pick!
-          this.t = 0.975;
+          this.t = 0.988;
         }
       }
-    } else if (this.t <= this.minBranchT + 0.01 && dArc < 0 && this.boundaryCooldown <= 0) {
+    } else if (this.t <= this.minBranchT + 0.008 && movingDownward && this.boundaryCooldown <= 0) {
       if (branch.parentId !== null) {
         let parentBranch = this.adapter.getBranch(branch.parentId);
         if (!parentBranch && this.adapter.ensureAntRebase) {
@@ -543,19 +757,54 @@ export class AntController {
           parentBranch = this.adapter.getBranch(branch.parentId);
         }
         if (parentBranch) {
-          const grandParent =
-            parentBranch.parentId !== null ? this.adapter.getBranch(parentBranch.parentId) : null;
-          const parentMinT = this.computeEmergenceT(grandParent, parentBranch);
-          this.transitionToBranch(parentBranch, 0.93, parentMinT, false);
-          branch = parentBranch;
+          // Only check sibling-trunk collar return when this branch actually emerged partway up
+          // a thicker continuation trunk (`minBranchT >= 0.14`, e.g. Cyclostomata off Gnathostomata).
+          let bestAttachSib: { sib: CrawlBranch; t: number; outNormal: THREE.Vector3; dist: number } | null = null;
+          if (this.minBranchT >= 0.14 && !branch.isLeaf) {
+            const parentTipDist = parentBranch.sampleAt(0.985).pos.distanceTo(this.antWorldPos);
+            const parentEndR = parentBranch.sampleAt(1.0).radius;
+            const myBaseR = branch.sampleAt(0.0).radius;
+            for (const sibId of parentBranch.childIds) {
+              if (sibId === branch.id) continue;
+              const sib = this.adapter.getBranch(sibId);
+              if (!sib || sib.isLeaf) continue;
+              const sibBaseR = sib.sampleAt(0.0).radius;
+              if (sibBaseR <= myBaseR * 1.15 || sibBaseR < parentEndR * 0.80) continue;
+              const pen = this.sampleBranchPenetration(sib, this.antWorldPos);
+              const dist = pen.surfacePos.distanceTo(this.antWorldPos);
+              if (
+                pen.t > 0.04 &&
+                pen.t < 0.92 &&
+                dist < parentTipDist * 0.65 &&
+                (pen.inside || dist < Math.max(1.6, pen.sample.radius * 0.35))
+              ) {
+                if (!bestAttachSib || dist < bestAttachSib.dist) {
+                  bestAttachSib = { sib, t: pen.t, outNormal: pen.outNormal, dist };
+                }
+              }
+            }
+          }
+
+          if (bestAttachSib) {
+            const sibMinT = this.computeEmergenceT(parentBranch, bestAttachSib.sib, bestAttachSib.outNormal);
+            const safeT = THREE.MathUtils.clamp(bestAttachSib.t, sibMinT, 0.95);
+            this.adoptBranchInPlace(bestAttachSib.sib, safeT, sibMinT, bestAttachSib.outNormal);
+            branch = bestAttachSib.sib;
+          } else {
+            const grandParent =
+              parentBranch.parentId !== null ? this.adapter.getBranch(parentBranch.parentId) : null;
+            const parentMinT = this.computeEmergenceT(grandParent, parentBranch);
+            this.transitionToBranch(parentBranch, 0.985, parentMinT, false);
+            branch = parentBranch;
+          }
         } else {
           this.t = this.minBranchT;
         }
       } else {
-        this.t = 0.04;
+        this.t = 0.01;
       }
     } else {
-      this.t = THREE.MathUtils.clamp(this.t, this.minBranchT, 0.985);
+      this.t = THREE.MathUtils.clamp(this.t, this.minBranchT, 0.992);
     }
 
     if (this.adapter.ensureAntRebase && !this.boundaryBlend) {
@@ -578,7 +827,13 @@ export class AntController {
     this.updateAntPose(finalSample);
 
     // Prevent the ant from ever falling inside a thicker parent trunk or sibling limb at a fork crotch!
-    const steppedToNeighbor = this.resolveNeighborBarkCollision(branch, Math.abs(travelDist) > 1e-4, dArc);
+    const steppedToNeighbor = this.resolveNeighborBarkCollision(
+      branch,
+      Math.abs(travelDist) > 1e-4,
+      travelDist,
+      dArc,
+      movingDownward,
+    );
     if (steppedToNeighbor) {
       branch = steppedToNeighbor;
     }
@@ -598,7 +853,9 @@ export class AntController {
   private resolveNeighborBarkCollision(
     currentBranch: CrawlBranch,
     isMoving: boolean,
+    travelDist: number,
     dArc: number,
+    movingDownward: boolean,
   ): CrawlBranch | null {
     if (!this.adapter || currentBranch.parentId === null) return null;
 
@@ -613,63 +870,239 @@ export class AntController {
       }
     }
 
+    const curSample = currentBranch.sampleAt(this.t);
+    const curBaseR = currentBranch.sampleAt(0.0).radius;
+
     for (const other of neighbors) {
-      const { t: otherT, sample: sOther } = closestSampleOnBranch(other, this.antWorldPos);
-      const toAnt = new THREE.Vector3().subVectors(this.antWorldPos, sOther.pos);
-      const dist = toAnt.length();
-      const minSurfaceDist = sOther.radius + 0.06;
+      const pen = this.sampleBranchPenetration(other, this.antWorldPos);
+      if (!pen.inside) continue;
 
-      if (dist < minSurfaceDist) {
-        const outNormal =
-          dist > 1e-5
-            ? toAnt.divideScalar(dist)
-            : this.antWorldNormal.clone();
+      const isParent = other.id === currentBranch.parentId;
+      const justExitedOther = other.id === this.lastExitedBranchId && this.boundaryCooldown > 0;
 
-        const isParent = other.id === currentBranch.parentId;
-        const walkingIntoOther = this.antWorldForward.dot(outNormal) < -0.15;
+      // Case 1a: Walking from a narrower side branch onto a genuinely thicker sibling trunk's bark
+      // (compare BOTH base radii AND local radii so two equal-sized tapered leaves/Y-forks NEVER ping-pong!)
+      const otherIsThicker =
+        !other.isLeaf &&
+        other.sampleAt(0.0).radius > curBaseR * 1.08 &&
+        pen.sample.radius > curSample.radius * 1.06;
+      const shouldAdoptThickerSibling =
+        !isParent &&
+        otherIsThicker &&
+        !pen.onEndDome &&
+        pen.t < 0.96 &&
+        !justExitedOther &&
+        !this.boundaryBlend;
 
-        // If actively walking downward/inward into the parent trunk or sibling limb, step right onto it!
-        if (
-          isMoving &&
-          this.boundaryCooldown <= 0 &&
-          !this.boundaryBlend &&
-          ((isParent && (dArc < 0 || walkingIntoOther)) || walkingIntoOther)
-        ) {
-          const grandParent =
-            other.parentId !== null ? this.adapter.getBranch(other.parentId) : null;
-          const otherMinT = this.computeEmergenceT(grandParent, other);
-          const safeT = THREE.MathUtils.clamp(otherT, otherMinT, 0.96);
+      // Case 1b: Entering a thinner side branch emerging out of the trunk — either by walking
+      // straight UP into its collar OR by steering horizontally/diagonally into its SIDE wall!
+      // Walking horizontally *below* its underside rim (`outNormal` pointing down, `walkingIntoCore` low)
+      // still stays cleanly on the trunk with zero flicker!
+      const moveSign = travelDist >= 0 ? 1 : -1;
+      const moveDirWorld = this.antWorldForward.clone().multiplyScalar(moveSign);
+      const walkingIntoCore = -moveDirWorld.dot(pen.outNormal);
+      const forwardIntoOther = moveDirWorld.dot(pen.sample.tangent);
+      const onUndersideRim = pen.outNormal.dot(curSample.tangent) < -0.52;
+      const sideWallEntry =
+        !onUndersideRim &&
+        walkingIntoCore > 0.42 &&
+        pen.radialDist < pen.sample.radius * 0.96;
+      const upwardCoreEntry =
+        dArc > 0.001 &&
+        forwardIntoOther > 0.30 &&
+        pen.radialDist < pen.sample.radius * 0.72;
+      const shouldStepOntoEmergingSide =
+        !isParent &&
+        !currentBranch.isLeaf &&
+        !otherIsThicker &&
+        !pen.onEndDome &&
+        pen.t >= 0.06 &&
+        pen.t < 0.92 &&
+        isMoving &&
+        (sideWallEntry || upwardCoreEntry) &&
+        this.boundaryCooldown <= 0 &&
+        !justExitedOther &&
+        !this.boundaryBlend;
 
-          // Place ant right on `other`'s outer bark at the contact point before transitioning
-          this.antWorldPos.copy(sOther.pos).addScaledVector(outNormal, minSurfaceDist);
-          this.antWorldNormal.copy(outNormal);
-          this.transitionToBranch(other, safeT, otherMinT, !isParent);
-          this.updateAntPose(other.sampleAt(this.t));
+      // Case 2: Backing down onto the parent trunk's cylindrical body (only when genuinely moving downward!)
+      const nearContact = pen.surfacePos.distanceTo(this.antWorldPos) < Math.max(1.8, pen.sample.radius * 0.45);
+      const shouldAdoptParent =
+        isParent &&
+        !pen.onEndDome &&
+        pen.t < 0.97 &&
+        nearContact &&
+        !justExitedOther &&
+        !this.boundaryBlend &&
+        isMoving &&
+        this.boundaryCooldown <= 0 &&
+        movingDownward;
+
+      if (shouldStepOntoEmergingSide) {
+        // Place the ant cleanly right on the outer emerging bark of the side branch (zero jump!)
+        const grandParent =
+          other.parentId !== null ? this.adapter.getBranch(other.parentId) : null;
+        const emergeOutNormal = pen.outNormal.clone();
+        const otherMinT = this.computeEmergenceT(grandParent, other, emergeOutNormal);
+        const safeT = THREE.MathUtils.clamp(Math.max(pen.t, otherMinT), otherMinT, 0.92);
+        const destSample = other.sampleAt(safeT);
+        const destPos = destSample.pos.clone().addScaledVector(emergeOutNormal, destSample.radius + 0.05);
+        if (destPos.distanceTo(this.antWorldPos) < Math.max(2.6, destSample.radius * 0.72)) {
+          this.adoptBranchInPlace(other, safeT, otherMinT, emergeOutNormal, 0.42);
           return other;
         }
-
-        // Otherwise clamp strictly outside `other`'s bark surface so the ant never sinks inside!
-        this.antWorldPos.copy(sOther.pos).addScaledVector(outNormal, minSurfaceDist);
-        this.antWorldNormal.lerp(outNormal, 0.75).normalize();
-
-        // Re-align visual root cleanly on the outer pushed position
-        this.antWorldRight
-          .crossVectors(this.antWorldNormal, this.antWorldForward)
-          .normalize();
-        this.antWorldForward
-          .crossVectors(this.antWorldRight, this.antWorldNormal)
-          .normalize();
-        const basisMat = new THREE.Matrix4().makeBasis(
-          this.antWorldRight,
-          this.antWorldNormal,
-          this.antWorldForward,
-        );
-        this.visual.root.position.copy(this.antWorldPos);
-        this.visual.root.quaternion.setFromRotationMatrix(basisMat);
       }
+
+      if (shouldAdoptThickerSibling || shouldAdoptParent) {
+        const grandParent =
+          other.parentId !== null ? this.adapter.getBranch(other.parentId) : null;
+        const otherMinT = this.computeEmergenceT(grandParent, other, pen.outNormal);
+        const safeT = THREE.MathUtils.clamp(pen.t, otherMinT, 0.96);
+        const destSample = other.sampleAt(safeT);
+        const destPos = destSample.pos.clone().addScaledVector(pen.outNormal, destSample.radius + 0.05);
+        // Only adopt if the surface contact is truly local (prevents any teleport!)
+        const maxSnap = Math.max(1.8, Math.min(3.5, destSample.radius * 0.42));
+        if (destPos.distanceTo(this.antWorldPos) < maxSnap) {
+          this.adoptBranchInPlace(other, safeT, otherMinT, pen.outNormal);
+          return other;
+        }
+      }
+
+      // Otherwise smoothly keep the ant strictly on the outside of `other`'s bark/dome with ZERO teleport!
+      // Important: when walking horizontally below a thinner side branch (`!isParent && !otherIsThicker`),
+      // strip any downward push along `-curSample.tangent` so grazing the underside of a side branch
+      // near a seam NEVER shoves the ant down past the boundary!
+      const pushVec = new THREE.Vector3().subVectors(pen.surfacePos, this.antWorldPos);
+      if (!isParent && !otherIsThicker) {
+        const downProj = pushVec.dot(curSample.tangent);
+        if (downProj < 0) {
+          pushVec.addScaledVector(curSample.tangent, -downProj);
+        }
+      }
+      this.antWorldPos.add(pushVec);
+      this.antWorldNormal.lerp(pen.outNormal, !isParent && !otherIsThicker ? 0.30 : 0.72).normalize();
+
+      // Re-align visual root cleanly on the outer pushed position
+      this.antWorldRight
+        .crossVectors(this.antWorldNormal, this.antWorldForward)
+        .normalize();
+      this.antWorldForward
+        .crossVectors(this.antWorldRight, this.antWorldNormal)
+        .normalize();
+      const basisMat = new THREE.Matrix4().makeBasis(
+        this.antWorldRight,
+        this.antWorldNormal,
+        this.antWorldForward,
+      );
+      this.visual.root.position.copy(this.antWorldPos);
+      this.visual.root.quaternion.setFromRotationMatrix(basisMat);
     }
 
     return null;
+  }
+
+  /**
+   * Parallel-transports the ant's forward direction around the 3D surface crease from
+   * `prevNormal` onto `targetNormal` (exact shortest-arc rotation with a singularity-free
+   * V-crotch hinge axis when `prevNormal ≈ -targetNormal`).
+   * - Walking down the TOP of a tight side branch into the V-crotch bends smoothly UPWARD onto the trunk!
+   * - Walking down the UNDERSIDE of a side branch flows smoothly DOWNWARD onto the trunk!
+   */
+  private parallelTransportForward(
+    prevNormal: THREE.Vector3,
+    targetNormal: THREE.Vector3,
+    prevFwd: THREE.Vector3,
+    targetTangent: THREE.Vector3,
+  ): THREE.Vector3 {
+    const dot = THREE.MathUtils.clamp(prevNormal.dot(targetNormal), -1, 1);
+    if (dot > 0.9999) {
+      return prevFwd.clone();
+    }
+    const q = new THREE.Quaternion();
+    if (dot < -0.96) {
+      const axis = new THREE.Vector3().crossVectors(prevNormal, targetNormal);
+      if (axis.lengthSq() < 1e-6) {
+        axis.crossVectors(targetTangent, targetNormal);
+      }
+      if (axis.lengthSq() > 1e-6) {
+        axis.normalize();
+        q.setFromAxisAngle(axis, Math.acos(dot));
+      }
+    } else {
+      q.setFromUnitVectors(prevNormal, targetNormal);
+    }
+    return prevFwd.clone().applyQuaternion(q);
+  }
+
+  /**
+   * Seamlessly switches active branch ownership to `other` right at the ant's current
+   * bark contact point with ZERO jump or blend hop, keeping highlight & Info panel
+   * 100% synced to the actual bark surface under the ant's feet.
+   */
+  private adoptBranchInPlace(
+    other: CrawlBranch,
+    otherT: number,
+    otherMinT: number,
+    outNormal: THREE.Vector3,
+    cooldown = 0.25,
+  ): void {
+    const prevPos = this.antWorldPos.clone();
+    const prevNormal = this.antWorldNormal.clone();
+    const prevScale = this.currentAntScale;
+    const prevFwd = this.antWorldForward.clone();
+    this.lastExitedBranchId = this.branchId;
+    this.branchId = other.id;
+    this.minBranchT = otherMinT;
+    this.t = otherT;
+    this.clearHighlightUnlessSibling(other);
+    this.notifiedLeafId = null;
+    this.boundaryCooldown = cooldown;
+
+    const s = other.sampleAt(otherT);
+    const nU = outNormal.dot(s.uAxis);
+    const nV = outNormal.dot(s.vAxis);
+    if (nU * nU + nV * nV > 1e-5) {
+      this.theta = Math.atan2(nV, nU);
+    }
+
+    const targetNormal = new THREE.Vector3()
+      .addScaledVector(s.uAxis, Math.cos(this.theta))
+      .addScaledVector(s.vAxis, Math.sin(this.theta))
+      .normalize();
+
+    const transportedFwd = this.parallelTransportForward(
+      prevNormal,
+      targetNormal,
+      prevFwd,
+      s.tangent,
+    );
+
+    const circum = new THREE.Vector3()
+      .addScaledVector(s.uAxis, -Math.sin(this.theta))
+      .addScaledVector(s.vAxis, Math.cos(this.theta))
+      .normalize();
+    const fwdT = transportedFwd.dot(s.tangent);
+    const fwdC = transportedFwd.dot(circum);
+    if (fwdT * fwdT + fwdC * fwdC > 1e-5) {
+      this.heading = Math.atan2(fwdC, fwdT);
+    }
+
+    const targetPos = s.pos.clone().addScaledVector(targetNormal, s.radius + 0.04);
+    const stepDist = targetPos.distanceTo(prevPos);
+    if (stepDist > 0.35) {
+      this.boundaryBlend = {
+        fromPos: prevPos,
+        fromNormal: prevNormal,
+        fromScale: prevScale,
+        progress: 0,
+        duration: Math.min(0.14, 0.05 + stepDist * 0.03),
+      };
+    } else {
+      this.boundaryBlend = null;
+    }
+
+    this.updateAntPose(s);
+    this.adapter?.ensureExpanded?.(other.id);
+    this.callbacks.onEnterBranch(other);
   }
 
   /**
@@ -684,9 +1117,6 @@ export class AntController {
   private resolveAlignedForkChild(branch: CrawlBranch, sample: CrawlSample): number | null {
     if (branch.childIds.length === 0) return null;
     if (branch.childIds.length === 1) return branch.childIds[0];
-    if (this.queuedForkChildId !== null && branch.childIds.includes(this.queuedForkChildId)) {
-      return this.queuedForkChildId;
-    }
 
     const radialOut = new THREE.Vector3()
       .addScaledVector(sample.uAxis, Math.cos(this.theta))
@@ -736,8 +1166,8 @@ export class AntController {
       }
     }
 
-    // If the ant steered onto a side branch's side of the trunk, smoothly enter that side branch
-    if (bestSideId !== null && bestSideScore >= 0.32) {
+    // Only peel off onto a side branch when genuinely steered onto its side of the trunk
+    if (bestSideId !== null && bestSideScore >= 0.58) {
       return bestSideId;
     }
 
@@ -765,31 +1195,53 @@ export class AntController {
     const prevFwd = this.antWorldForward.clone();
     const prevScale = this.currentAntScale;
 
+    this.lastExitedBranchId = this.branchId;
     this.branchId = nextBranch.id;
     this.minBranchT = nextMinT;
     this.t = nextT;
-    this.queuedForkChildId = null;
+    this.clearHighlightUnlessSibling(nextBranch);
     this.notifiedLeafId = null;
-    this.boundaryCooldown = 0.24;
+    this.boundaryCooldown = 0.30;
 
     const s = nextBranch.sampleAt(nextT);
-    const nU = prevNormal.dot(s.uAxis);
-    const nV = prevNormal.dot(s.vAxis);
+    // When descending onto a parent/trunk, anchor theta to the side of `nextBranch` where the
+    // ant's feet actually are (never flipping to the opposite side when coming off the top of a tight branch!).
+    const contactNormal = prevNormal.clone();
+    if (!movingUpward) {
+      const radialFromCenter = new THREE.Vector3().subVectors(prevPos, s.pos);
+      radialFromCenter.addScaledVector(s.tangent, -radialFromCenter.dot(s.tangent));
+      if (radialFromCenter.length() > s.radius * 0.22) {
+        contactNormal.copy(radialFromCenter).normalize();
+      }
+    }
+    const nU = contactNormal.dot(s.uAxis);
+    const nV = contactNormal.dot(s.vAxis);
     if (nU * nU + nV * nV > 1e-5) {
       this.theta = Math.atan2(nV, nU);
     }
 
-    // Project previous forward smoothly onto the new branch, ensuring crossing up never flips you backward
+    const targetNormal = new THREE.Vector3()
+      .addScaledVector(s.uAxis, Math.cos(this.theta))
+      .addScaledVector(s.vAxis, Math.sin(this.theta))
+      .normalize();
+    const transportedFwd = this.parallelTransportForward(
+      prevNormal,
+      targetNormal,
+      prevFwd,
+      s.tangent,
+    );
+
+    // Project parallel-transported forward smoothly onto the new branch
     const circum = new THREE.Vector3()
       .addScaledVector(s.uAxis, -Math.sin(this.theta))
       .addScaledVector(s.vAxis, Math.cos(this.theta))
       .normalize();
-    const fwdT = prevFwd.dot(s.tangent);
-    const fwdC = prevFwd.dot(circum);
+    const fwdT = transportedFwd.dot(s.tangent);
+    const fwdC = transportedFwd.dot(circum);
     if (fwdT * fwdT + fwdC * fwdC > 1e-5) {
       let nextH = Math.atan2(fwdC, fwdT);
-      if (movingUpward && Math.abs(nextH) > Math.PI * 0.42) {
-        nextH = Math.sign(nextH) * Math.PI * 0.35;
+      if (movingUpward) {
+        nextH = THREE.MathUtils.clamp(nextH * 0.65, -Math.PI * 0.32, Math.PI * 0.32);
       }
       this.heading = nextH;
     }
@@ -799,7 +1251,7 @@ export class AntController {
       fromNormal: prevNormal,
       fromScale: prevScale,
       progress: 0,
-      duration: 0.22,
+      duration: 0.16,
     };
 
     // Proactively sprout the new branch's children immediately so forks ahead are always loaded
@@ -823,8 +1275,8 @@ export class AntController {
     const targetScale = THREE.MathUtils.clamp(sample.radius * 0.28, 0.38, 3.6);
 
     if (this.boundaryBlend) {
+      // Glide smoothly across the bark collar with zero vertical hop so dense forks feel rock-solid
       const k = THREE.MathUtils.smoothstep(this.boundaryBlend.progress, 0, 1);
-      const archLift = Math.sin(k * Math.PI) * Math.max(0.35, sample.radius * 0.28);
 
       this.antWorldNormal
         .copy(this.boundaryBlend.fromNormal)
@@ -832,8 +1284,7 @@ export class AntController {
         .normalize();
       this.antWorldPos
         .copy(this.boundaryBlend.fromPos)
-        .lerp(targetPos, k)
-        .addScaledVector(this.antWorldNormal, archLift);
+        .lerp(targetPos, k);
       this.currentAntScale = THREE.MathUtils.lerp(this.boundaryBlend.fromScale, targetScale, k);
     } else {
       this.antWorldNormal.copy(targetNormal);
@@ -990,10 +1441,11 @@ export class AntController {
         leafCount: ch.leafCount,
         isLeaf: ch.isLeaf,
         isAimed: ch.id === alignedId,
+        isHighlighted: ch.id === this.highlightedForkChildId,
       });
     }
 
-    const sig = options.map((o) => `${o.id}:${o.isAimed ? 1 : 0}`).join('|');
+    const sig = options.map((o) => `${o.id}:${o.isAimed ? 1 : 0}:${o.isHighlighted ? 1 : 0}`).join('|');
     if (sig !== this.lastForkSignature) {
       this.lastForkSignature = sig;
       this.callbacks.onForkOptionsChange(options.length > 0 ? options : null);
@@ -1041,6 +1493,13 @@ export class AntController {
       case 'KeyR':
         if (!e.repeat) this.spawnAtTreeBase();
         break;
+      case 'Escape':
+        if (this.highlightedForkChildId !== null) {
+          this.setHighlightedForkBranch(null);
+          const curBranch = this.adapter?.getBranch(this.branchId);
+          if (curBranch) this.updateForkHud(curBranch);
+        }
+        break;
       case 'Digit1':
       case 'Digit2':
       case 'Digit3':
@@ -1049,7 +1508,7 @@ export class AntController {
         const idx = Number.parseInt(e.code.slice(5), 10) - 1;
         const branch = this.adapter?.getBranch(this.branchId);
         if (branch && idx >= 0 && idx < branch.childIds.length) {
-          this.chooseForkBranch(branch.childIds[idx]);
+          this.toggleHighlightForkBranch(branch.childIds[idx]);
         }
         break;
       }

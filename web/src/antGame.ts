@@ -40,6 +40,7 @@ export interface QuestStats {
 }
 
 export interface LeaderboardEntry {
+  id?: number;
   player: string;
   score: number;
   elapsedSeconds: number;
@@ -51,6 +52,18 @@ export interface LeaderboardEntry {
   isDaily: boolean;
   targetName: string;
   timestamp: number;
+}
+
+export interface GlobalLeaderboardFetchResult {
+  available: boolean;
+  entries: LeaderboardEntry[];
+}
+
+export interface GlobalLeaderboardSubmitResult {
+  savedGlobally: boolean;
+  id: number | null;
+  rank: number | null;
+  entries: LeaderboardEntry[];
 }
 
 /** Quantized ghost frame: [branchId, t*1000, theta*100, elapsedMs] */
@@ -305,7 +318,11 @@ export function recordDailyCompletion(dateKey: string, datasetKey: string): numb
   return store.streak;
 }
 
-export function loadLeaderboard(datasetKey: string, dailyOnlyDateKey?: string): LeaderboardEntry[] {
+export function loadLeaderboard(
+  datasetKey: string,
+  dailyOnlyDateKey?: string,
+  mode?: QuestPlayMode,
+): LeaderboardEntry[] {
   try {
     const raw = localStorage.getItem(LEADERBOARD_STORAGE_KEY);
     if (!raw) return [];
@@ -315,10 +332,11 @@ export function loadLeaderboard(datasetKey: string, dailyOnlyDateKey?: string): 
       .filter(
         (e) =>
           e.datasetKey === datasetKey &&
+          (!mode || e.mode === mode) &&
           (!dailyOnlyDateKey || (e.isDaily && e.dateKey === dailyOnlyDateKey)),
       )
       .sort((a, b) => b.score - a.score || a.elapsedSeconds - b.elapsedSeconds)
-      .slice(0, 12);
+      .slice(0, 15);
   } catch {
     return [];
   }
@@ -336,7 +354,98 @@ export function saveLeaderboardEntry(entry: LeaderboardEntry): LeaderboardEntry[
   } catch {
     // ignore
   }
-  return loadLeaderboard(entry.datasetKey, entry.isDaily ? entry.dateKey : undefined);
+  return loadLeaderboard(entry.datasetKey, entry.isDaily ? entry.dateKey : undefined, entry.mode);
+}
+
+/**
+ * Fetches global top scores from the Cloudflare Pages D1 Function (`/api/leaderboard`).
+ * Gracefully returns `{ available: false, entries: [] }` when running locally or offline.
+ */
+export async function fetchGlobalLeaderboard(
+  datasetKey: string,
+  mode: QuestPlayMode,
+  dailyOnlyDateKey?: string,
+  limit = 15,
+): Promise<GlobalLeaderboardFetchResult> {
+  const params = new URLSearchParams({
+    dataset: datasetKey,
+    mode,
+    daily: dailyOnlyDateKey ? '1' : '0',
+    limit: String(limit),
+  });
+  if (dailyOnlyDateKey) params.set('date', dailyOnlyDateKey);
+
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const resp = await fetch(`/api/leaderboard?${params.toString()}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) {
+      return { available: false, entries: [] };
+    }
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { available: false, entries: [] };
+    }
+    const json = (await resp.json()) as { configured?: boolean; entries?: LeaderboardEntry[] };
+    if (!json.configured || !Array.isArray(json.entries)) {
+      return { available: false, entries: [] };
+    }
+    return { available: true, entries: json.entries };
+  } catch {
+    return { available: false, entries: [] };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Always saves locally to `localStorage`, and attempts to submit globally to `/api/leaderboard`.
+ */
+export async function submitGlobalLeaderboardEntry(
+  entry: LeaderboardEntry,
+): Promise<GlobalLeaderboardSubmitResult> {
+  const localEntries = saveLeaderboardEntry(entry);
+
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const resp = await fetch('/api/leaderboard', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(entry),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) {
+      return { savedGlobally: false, id: null, rank: null, entries: localEntries };
+    }
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { savedGlobally: false, id: null, rank: null, entries: localEntries };
+    }
+    const json = (await resp.json()) as {
+      ok?: boolean;
+      id?: number | null;
+      rank?: number | null;
+      entries?: LeaderboardEntry[];
+    };
+    if (!json.ok || !Array.isArray(json.entries)) {
+      return { savedGlobally: false, id: null, rank: null, entries: localEntries };
+    }
+    return {
+      savedGlobally: true,
+      id: typeof json.id === 'number' ? json.id : null,
+      rank: typeof json.rank === 'number' ? json.rank : null,
+      entries: json.entries,
+    };
+  } catch {
+    return { savedGlobally: false, id: null, rank: null, entries: localEntries };
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function encodeGhostRun(payload: GhostRunPayload): string {

@@ -270,7 +270,13 @@
           </div>
           <div class="victory-lb-section">
             <div class="victory-lb-header">
-              <span id="victory-lb-title">Local Leaderboard</span>
+              <div class="victory-lb-title-wrap">
+                <span id="victory-lb-title">Global Leaderboard</span>
+                <div class="victory-lb-tabs" role="tablist" aria-label="Leaderboard scope">
+                  <button id="victory-lb-global" class="lb-tab active" type="button">🌐 Global</button>
+                  <button id="victory-lb-local" class="lb-tab" type="button">💾 Local</button>
+                </div>
+              </div>
               <div class="victory-player-row">
                 <input id="victory-player-input" class="victory-player-input" type="text" maxlength="14" placeholder="Name" aria-label="Player name" />
                 <button id="victory-save-score-btn" class="btn btn-compact" type="button">Save</button>

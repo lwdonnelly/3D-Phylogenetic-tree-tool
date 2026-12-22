@@ -43,19 +43,21 @@ import {
   AntQuestGame,
   decodeGhostRun,
   encodeGhostRun,
+  fetchGlobalLeaderboard,
   formatTimer,
   getDailyDateKey,
   getDailyPuzzleNumber,
   getDailyStreak,
   getSavedPlayerName,
   GhostRunPayload,
+  LeaderboardEntry,
   loadLeaderboard,
   QuestDifficulty,
   QuestPlayMode,
   QuestProgress,
   recordDailyCompletion,
-  saveLeaderboardEntry,
   setSavedPlayerName,
+  submitGlobalLeaderboardEntry,
 } from './antGame';
 import { MetazooaGuessGame } from './metazooaGame';
 import {
@@ -169,6 +171,8 @@ const victoryStatsEl = document.getElementById('victory-stats') as HTMLDivElemen
 const victoryShareBtn = document.getElementById('victory-share-btn') as HTMLButtonElement;
 const victoryGhostBtn = document.getElementById('victory-ghost-btn') as HTMLButtonElement;
 const victoryLbTitleEl = document.getElementById('victory-lb-title') as HTMLSpanElement;
+const victoryLbGlobalBtn = document.getElementById('victory-lb-global') as HTMLButtonElement;
+const victoryLbLocalBtn = document.getElementById('victory-lb-local') as HTMLButtonElement;
 const victoryPlayerInput = document.getElementById('victory-player-input') as HTMLInputElement;
 const victorySaveScoreBtn = document.getElementById('victory-save-score-btn') as HTMLButtonElement;
 const victoryLeaderboardEl = document.getElementById('victory-leaderboard') as HTMLDivElement;
@@ -737,25 +741,95 @@ let prunerSelectedIds: number[] = [];
 let timeTravelPlaying = false;
 let timeTravelCurrentMa = 0;
 let victoryScoreSavedForRound = false;
+let victoryLbScope: 'global' | 'local' = 'global';
+let victoryGlobalRows: LeaderboardEntry[] | null = null;
+let victoryGlobalAvailable = true;
+let victorySavedRowId: number | null = null;
+let victorySavedTimestamp: number | null = null;
+let victoryLbFetchToken = 0;
 
-function renderVictoryLeaderboard(): void {
-  const isDaily = Boolean(questGame.target?.isDaily);
-  const dateKey = questGame.target?.dailyDateKey ?? getDailyDateKey();
-  victoryLbTitleEl.textContent = isDaily
-    ? `Daily #${questGame.target?.dailyNumber ?? getDailyPuzzleNumber(dateKey)} Leaderboard`
-    : 'Local High Scores';
-  const rows = loadLeaderboard(currentDatasetUrl, isDaily ? dateKey : undefined);
+function renderLeaderboardRows(rows: LeaderboardEntry[], emptyMsg: string): void {
   if (rows.length === 0) {
-    victoryLeaderboardEl.innerHTML = `<div class="lb-row"><span>No saved scores yet — save yours!</span></div>`;
+    victoryLeaderboardEl.innerHTML = `<div class="lb-row"><span>${escapeHtml(emptyMsg)}</span></div>`;
     return;
   }
   victoryLeaderboardEl.innerHTML = rows
-    .slice(0, 6)
-    .map(
-      (r, i) =>
-        `<div class="lb-row"><span>#${i + 1} ${escapeHtml(r.player)} · ${r.mode === 'guess' ? '🎯' : '🐜'} ${formatTimer(r.elapsedSeconds)}</span><strong>${r.score.toLocaleString()}</strong></div>`,
-    )
+    .slice(0, 10)
+    .map((r, i) => {
+      const isMe =
+        (victorySavedRowId !== null && r.id === victorySavedRowId) ||
+        (victorySavedRowId === null &&
+          victorySavedTimestamp !== null &&
+          r.timestamp === victorySavedTimestamp);
+      return `<div class="lb-row${isMe ? ' lb-row-me' : ''}"><span>#${i + 1} ${escapeHtml(r.player)} · ${r.mode === 'guess' ? '🎯' : '🐜'} ${formatTimer(r.elapsedSeconds)}</span><strong>${r.score.toLocaleString()}</strong></div>`;
+    })
     .join('');
+}
+
+function renderVictoryLeaderboard(forceRefetch = false): void {
+  const isDaily = Boolean(questGame.target?.isDaily);
+  const dateKey = questGame.target?.dailyDateKey ?? getDailyDateKey();
+  const modeLabel = questGame.playMode === 'guess' ? 'Guess' : 'Ant';
+  const baseTitle = isDaily
+    ? `Daily ${modeLabel} #${questGame.target?.dailyNumber ?? getDailyPuzzleNumber(dateKey)}`
+    : `${modeLabel} High Scores`;
+
+  victoryLbGlobalBtn.classList.toggle('active', victoryLbScope === 'global');
+  victoryLbLocalBtn.classList.toggle('active', victoryLbScope === 'local');
+
+  if (victoryLbScope === 'local') {
+    victoryLbTitleEl.textContent = `${baseTitle} · Local`;
+    const localRows = loadLeaderboard(
+      currentDatasetUrl,
+      isDaily ? dateKey : undefined,
+      questGame.playMode,
+    );
+    renderLeaderboardRows(localRows, 'No local scores yet — save yours!');
+    return;
+  }
+
+  victoryLbTitleEl.textContent = `${baseTitle} · Global`;
+
+  if (!forceRefetch && victoryGlobalRows !== null) {
+    if (victoryGlobalAvailable) {
+      renderLeaderboardRows(victoryGlobalRows, 'Be the first on the global board today!');
+    } else {
+      victoryLbTitleEl.textContent = `${baseTitle} · Local`;
+      const localRows = loadLeaderboard(
+        currentDatasetUrl,
+        isDaily ? dateKey : undefined,
+        questGame.playMode,
+      );
+      renderLeaderboardRows(localRows, 'No saved scores yet — save yours!');
+    }
+    return;
+  }
+
+  const token = ++victoryLbFetchToken;
+  victoryLeaderboardEl.innerHTML = `<div class="lb-row"><span>Loading global leaderboard…</span></div>`;
+  void fetchGlobalLeaderboard(
+    currentDatasetUrl,
+    questGame.playMode,
+    isDaily ? dateKey : undefined,
+    15,
+  ).then((res) => {
+    if (token !== victoryLbFetchToken) return;
+    victoryGlobalAvailable = res.available;
+    victoryGlobalRows = res.entries;
+    if (victoryLbScope !== 'global') return;
+    if (res.available) {
+      victoryLbTitleEl.textContent = `${baseTitle} · Global`;
+      renderLeaderboardRows(res.entries, 'Be the first on the global board today!');
+    } else {
+      victoryLbTitleEl.textContent = `${baseTitle} · Local`;
+      const localRows = loadLeaderboard(
+        currentDatasetUrl,
+        isDaily ? dateKey : undefined,
+        questGame.playMode,
+      );
+      renderLeaderboardRows(localRows, 'No saved scores yet — save yours!');
+    }
+  });
 }
 
 function showQuestVictory(): void {
@@ -808,9 +882,12 @@ function showQuestVictory(): void {
   );
   victoryPlayerInput.value = getSavedPlayerName();
   victoryScoreSavedForRound = false;
+  victorySavedRowId = null;
+  victorySavedTimestamp = null;
+  victoryGlobalRows = null;
   victorySaveScoreBtn.disabled = false;
   victorySaveScoreBtn.textContent = 'Save';
-  renderVictoryLeaderboard();
+  renderVictoryLeaderboard(true);
 
   questCardEl.classList.add('hidden');
   questVictoryEl.classList.remove('hidden');
@@ -2943,11 +3020,23 @@ victoryGhostBtn.addEventListener('click', () => {
   }
 });
 
+victoryLbGlobalBtn.addEventListener('click', () => {
+  if (victoryLbScope === 'global') return;
+  victoryLbScope = 'global';
+  renderVictoryLeaderboard(victoryGlobalRows === null);
+});
+victoryLbLocalBtn.addEventListener('click', () => {
+  if (victoryLbScope === 'local') return;
+  victoryLbScope = 'local';
+  renderVictoryLeaderboard();
+});
+
 victorySaveScoreBtn.addEventListener('click', () => {
   if (!questGame.target || victoryScoreSavedForRound) return;
   const player = setSavedPlayerName(victoryPlayerInput.value || 'ANT');
   const stats = questGame.getStats();
-  saveLeaderboardEntry({
+  const timestamp = Date.now();
+  const entry: LeaderboardEntry = {
     player,
     score: stats.score,
     elapsedSeconds: stats.elapsedSeconds,
@@ -2958,13 +3047,30 @@ victorySaveScoreBtn.addEventListener('click', () => {
     dateKey: questGame.target.dailyDateKey ?? getDailyDateKey(),
     isDaily: Boolean(questGame.target.isDaily),
     targetName: questGame.target.scientificName,
-    timestamp: Date.now(),
-  });
+    timestamp,
+  };
+
   victoryScoreSavedForRound = true;
+  victorySavedTimestamp = timestamp;
   victorySaveScoreBtn.disabled = true;
-  victorySaveScoreBtn.textContent = 'Saved ✓';
-  renderVictoryLeaderboard();
-  showToast(`Saved ${player}'s score (${stats.score.toLocaleString()})!`);
+  victorySaveScoreBtn.textContent = 'Saving…';
+
+  void submitGlobalLeaderboardEntry(entry).then((res) => {
+    victorySaveScoreBtn.textContent = res.savedGlobally ? 'Saved 🌐' : 'Saved ✓';
+    if (res.savedGlobally) {
+      victoryGlobalAvailable = true;
+      victoryGlobalRows = res.entries;
+      victorySavedRowId = res.id;
+      victoryLbScope = 'global';
+      renderVictoryLeaderboard(false);
+      const rankNote = res.rank !== null ? ` — #${res.rank} Global!` : ' globally!';
+      showToast(`Saved ${player}'s score (${stats.score.toLocaleString()})${rankNote}`);
+    } else {
+      victoryGlobalAvailable = false;
+      renderVictoryLeaderboard(false);
+      showToast(`Saved ${player}'s score locally (${stats.score.toLocaleString()})!`);
+    }
+  });
 });
 
 victoryNextBtn.addEventListener('click', () => {

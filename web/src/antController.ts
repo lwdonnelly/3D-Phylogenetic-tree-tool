@@ -356,6 +356,14 @@ export class AntController {
     return this.branchId;
   }
 
+  public getCurrentPoseState(): { branchId: number; t: number; theta: number } {
+    return {
+      branchId: this.branchId,
+      t: this.t,
+      theta: this.theta,
+    };
+  }
+
   public setAdapter(adapter: CrawlTreeAdapter | null): void {
     this.adapter = adapter;
     if (this.active && adapter) {
@@ -1542,5 +1550,154 @@ export class AntController {
 
   public dispose(): void {
     this.visual.dispose();
+  }
+}
+
+/**
+ * Translucent cyan holographic Ghost Ant that replays a friend's recorded Species Hunt
+ * run live alongside your ant!
+ */
+export class GhostAntRunner {
+  public readonly group = new THREE.Group();
+  private readonly meshGroup = new THREE.Group();
+  private readonly auraRing: THREE.Mesh;
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+
+  private frames: Array<[number, number, number, number]> = [];
+  private active = false;
+  private startMs = 0;
+
+  constructor() {
+    this.group.visible = false;
+
+    const ghostMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.75,
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.25,
+      metalness: 0.1,
+      depthWrite: false,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.materials.push(ghostMat, ringMat);
+
+    // Compact stylized holographic ant silhouette (gaster + thorax + head)
+    const gasterGeo = new THREE.SphereGeometry(0.42, 12, 10);
+    gasterGeo.scale(0.84, 0.78, 1.32);
+    const thoraxGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    thoraxGeo.scale(0.76, 0.78, 1.35);
+    const headGeo = new THREE.SphereGeometry(0.27, 10, 8);
+    headGeo.scale(0.95, 0.85, 1.02);
+    const ringGeo = new THREE.RingGeometry(0.75, 0.98, 28);
+    this.geometries.push(gasterGeo, thoraxGeo, headGeo, ringGeo);
+
+    const gaster = new THREE.Mesh(gasterGeo, ghostMat);
+    gaster.position.set(0, 0.42, -0.78);
+    const thorax = new THREE.Mesh(thoraxGeo, ghostMat);
+    thorax.position.set(0, 0.36, -0.02);
+    const head = new THREE.Mesh(headGeo, ghostMat);
+    head.position.set(0, 0.39, 0.58);
+
+    this.auraRing = new THREE.Mesh(ringGeo, ringMat);
+    this.auraRing.rotation.x = -Math.PI / 2;
+    this.auraRing.position.set(0, 0.06, -0.05);
+
+    this.meshGroup.add(gaster, thorax, head, this.auraRing);
+    this.group.add(this.meshGroup);
+  }
+
+  public start(frames: Array<[number, number, number, number]>): void {
+    this.frames = frames;
+    this.active = frames.length > 0;
+    this.startMs = performance.now();
+    this.group.visible = false;
+  }
+
+  public stop(): void {
+    this.active = false;
+    this.frames = [];
+    this.group.visible = false;
+  }
+
+  public isActive(): boolean {
+    return this.active;
+  }
+
+  public update(
+    elapsedSec: number,
+    lookupSurface: (
+      branchId: number,
+      t: number,
+      theta: number,
+    ) => { pos: THREE.Vector3; normal: THREE.Vector3; tangent: THREE.Vector3; radius: number } | null,
+  ): { branchId: number; progressRatio: number; finished: boolean } | null {
+    if (!this.active || this.frames.length === 0) {
+      this.group.visible = false;
+      return null;
+    }
+
+    const nowMs = Math.max(0, performance.now() - this.startMs);
+    const totalMs = Math.max(1, this.frames[this.frames.length - 1][3]);
+    const finished = nowMs >= totalMs;
+
+    // Locate surrounding keyframes
+    let idx = 0;
+    while (idx + 1 < this.frames.length && this.frames[idx + 1][3] <= nowMs) {
+      idx++;
+    }
+
+    const f0 = this.frames[idx];
+    const f1 = this.frames[Math.min(this.frames.length - 1, idx + 1)];
+    let branchId = f0[0];
+    let t = f0[1] / 1000;
+    let theta = f0[2] / 100;
+
+    if (f1[0] === f0[0] && f1[3] > f0[3]) {
+      const k = THREE.MathUtils.clamp((nowMs - f0[3]) / (f1[3] - f0[3]), 0, 1);
+      t = THREE.MathUtils.lerp(f0[1] / 1000, f1[1] / 1000, k);
+      let dTh = f1[2] / 100 - f0[2] / 100;
+      while (dTh > Math.PI) dTh -= Math.PI * 2;
+      while (dTh < -Math.PI) dTh += Math.PI * 2;
+      theta = f0[2] / 100 + dTh * k;
+    } else if (finished) {
+      branchId = f1[0];
+      t = f1[1] / 1000;
+      theta = f1[2] / 100;
+    }
+
+    const surf = lookupSurface(branchId, t, theta);
+    if (!surf) {
+      this.group.visible = false;
+      return { branchId, progressRatio: Math.min(1, nowMs / totalMs), finished };
+    }
+
+    this.group.visible = true;
+    const scale = THREE.MathUtils.clamp(surf.radius * 0.28, 0.38, 3.6);
+    const right = new THREE.Vector3().crossVectors(surf.normal, surf.tangent).normalize();
+    const fwd = new THREE.Vector3().crossVectors(right, surf.normal).normalize();
+    const mat = new THREE.Matrix4().makeBasis(right, surf.normal, fwd);
+
+    this.group.position.copy(surf.pos);
+    this.group.quaternion.setFromRotationMatrix(mat);
+    this.group.scale.setScalar(scale);
+
+    const pulse = 1 + Math.sin(elapsedSec * 5.2) * 0.14;
+    this.auraRing.scale.setScalar(pulse);
+
+    return { branchId, progressRatio: Math.min(1, nowMs / totalMs), finished };
+  }
+
+  public dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
   }
 }

@@ -74,8 +74,18 @@
             <button id="mode-ant-btn" class="seg-btn" type="button" title="Crawl up the tree as an ant (V)">Ant</button>
           </div>
 
-          <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play Species Hunt: climb as an ant to find a random species!">
+          <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play Daily PhyloWordle, Ant Hunt, or 3D Metazooa Guessing!">
             Species Hunt
+          </button>
+
+          <button id="open-pruner-btn" class="btn" type="button" title="Build a custom pruned tree connecting your favorite species or words">
+            Custom Tree
+          </button>
+          <button id="restore-full-tree-btn" class="btn btn-accent hidden" type="button" title="Return to the full dataset tree">
+            Full Tree
+          </button>
+          <button id="open-export-btn" class="btn" type="button" title="Export 3D-printable STL or GLB sculpture">
+            Export 3D
           </button>
 
           <button id="regen-btn" class="btn" type="button" title="New random seed (Q)">Regenerate</button>
@@ -87,7 +97,7 @@
             <input
               id="clade-search"
               type="search"
-              placeholder="Search clade or species…"
+              placeholder="Search animal, species, or clade…"
               autocomplete="off"
             />
             <ul id="search-results" class="search-results hidden"></ul>
@@ -112,8 +122,32 @@
           <button id="depth3d-inc-btn" class="btn btn-compact" type="button" title="Show deeper 3D levels">+</button>
         </div>
         <span id="fractal-live-badge" class="fractal-meta">0 live branches</span>
+        <button id="time-travel-toggle-btn" class="btn btn-compact hidden" type="button" title="Scrub through geological time (Ma) to watch the tree grow">
+          ⏳ Time Travel
+        </button>
         <nav id="fractal-breadcrumbs" class="fractal-breadcrumbs" aria-label="Fractal zoom depth"></nav>
         <button id="fractal-reset-btn" class="btn" type="button" title="Zoom back out to root (1x)">Root (1&times;)</button>
+      </div>
+
+      <!-- Geological Time-Travel Scrubber (shown when Time Travel is active) -->
+      <div id="time-travel-bar" class="time-travel-bar hud-glass hidden">
+        <button id="time-play-btn" class="btn btn-accent btn-compact" type="button" title="Animate evolution through geological time">
+          ▶ Play
+        </button>
+        <div class="time-slider-wrap">
+          <div class="time-readout-row">
+            <strong id="time-era-label">Present · 0 Ma</strong>
+            <span id="time-visible-count" class="fractal-meta">All branches</span>
+          </div>
+          <input id="time-slider" type="range" min="0" max="535" step="1" value="0" aria-label="Geological time in Ma" />
+        </div>
+        <div class="time-presets">
+          <button class="btn btn-compact time-preset-btn" data-ma="535" type="button">Cambrian</button>
+          <button class="btn btn-compact time-preset-btn" data-ma="160" type="button">Jurassic</button>
+          <button class="btn btn-compact time-preset-btn" data-ma="66" type="button">K-Pg 66 Ma</button>
+          <button class="btn btn-compact time-preset-btn" data-ma="0" type="button">Present</button>
+        </div>
+        <button id="time-close-btn" class="icon-close" type="button" title="Close Time Travel">&times;</button>
       </div>
 
       <!-- Interactive 2D Tree Controls Bar (shown in 2D View mode) -->
@@ -143,23 +177,33 @@
         Ant Mode: W/S Crawl &middot; A/D Steer on bark &middot; Shift Sprint &middot; 1–5 Highlight Path &middot; Drag Look &middot; R Base
       </div>
 
-      <!-- Species Hunt Quest Card -->
+      <!-- Species Hunt / PhyloWordle / 3D Guess Quest Card -->
       <aside id="quest-card" class="quest-card hud-glass hidden">
         <div class="quest-header">
           <div class="quest-title-group">
-            <span class="quest-kicker">SPECIES HUNT</span>
+            <span id="quest-kicker" class="quest-kicker">DAILY HUNT</span>
             <span id="quest-streak" class="badge quest-streak-badge">Streak 0</span>
           </div>
           <div class="quest-header-actions">
             <select id="quest-difficulty" class="quest-diff-select" aria-label="Quest pool">
-              <option value="iconic">Iconic Animals</option>
-              <option value="all">All Species</option>
+              <option value="daily">Daily Puzzle</option>
+              <option value="iconic">Iconic</option>
+              <option value="all">All</option>
             </select>
-            <button id="quest-close-btn" class="icon-close" type="button" title="End Species Hunt">&times;</button>
+            <button id="quest-close-btn" class="icon-close" type="button" title="End Hunt">&times;</button>
           </div>
         </div>
 
-        <div class="quest-target-row">
+        <div class="segmented quest-mode-seg" role="group" aria-label="Game Mode">
+          <button id="quest-mode-ant" class="seg-btn active" type="button" title="Climb the tree as an ant">🐜 Ant Crawl</button>
+          <button id="quest-mode-guess" class="seg-btn" type="button" title="3D Metazooa visual hot/cold guessing">🎯 3D Guess</button>
+        </div>
+
+        <div id="quest-ghost-banner" class="quest-ghost-banner hidden">
+          👻 Racing <strong id="quest-ghost-name">Friend</strong> · <span id="quest-ghost-time">0:00</span>
+        </div>
+
+        <div id="quest-target-row" class="quest-target-row">
           <img id="quest-thumb" class="quest-thumb hidden" alt="Target species" />
           <div class="quest-target-info">
             <div id="quest-common-name" class="quest-common-name">Loading target…</div>
@@ -168,36 +212,139 @@
           </div>
         </div>
 
-        <label class="quest-trail-toggle">
-          <input id="quest-trail-toggle" type="checkbox" />
-          <span>Show trail hint</span>
-        </label>
-        <div id="quest-trail-pill" class="quest-trail on-track hidden">Start climbing up the trunk!</div>
+        <!-- Ant Crawl controls -->
+        <div id="quest-ant-section">
+          <label class="quest-trail-toggle">
+            <input id="quest-trail-toggle" type="checkbox" />
+            <span>Show trail hint</span>
+          </label>
+          <div id="quest-trail-pill" class="quest-trail on-track hidden">Start climbing up the trunk!</div>
+        </div>
+
+        <!-- 3D Metazooa Guessing controls -->
+        <div id="quest-guess-section" class="quest-guess-section hidden">
+          <div id="guess-best-pill" class="quest-trail on-track">Type any species or word to locate the hidden target on the 3D tree!</div>
+          <div class="guess-input-wrap">
+            <input
+              id="guess-input"
+              type="search"
+              placeholder="Guess an animal, species, or word (e.g. lion, dog)…"
+              autocomplete="off"
+            />
+            <ul id="guess-results" class="search-results hidden"></ul>
+          </div>
+          <div id="guess-history" class="guess-history"></div>
+        </div>
+
+        <div id="quest-emoji-strip" class="quest-emoji-strip hidden"></div>
 
         <div class="quest-metrics">
           <span>Time <strong id="quest-timer">0:00</strong></span>
-          <span>Wrong turns <strong id="quest-wrong">0</strong></span>
+          <span><span id="quest-wrong-label">Wrong</span> <strong id="quest-wrong">0</strong></span>
           <span>Hints <strong id="quest-hints">0</strong></span>
         </div>
 
         <div class="quest-actions">
           <button id="quest-hint-btn" class="btn btn-accent" type="button" title="Highlight the right fork (H)">Hint (H)</button>
-          <button id="quest-new-btn" class="btn" type="button" title="Pick a different random species">New Target</button>
+          <button id="quest-new-btn" class="btn" type="button" title="Pick a different target">New Target</button>
           <button id="quest-base-btn" class="btn" type="button" title="Return ant to base (R)">Base (R)</button>
         </div>
       </aside>
 
-      <!-- Species Hunt Victory Modal -->
+      <!-- Species Hunt Victory Modal (docked top-left so zoomed-out full tree stays visible!) -->
       <div id="quest-victory" class="quest-victory hidden">
         <div class="victory-card hud-glass">
-          <div class="victory-kicker">SPECIES FOUND!</div>
+          <div id="victory-kicker" class="victory-kicker">SPECIES FOUND!</div>
           <img id="victory-thumb" class="victory-thumb hidden" alt="Found species" />
           <h2 id="victory-title" class="victory-title">—</h2>
           <div id="victory-sci" class="victory-sci"></div>
+          <div id="victory-emoji-grid" class="victory-emoji-grid"></div>
           <div id="victory-stats" class="victory-stats"></div>
+          <div class="victory-share-row">
+            <button id="victory-share-btn" class="btn btn-accent" type="button" title="Copy spoiler-free Wordle emoji grid">
+              📋 Copy Result
+            </button>
+            <button id="victory-ghost-btn" class="btn hidden" type="button" title="Copy challenge link so a friend can race your ghost ant!">
+              👻 Race Link
+            </button>
+          </div>
+          <div class="victory-lb-section">
+            <div class="victory-lb-header">
+              <span id="victory-lb-title">Local Leaderboard</span>
+              <div class="victory-player-row">
+                <input id="victory-player-input" class="victory-player-input" type="text" maxlength="14" placeholder="Name" aria-label="Player name" />
+                <button id="victory-save-score-btn" class="btn btn-compact" type="button">Save</button>
+              </div>
+            </div>
+            <div id="victory-leaderboard" class="victory-leaderboard"></div>
+          </div>
           <div class="victory-actions">
             <button id="victory-next-btn" class="btn btn-quest" type="button">Next Hunt</button>
             <button id="victory-keep-btn" class="btn" type="button">Keep Exploring</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Custom Pruned Tree Builder Modal -->
+      <div id="pruner-modal" class="tool-modal hidden">
+        <div class="tool-modal-card hud-glass">
+          <div class="drawer-header">
+            <h2>Custom Pruned Tree Builder</h2>
+            <button id="pruner-close-btn" class="icon-close" type="button" aria-label="Close">&times;</button>
+          </div>
+          <p class="drawer-sub">
+            Pick 2–30 species or words to prune the full tree down to the exact minimal tree connecting your picks (perfect for 3D-printable sculptures!).
+          </p>
+          <div id="pruner-presets" class="pruner-presets"></div>
+          <div class="guess-input-wrap">
+            <input id="pruner-search" type="search" placeholder="Search & add species or word…" autocomplete="off" />
+            <ul id="pruner-results" class="search-results hidden"></ul>
+          </div>
+          <div id="pruner-chips" class="pruner-chips"></div>
+          <div class="tool-modal-actions">
+            <button id="pruner-clear-btn" class="btn" type="button">Clear</button>
+            <button id="pruner-build-btn" class="btn btn-quest" type="button">Build Custom Tree</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D-Printable STL / GLB Export Modal -->
+      <div id="export-modal" class="tool-modal hidden">
+        <div class="tool-modal-card hud-glass">
+          <div class="drawer-header">
+            <h2>Export 3D Model (STL / GLB)</h2>
+            <button id="export-close-btn" class="icon-close" type="button" aria-label="Close">&times;</button>
+          </div>
+          <p class="drawer-sub">
+            Generates a watertight, scaled sculpture of the currently visible 3D tree ready for 3D printing (Z-up, mm) or Blender/CAD.
+          </p>
+          <div class="export-controls">
+            <div class="control-row">
+              <div class="control-label">
+                <span>Sculpture Height</span>
+                <span id="export-height-val" class="value-pill">120 mm</span>
+              </div>
+              <input id="export-height-slider" type="range" min="60" max="240" step="10" value="120" />
+            </div>
+            <div class="control-row">
+              <div class="control-label">
+                <span>Min Twig Diameter (Print Strength)</span>
+                <span id="export-min-diam-val" class="value-pill">2.2 mm</span>
+              </div>
+              <input id="export-min-diam-slider" type="range" min="1.4" max="4.0" step="0.2" value="2.2" />
+            </div>
+            <label class="check-row">
+              <input id="export-base-toggle" type="checkbox" checked />
+              <span>Fused circular pedestal base (flat for print bed)</span>
+            </label>
+            <label class="check-row">
+              <input id="export-buds-toggle" type="checkbox" />
+              <span>Solid low-poly leaf buds at terminal tips</span>
+            </label>
+          </div>
+          <div class="tool-modal-actions">
+            <button id="export-stl-btn" class="btn btn-quest" type="button">Download .STL (3D Print)</button>
+            <button id="export-glb-btn" class="btn btn-accent" type="button">Download .GLB (CAD / Blender)</button>
           </div>
         </div>
       </div>

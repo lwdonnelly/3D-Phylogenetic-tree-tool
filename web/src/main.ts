@@ -37,8 +37,33 @@ import {
   OpenTreeSearchMatch,
   OpenTreeStreamingClient,
 } from './openTreeApi';
-import { AntController, ForkOption } from './antController';
-import { AntQuestGame, formatTimer, QuestDifficulty, QuestProgress } from './antGame';
+import { AntController, ForkOption, GhostAntRunner } from './antController';
+import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
+import {
+  AntQuestGame,
+  decodeGhostRun,
+  encodeGhostRun,
+  formatTimer,
+  getDailyDateKey,
+  getDailyPuzzleNumber,
+  getDailyStreak,
+  getSavedPlayerName,
+  GhostRunPayload,
+  loadLeaderboard,
+  QuestDifficulty,
+  QuestPlayMode,
+  QuestProgress,
+  recordDailyCompletion,
+  saveLeaderboardEntry,
+  setSavedPlayerName,
+} from './antGame';
+import { MetazooaGuessGame } from './metazooaGame';
+import {
+  buildPrunedFractalDataset,
+  PRUNED_PRESETS_BIO,
+  PRUNED_PRESETS_ETYM,
+} from './prunedTree';
+import { ExportBranchSpec, exportTreeModel } from './treeExport';
 import { CameraMode, CameraRig } from './controls';
 import { EnvironmentController, getTerrainHeight } from './environment';
 import { randomSeed, readUrlState, writeUrlState } from './rng';
@@ -90,18 +115,44 @@ const modeOrbitBtn = document.getElementById('mode-orbit-btn') as HTMLButtonElem
 const modeFlyBtn = document.getElementById('mode-fly-btn') as HTMLButtonElement;
 const modeAntBtn = document.getElementById('mode-ant-btn') as HTMLButtonElement;
 const startQuestBtn = document.getElementById('start-quest-btn') as HTMLButtonElement;
+const openPrunerBtn = document.getElementById('open-pruner-btn') as HTMLButtonElement;
+const restoreFullTreeBtn = document.getElementById('restore-full-tree-btn') as HTMLButtonElement;
+const openExportBtn = document.getElementById('open-export-btn') as HTMLButtonElement;
+
+const timeTravelToggleBtn = document.getElementById('time-travel-toggle-btn') as HTMLButtonElement;
+const timeTravelBarEl = document.getElementById('time-travel-bar') as HTMLDivElement;
+const timePlayBtn = document.getElementById('time-play-btn') as HTMLButtonElement;
+const timeSliderEl = document.getElementById('time-slider') as HTMLInputElement;
+const timeEraLabelEl = document.getElementById('time-era-label') as HTMLElement;
+const timeVisibleCountEl = document.getElementById('time-visible-count') as HTMLSpanElement;
+const timeCloseBtn = document.getElementById('time-close-btn') as HTMLButtonElement;
 
 const questCardEl = document.getElementById('quest-card') as HTMLElement;
+const questKickerEl = document.getElementById('quest-kicker') as HTMLSpanElement;
 const questStreakEl = document.getElementById('quest-streak') as HTMLSpanElement;
 const questDiffSelect = document.getElementById('quest-difficulty') as HTMLSelectElement;
 const questCloseBtn = document.getElementById('quest-close-btn') as HTMLButtonElement;
+const questModeAntBtn = document.getElementById('quest-mode-ant') as HTMLButtonElement;
+const questModeGuessBtn = document.getElementById('quest-mode-guess') as HTMLButtonElement;
+const questGhostBannerEl = document.getElementById('quest-ghost-banner') as HTMLDivElement;
+const questGhostNameEl = document.getElementById('quest-ghost-name') as HTMLElement;
+const questGhostTimeEl = document.getElementById('quest-ghost-time') as HTMLSpanElement;
+const questTargetRowEl = document.getElementById('quest-target-row') as HTMLDivElement;
 const questThumbEl = document.getElementById('quest-thumb') as HTMLImageElement;
 const questCommonNameEl = document.getElementById('quest-common-name') as HTMLDivElement;
 const questSciNameEl = document.getElementById('quest-sci-name') as HTMLDivElement;
 const questDescEl = document.getElementById('quest-desc') as HTMLDivElement;
+const questAntSectionEl = document.getElementById('quest-ant-section') as HTMLDivElement;
 const questTrailToggle = document.getElementById('quest-trail-toggle') as HTMLInputElement;
 const questTrailPill = document.getElementById('quest-trail-pill') as HTMLDivElement;
+const questGuessSectionEl = document.getElementById('quest-guess-section') as HTMLDivElement;
+const guessBestPillEl = document.getElementById('guess-best-pill') as HTMLDivElement;
+const guessInputEl = document.getElementById('guess-input') as HTMLInputElement;
+const guessResultsEl = document.getElementById('guess-results') as HTMLUListElement;
+const guessHistoryEl = document.getElementById('guess-history') as HTMLDivElement;
+const questEmojiStripEl = document.getElementById('quest-emoji-strip') as HTMLDivElement;
 const questTimerEl = document.getElementById('quest-timer') as HTMLElement;
+const questWrongLabelEl = document.getElementById('quest-wrong-label') as HTMLSpanElement;
 const questWrongEl = document.getElementById('quest-wrong') as HTMLElement;
 const questHintsEl = document.getElementById('quest-hints') as HTMLElement;
 const questHintBtn = document.getElementById('quest-hint-btn') as HTMLButtonElement;
@@ -109,12 +160,40 @@ const questNewBtn = document.getElementById('quest-new-btn') as HTMLButtonElemen
 const questBaseBtn = document.getElementById('quest-base-btn') as HTMLButtonElement;
 
 const questVictoryEl = document.getElementById('quest-victory') as HTMLDivElement;
+const victoryKickerEl = document.getElementById('victory-kicker') as HTMLDivElement;
 const victoryThumbEl = document.getElementById('victory-thumb') as HTMLImageElement;
 const victoryTitleEl = document.getElementById('victory-title') as HTMLHeadingElement;
 const victorySciEl = document.getElementById('victory-sci') as HTMLDivElement;
+const victoryEmojiGridEl = document.getElementById('victory-emoji-grid') as HTMLDivElement;
 const victoryStatsEl = document.getElementById('victory-stats') as HTMLDivElement;
+const victoryShareBtn = document.getElementById('victory-share-btn') as HTMLButtonElement;
+const victoryGhostBtn = document.getElementById('victory-ghost-btn') as HTMLButtonElement;
+const victoryLbTitleEl = document.getElementById('victory-lb-title') as HTMLSpanElement;
+const victoryPlayerInput = document.getElementById('victory-player-input') as HTMLInputElement;
+const victorySaveScoreBtn = document.getElementById('victory-save-score-btn') as HTMLButtonElement;
+const victoryLeaderboardEl = document.getElementById('victory-leaderboard') as HTMLDivElement;
 const victoryNextBtn = document.getElementById('victory-next-btn') as HTMLButtonElement;
 const victoryKeepBtn = document.getElementById('victory-keep-btn') as HTMLButtonElement;
+
+const prunerModalEl = document.getElementById('pruner-modal') as HTMLDivElement;
+const prunerCloseBtn = document.getElementById('pruner-close-btn') as HTMLButtonElement;
+const prunerPresetsEl = document.getElementById('pruner-presets') as HTMLDivElement;
+const prunerSearchEl = document.getElementById('pruner-search') as HTMLInputElement;
+const prunerResultsEl = document.getElementById('pruner-results') as HTMLUListElement;
+const prunerChipsEl = document.getElementById('pruner-chips') as HTMLDivElement;
+const prunerClearBtn = document.getElementById('pruner-clear-btn') as HTMLButtonElement;
+const prunerBuildBtn = document.getElementById('pruner-build-btn') as HTMLButtonElement;
+
+const exportModalEl = document.getElementById('export-modal') as HTMLDivElement;
+const exportCloseBtn = document.getElementById('export-close-btn') as HTMLButtonElement;
+const exportHeightSlider = document.getElementById('export-height-slider') as HTMLInputElement;
+const exportHeightValEl = document.getElementById('export-height-val') as HTMLSpanElement;
+const exportMinDiamSlider = document.getElementById('export-min-diam-slider') as HTMLInputElement;
+const exportMinDiamValEl = document.getElementById('export-min-diam-val') as HTMLSpanElement;
+const exportBaseToggle = document.getElementById('export-base-toggle') as HTMLInputElement;
+const exportBudsToggle = document.getElementById('export-buds-toggle') as HTMLInputElement;
+const exportStlBtn = document.getElementById('export-stl-btn') as HTMLButtonElement;
+const exportGlbBtn = document.getElementById('export-glb-btn') as HTMLButtonElement;
 const regenBtn = document.getElementById('regen-btn') as HTMLButtonElement;
 const shareBtn = document.getElementById('share-btn') as HTMLButtonElement;
 
@@ -598,7 +677,15 @@ function updateQuestProgressUi(branchId: number): void {
 
   questWrongEl.textContent = String(questGame.wrongTurns);
   questHintsEl.textContent = String(questGame.hintsUsed);
-  questStreakEl.textContent = `Streak ${questGame.streak}`;
+  questStreakEl.textContent = questGame.target.isDaily
+    ? `Daily 🔥${getDailyStreak()}`
+    : `Streak ${questGame.streak}`;
+  if (questGame.stepEmojis.length > 0) {
+    questEmojiStripEl.textContent = `🌿${questGame.stepEmojis.slice(-18).join('')}`;
+    questEmojiStripEl.classList.remove('hidden');
+  } else {
+    questEmojiStripEl.classList.add('hidden');
+  }
 
   if (justWon) {
     questTrailPill.className = 'quest-trail on-track';
@@ -626,12 +713,69 @@ function updateQuestProgressUi(branchId: number): void {
   updateQuestBeacon();
 }
 
+const metazooaGame = new MetazooaGuessGame();
+const ghostAnt = new GhostAntRunner();
+scene.add(ghostAnt.group);
+let activeGhostPayload: GhostRunPayload | null = null;
+let pendingGhostFromUrl: GhostRunPayload | null = (() => {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('ghost');
+    return raw ? decodeGhostRun(raw) : null;
+  } catch {
+    return null;
+  }
+})();
+if (pendingGhostFromUrl && pendingGhostFromUrl.d) {
+  currentDatasetUrl = pendingGhostFromUrl.d;
+  if ([...datasetSelect.options].some((o) => o.value === currentDatasetUrl)) {
+    datasetSelect.value = currentDatasetUrl;
+  }
+}
+
+let fullSourceFractalData: FractalTreeData | null = null;
+let prunerSelectedIds: number[] = [];
+let timeTravelPlaying = false;
+let timeTravelCurrentMa = 0;
+let victoryScoreSavedForRound = false;
+
+function renderVictoryLeaderboard(): void {
+  const isDaily = Boolean(questGame.target?.isDaily);
+  const dateKey = questGame.target?.dailyDateKey ?? getDailyDateKey();
+  victoryLbTitleEl.textContent = isDaily
+    ? `Daily #${questGame.target?.dailyNumber ?? getDailyPuzzleNumber(dateKey)} Leaderboard`
+    : 'Local High Scores';
+  const rows = loadLeaderboard(currentDatasetUrl, isDaily ? dateKey : undefined);
+  if (rows.length === 0) {
+    victoryLeaderboardEl.innerHTML = `<div class="lb-row"><span>No saved scores yet — save yours!</span></div>`;
+    return;
+  }
+  victoryLeaderboardEl.innerHTML = rows
+    .slice(0, 6)
+    .map(
+      (r, i) =>
+        `<div class="lb-row"><span>#${i + 1} ${escapeHtml(r.player)} · ${r.mode === 'guess' ? '🎯' : '🐜'} ${formatTimer(r.elapsedSeconds)}</span><strong>${r.score.toLocaleString()}</strong></div>`,
+    )
+    .join('');
+}
+
 function showQuestVictory(): void {
   if (!questGame.target) return;
+  ghostAnt.stop();
+  fractalEngine?.setGuessHighlights([], null);
+
+  if (questGame.target.isDaily && questGame.target.dailyDateKey) {
+    recordDailyCompletion(questGame.target.dailyDateKey, `${currentDatasetUrl}|${questGame.playMode}`);
+  }
+
   const stats = questGame.getStats();
-  questStreakEl.textContent = `Streak ${stats.streak}`;
+  questStreakEl.textContent = questGame.target.isDaily
+    ? `Daily 🔥${stats.dailyStreak}`
+    : `Streak ${stats.streak}`;
 
   const displayTitle = questTargetWiki?.title ?? questGame.target.scientificName;
+  victoryKickerEl.textContent = questGame.target.isDaily
+    ? `DAILY #${questGame.target.dailyNumber} SOLVED!`
+    : 'TARGET FOUND!';
   victoryTitleEl.textContent = displayTitle;
   victorySciEl.textContent =
     displayTitle !== questGame.target.scientificName ? questGame.target.scientificName : '';
@@ -643,12 +787,30 @@ function showQuestVictory(): void {
     victoryThumbEl.classList.add('hidden');
   }
 
+  const emojiTrail =
+    questGame.playMode === 'guess'
+      ? `${stats.stepEmojis.slice(0, 20).join('')}✅`
+      : `🌿${stats.stepEmojis.slice(0, 20).join('')}✅`;
+  victoryEmojiGridEl.textContent = emojiTrail;
+
+  const wrongTitle = questGame.playMode === 'guess' ? 'Guesses' : 'Wrong Turns';
+  const wrongVal = questGame.playMode === 'guess' ? stats.moves : stats.wrongTurns;
   victoryStatsEl.innerHTML = `
     <div class="victory-stat-box">Score<strong>${stats.score.toLocaleString()}</strong></div>
     <div class="victory-stat-box">Time<strong>${formatTimer(stats.elapsedSeconds)}</strong></div>
-    <div class="victory-stat-box">Wrong Turns<strong>${stats.wrongTurns}</strong></div>
-    <div class="victory-stat-box">Hints Used<strong>${stats.hintsUsed}</strong></div>
+    <div class="victory-stat-box">${wrongTitle}<strong>${wrongVal}</strong></div>
+    <div class="victory-stat-box">Daily Streak<strong>🔥 ${stats.dailyStreak}</strong></div>
   `;
+
+  victoryGhostBtn.classList.toggle(
+    'hidden',
+    questGame.playMode !== 'ant' || questGame.recordedGhostFrames.length < 2 || !isFractalMode(),
+  );
+  victoryPlayerInput.value = getSavedPlayerName();
+  victoryScoreSavedForRound = false;
+  victorySaveScoreBtn.disabled = false;
+  victorySaveScoreBtn.textContent = 'Save';
+  renderVictoryLeaderboard();
 
   questCardEl.classList.add('hidden');
   questVictoryEl.classList.remove('hidden');
@@ -684,15 +846,32 @@ function showQuestVictory(): void {
 let recentLiveQuestNames: string[] = [];
 let startingLiveQuest = false;
 
-function startSpeciesHunt(): void {
+function startSpeciesHunt(overrideTargetName?: string): void {
   if (fractalData?.isStreaming) {
     if (startingLiveQuest) return;
     const data = fractalData;
-    const candidates = ICONIC_ALL_LIFE_SPECIES.filter((n) => !recentLiveQuestNames.includes(n));
-    const pool = candidates.length > 0 ? candidates : ICONIC_ALL_LIFE_SPECIES;
-    const chosenName = pool[Math.floor(Math.random() * pool.length)];
-    recentLiveQuestNames.push(chosenName);
-    if (recentLiveQuestNames.length > 15) recentLiveQuestNames.shift();
+    let chosenName = overrideTargetName ?? '';
+    let dailyMeta: { isDaily: boolean; dailyNumber: number; dailyDateKey: string } | undefined;
+
+    if (!chosenName && questGame.difficulty === 'daily') {
+      const dateKey = getDailyDateKey();
+      const n = ICONIC_ALL_LIFE_SPECIES.length;
+      const dayNum = getDailyPuzzleNumber(dateKey);
+      const antIdx = ((dayNum * 2654435761) >>> 0) % n;
+      let idx = antIdx;
+      if (questGame.playMode === 'guess' && n > 1) {
+        idx = (((dayNum + 7919) * 2246822519) >>> 0) % n;
+        if (idx === antIdx) idx = (idx + 1) % n;
+      }
+      chosenName = ICONIC_ALL_LIFE_SPECIES[idx];
+      dailyMeta = { isDaily: true, dailyNumber: dayNum, dailyDateKey: dateKey };
+    } else if (!chosenName) {
+      const candidates = ICONIC_ALL_LIFE_SPECIES.filter((n) => !recentLiveQuestNames.includes(n));
+      const pool = candidates.length > 0 ? candidates : ICONIC_ALL_LIFE_SPECIES;
+      chosenName = pool[Math.floor(Math.random() * pool.length)];
+      recentLiveQuestNames.push(chosenName);
+      if (recentLiveQuestNames.length > 15) recentLiveQuestNames.shift();
+    }
 
     startingLiveQuest = true;
     showToast('Selecting a target from 2.38M species on Earth…');
@@ -704,7 +883,7 @@ function startSpeciesHunt(): void {
           showToast('Could not fetch target from Open Tree — try again!');
           return;
         }
-        const liveTarget = questGame.buildTargetFromFractalId(data, localId);
+        const liveTarget = questGame.buildTargetFromFractalId(data, localId, dailyMeta);
         launchSpeciesHuntRound(liveTarget);
       })
       .catch(() => {
@@ -714,12 +893,30 @@ function startSpeciesHunt(): void {
     return;
   }
 
-  const target =
-    isFractalMode() && fractalData
-      ? questGame.pickRandomTargetFromFractal(fractalData)
-      : currentRootClade
-        ? questGame.pickRandomTargetFromClassic(currentRootClade)
-        : null;
+  let target = null;
+  if (overrideTargetName && isFractalMode() && fractalData) {
+    const exactId = fractalData.findExactByName(overrideTargetName);
+    if (exactId !== null) {
+      target = questGame.buildTargetFromFractalId(fractalData, exactId);
+    }
+  }
+  if (!target) {
+    if (questGame.difficulty === 'daily') {
+      target =
+        isFractalMode() && fractalData
+          ? questGame.pickDailyTargetFromFractal(fractalData, currentDatasetUrl)
+          : currentRootClade
+            ? questGame.pickDailyTargetFromClassic(currentRootClade, currentDatasetUrl)
+            : null;
+    } else {
+      target =
+        isFractalMode() && fractalData
+          ? questGame.pickRandomTargetFromFractal(fractalData)
+          : currentRootClade
+            ? questGame.pickRandomTargetFromClassic(currentRootClade)
+            : null;
+    }
+  }
 
   if (!target) {
     showToast('No target species available in this dataset');
@@ -729,20 +926,168 @@ function startSpeciesHunt(): void {
   launchSpeciesHuntRound(target);
 }
 
-function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFromFractalId']>): void {
+function applyQuestPlayModeUi(mode: QuestPlayMode): void {
+  questGame.playMode = mode;
+  questModeAntBtn.classList.toggle('active', mode === 'ant');
+  questModeGuessBtn.classList.toggle('active', mode === 'guess');
+  questAntSectionEl.classList.toggle('hidden', mode !== 'ant');
+  questGuessSectionEl.classList.toggle('hidden', mode !== 'guess');
+  questTargetRowEl.classList.toggle('hidden', mode === 'guess');
+  questBaseBtn.classList.toggle('hidden', mode === 'guess');
+  questWrongLabelEl.textContent = mode === 'guess' ? 'Guesses' : 'Wrong';
+}
 
-  // Reset tree, MRCA highlights, tours, and search cleanly before starting the hunt
+let inspectedGuessId: number | null = null;
+
+function inspectGuessRecord(guessId: number, focusCamera: boolean): void {
+  const rec = metazooaGame.guesses.find((g) => g.guessId === guessId);
+  if (!rec || !fractalData || !fractalEngine) return;
+  inspectedGuessId = rec.guessId;
+
+  fractalEngine.ensurePathExpanded(rec.mrcaId, 5);
+  fractalEngine.setGuessHighlights(metazooaGame.getGuessedIds(), rec.mrcaId, rec.guessId);
+  selectFractalNode(rec.mrcaId);
+
+  if (focusCamera) {
+    fractalEngine.startDiveToNode(rec.mrcaId);
+  }
+  renderGuessHistory();
+}
+
+function renderGuessHistory(): void {
+  if (metazooaGame.guesses.length === 0) {
+    guessHistoryEl.innerHTML = '';
+    guessBestPillEl.textContent =
+      'Type any animal, species, or word — each guess glows its shared ancestor on the 3D tree!';
+    guessBestPillEl.classList.remove('clickable');
+    return;
+  }
+  const bestMrcaName =
+    metazooaGame.bestMrcaId !== null && fractalData
+      ? fractalData.getFriendlyName(metazooaGame.bestMrcaId)
+      : 'Root';
+  guessBestPillEl.textContent = `Closest shared ancestor: ${bestMrcaName} (${metazooaGame.bestDistance} steps away)`;
+  guessBestPillEl.classList.add('clickable');
+  guessBestPillEl.title = 'Click to focus closest shared ancestor on the 3D tree';
+
+  guessHistoryEl.innerHTML = '';
+  for (const g of metazooaGame.guesses) {
+    const isSelected = inspectedGuessId === g.guessId;
+    const maStr = g.divergenceMa !== null && g.divergenceMa > 0 ? `~${formatMa(g.divergenceMa)}` : '';
+    const periodStr =
+      g.divergenceMa !== null && g.divergenceMa > 0 ? getGeologicalPeriod(g.divergenceMa).period : '';
+
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `guess-row ${g.warmthClass}${isSelected ? ' selected-guess' : ''}`;
+    row.title = 'Click to read full details and focus this MRCA on the 3D tree';
+
+    const topHtml = `<div class="guess-row-top">
+      <div class="guess-row-main">
+        <div class="guess-row-name">${g.warmthEmoji} ${escapeHtml(g.guessName)}</div>
+        <div class="guess-row-mrca">MRCA: ${escapeHtml(g.mrcaName)}${maStr ? ` · ${escapeHtml(maStr)}` : ''}</div>
+      </div>
+      <span class="guess-row-dist">${g.isExact ? 'HIT!' : `${g.distanceSteps} steps`}</span>
+    </div>`;
+
+    let detailsHtml = '';
+    if (isSelected) {
+      const divLine = maStr
+        ? `${maStr}${periodStr ? ` (${periodStr})` : ''}`
+        : `${g.distanceSteps} tree steps from target`;
+      detailsHtml = `<div class="guess-row-details">
+        <div><strong>Shared ancestor:</strong> ${escapeHtml(g.mrcaName)}</div>
+        <div><strong>Divergence:</strong> ${escapeHtml(divLine)}</div>
+        ${g.cousinLabel ? `<div><strong>Relation:</strong> ${escapeHtml(g.cousinLabel)}</div>` : ''}
+        <div class="guess-row-focus-note">★ Highlighted on the 3D tree</div>
+      </div>`;
+    }
+
+    row.innerHTML = topHtml + detailsHtml;
+    row.addEventListener('click', () => inspectGuessRecord(g.guessId, true));
+    guessHistoryEl.appendChild(row);
+  }
+}
+
+guessBestPillEl.addEventListener('click', () => {
+  if (metazooaGame.bestMrcaId === null || !fractalEngine) return;
+  const bestGuess = metazooaGame.guesses.find((g) => g.mrcaId === metazooaGame.bestMrcaId);
+  if (bestGuess) {
+    inspectGuessRecord(bestGuess.guessId, true);
+  } else {
+    fractalEngine.ensurePathExpanded(metazooaGame.bestMrcaId, 5);
+    selectFractalNode(metazooaGame.bestMrcaId);
+    fractalEngine.startDiveToNode(metazooaGame.bestMrcaId);
+  }
+});
+
+function submitMetazooaGuess(guessId: number): void {
+  if (!questGame.active || questGame.won || !questGame.target || !fractalData || !fractalEngine) return;
+  const { record, duplicate } = metazooaGame.submitFractalGuess(
+    fractalData,
+    guessId,
+    questGame.target.id,
+  );
+  if (duplicate) {
+    inspectGuessRecord(record.guessId, true);
+    showToast(`Already guessed ${record.guessName} — focusing its MRCA!`);
+    return;
+  }
+
+  guessInputEl.value = '';
+  guessResultsEl.classList.add('hidden');
+  questWrongEl.textContent = String(metazooaGame.guesses.length);
+  inspectedGuessId = record.guessId;
+
+  // Light up guessed nodes + glowing emerald/gold shared MRCA path on the 3D tree!
+  fractalEngine.ensurePathExpanded(record.mrcaId, 5);
+  fractalEngine.setGuessHighlights(
+    metazooaGame.getGuessedIds(),
+    record.mrcaId,
+    record.guessId,
+  );
+  const emojis = metazooaGame.getChronologicalEmojis();
+  questEmojiStripEl.textContent = emojis.join('');
+  questEmojiStripEl.classList.toggle('hidden', emojis.length === 0);
+  renderGuessHistory();
+
+  if (record.isExact) {
+    questGame.finishGuessModeVictory(emojis, metazooaGame.guesses.length - 1);
+    showQuestVictory();
+    return;
+  }
+
+  selectFractalNode(record.mrcaId);
+  showToast(`${record.warmthEmoji} Shared ancestor: ${record.mrcaName} (${record.distanceSteps} steps away)`);
+}
+
+function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFromFractalId']>): void {
+  // Reset tree, MRCA highlights, time-travel, tours, and search cleanly before starting the hunt
   if (tree2d.isActive()) setViewDimension('3d');
+  closeTimeTravelBar();
   cameraRig.stopLineageTour();
   clearMrca();
   clearHover();
   searchInput.value = '';
   searchResultsEl.classList.add('hidden');
+  metazooaGame.reset();
+  inspectedGuessId = null;
+  fractalEngine?.setGuessHighlights([], null, null);
 
   questGame.startRound(target);
   questVictoryEl.classList.add('hidden');
   questCardEl.classList.remove('hidden');
   startQuestBtn.classList.add('active');
+  questKickerEl.textContent = target.isDaily
+    ? `DAILY ${questGame.playMode === 'guess' ? 'GUESS' : 'ANT'} #${target.dailyNumber}`
+    : 'SPECIES HUNT';
+
+  applyQuestPlayModeUi(questGame.playMode);
+  questEmojiStripEl.textContent = '';
+  questEmojiStripEl.classList.add('hidden');
+  guessInputEl.value = '';
+  guessResultsEl.classList.add('hidden');
+  renderGuessHistory();
 
   // Collapse left explorer drawer so Quest Card sits cleanly unobstructed
   explorerDrawer.classList.add('collapsed');
@@ -757,7 +1102,9 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
   questTimerEl.textContent = '0:00';
   questWrongEl.textContent = '0';
   questHintsEl.textContent = '0';
-  questStreakEl.textContent = `Streak ${questGame.streak}`;
+  questStreakEl.textContent = target.isDaily
+    ? `Daily 🔥${getDailyStreak()}`
+    : `Streak ${questGame.streak}`;
 
   if (questWikiAbort) questWikiAbort.abort();
   const ctrl = new AbortController();
@@ -778,30 +1125,53 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
           questThumbEl.classList.remove('hidden');
         }
       } else {
-        questDescEl.textContent = 'Climb up the tree to find this species!';
+        questDescEl.textContent = 'Climb up the tree to find this target!';
       }
     })
     .catch(() => {
-      if (!ctrl.signal.aborted) questDescEl.textContent = 'Climb up the tree to find this species!';
+      if (!ctrl.signal.aborted) questDescEl.textContent = 'Climb up the tree to find this target!';
     });
 
-  // Always reset to a fresh root tree at 1x and spawn the ant at the very bottom
+  // Always reset to a fresh root tree at 1x
   if (fractalEngine) {
     fractalEngine.resetToRoot();
   }
-  if (cameraRig.getMode() !== 'ant') {
-    cameraRig.setMode('ant');
-  } else {
-    syncAntAdapter();
-    antController.spawnAtTreeBase();
-  }
 
-  updateQuestProgressUi(antController.getCurrentBranchId());
+  if (questGame.playMode === 'guess') {
+    ghostAnt.stop();
+    questGhostBannerEl.classList.add('hidden');
+    if (cameraRig.getMode() !== 'orbit') {
+      cameraRig.setMode('orbit');
+    }
+    frameFractalFocus();
+  } else {
+    if (cameraRig.getMode() !== 'ant') {
+      cameraRig.setMode('ant');
+    } else {
+      syncAntAdapter();
+      antController.spawnAtTreeBase();
+    }
+    if (activeGhostPayload && activeGhostPayload.t.toLowerCase() === target.scientificName.toLowerCase()) {
+      ghostAnt.start(activeGhostPayload.f);
+      questGhostNameEl.textContent = activeGhostPayload.p;
+      questGhostTimeEl.textContent = formatTimer(activeGhostPayload.e);
+      questGhostBannerEl.classList.remove('hidden');
+    } else {
+      ghostAnt.stop();
+      questGhostBannerEl.classList.add('hidden');
+    }
+    updateQuestProgressUi(antController.getCurrentBranchId());
+  }
   updateSelectionIndicator();
 }
 
 function stopSpeciesHunt(): void {
   fractalEngine?.cancelVictoryZoomOut();
+  fractalEngine?.setGuessHighlights([], null);
+  ghostAnt.stop();
+  activeGhostPayload = null;
+  questGhostBannerEl.classList.add('hidden');
+  metazooaGame.reset();
   questGame.stop();
   questCardEl.classList.add('hidden');
   questVictoryEl.classList.add('hidden');
@@ -815,7 +1185,28 @@ function stopSpeciesHunt(): void {
 }
 
 function triggerQuestHint(): void {
-  if (!questGame.active || questGame.won) return;
+  if (!questGame.active || questGame.won || !questGame.target) return;
+
+  if (questGame.playMode === 'guess') {
+    if (!fractalData) return;
+    questGame.hintsUsed++;
+    questHintsEl.textContent = String(questGame.hintsUsed);
+    const lineage = questGame.target.lineageIds;
+    const curIdx =
+      metazooaGame.bestMrcaId !== null ? lineage.indexOf(metazooaGame.bestMrcaId) : 0;
+    const nextIdx = Math.min(lineage.length - 2, Math.max(1, curIdx + 1));
+    const clueId = lineage[nextIdx];
+    const clueName = fractalData.getDisplayName(clueId);
+    metazooaGame.bestMrcaId = clueId;
+    metazooaGame.bestMrcaDepth = fractalData.depths[clueId] ?? nextIdx;
+    fractalEngine?.ensurePathExpanded(clueId, 4);
+    fractalEngine?.setGuessHighlights(metazooaGame.getGuessedIds(), clueId);
+    selectFractalNode(clueId);
+    renderGuessHistory();
+    showToast(`Hint: The mystery target belongs to ${clueName}!`);
+    return;
+  }
+
   const branchId = antController.getCurrentBranchId();
   const progress = getCurrentQuestProgress(branchId);
   if (!progress) return;
@@ -832,6 +1223,46 @@ function triggerQuestHint(): void {
     renderForkOptions(lastForkOptions);
   } else {
     showToast(`Hint: Climb back down ${progress.backtrackSteps} fork(s) to ${progress.divergenceName}`);
+  }
+}
+
+// Geological Time-Travel Scrubber Helpers
+function updateTimeTravelReadout(ma: number): void {
+  const res = fractalEngine?.setTimeCutMa(ma > 0.5 ? ma : null);
+  if (ma <= 0.5) {
+    timeEraLabelEl.textContent = 'Present · 0 Ma';
+    timeVisibleCountEl.textContent = res ? `All ${res.totalBranches} branches` : 'All branches';
+  } else {
+    const p = getGeologicalPeriod(ma);
+    timeEraLabelEl.textContent = `${p.period} · ${formatMa(ma)}`;
+    timeVisibleCountEl.textContent = res
+      ? `${res.visibleBranches} / ${res.totalBranches} branches emerged`
+      : '';
+  }
+}
+
+function closeTimeTravelBar(): void {
+  timeTravelPlaying = false;
+  timePlayBtn.textContent = '▶ Play';
+  timeTravelBarEl.classList.add('hidden');
+  timeTravelToggleBtn.classList.remove('active');
+  timeTravelCurrentMa = 0;
+  timeSliderEl.value = '0';
+  fractalEngine?.setTimeCutMa(null);
+}
+
+function configureTimeTravelForData(data: FractalTreeData | null): void {
+  closeTimeTravelBar();
+  const supportsTime =
+    data !== null &&
+    data.ageMa !== null &&
+    data.maxAgeMa > 5 &&
+    (data.hasRealDates || data.distanceUnit === 'ma');
+  timeTravelToggleBtn.classList.toggle('hidden', !supportsTime);
+  if (supportsTime && data) {
+    const maxMa = Math.ceil(data.maxAgeMa);
+    timeSliderEl.max = String(maxMa);
+    timeSliderEl.value = '0';
   }
 }
 
@@ -970,7 +1401,7 @@ const cameraRig = new CameraRig(camera, canvas, {
       showToast('Ant Mode — W/S crawl, A/D steer, 1–5 highlight path');
     } else {
       antController.setActive(false);
-      if (questGame.active && !questGame.won) stopSpeciesHunt();
+      if (questGame.active && !questGame.won && questGame.playMode === 'ant') stopSpeciesHunt();
     }
     updateSelectionIndicator();
   },
@@ -1599,8 +2030,7 @@ function selectFractalNode(nodeId: number | null): void {
     fractalData.unitSingular.charAt(0).toUpperCase() + fractalData.unitSingular.slice(1);
   diveBtn.textContent = fractalData.isLeaf(nodeId) ? `Dive to ${singularCap}` : 'Dive In';
 
-  const displayName = fractalData.getDisplayName(nodeId);
-  cladeNameEl.textContent = displayName;
+  cladeNameEl.textContent = fractalData.getFriendlyName(nodeId);
 
   const rank = fractalData.ranks[nodeId];
   const leaves = fractalData.leafCounts[nodeId];
@@ -2058,6 +2488,7 @@ function loadFractalDatasetData(data: FractalTreeData): void {
             ? 'Molecular Ma'
             : 'Time-Calibrated';
   statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
+  configureTimeTravelForData(fractalData);
 
   tree2d.setUnitLabel(fractalData.unitLabel);
   tree2d.setFractalData(fractalData, 0);
@@ -2068,7 +2499,13 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   explorer.setFractalTree(fractalData);
   selectFractalNode(null);
   syncAntAdapter();
-  if (questGame.active) {
+
+  if (pendingGhostFromUrl) {
+    activeGhostPayload = pendingGhostFromUrl;
+    pendingGhostFromUrl = null;
+    questGame.playMode = 'ant';
+    startSpeciesHunt(activeGhostPayload.t);
+  } else if (questGame.active) {
     startSpeciesHunt();
   } else if (!antController.isActive()) {
     frameFractalFocus();
@@ -2085,6 +2522,9 @@ function loadFractalDatasetData(data: FractalTreeData): void {
 }
 
 function loadTreeFromText(content: string, filename = ''): void {
+  fullSourceFractalData = null;
+  restoreFullTreeBtn.classList.add('hidden');
+  configureTimeTravelForData(null);
   clearFractalEngine();
   currentRootClade = parseTreeText(content, filename);
   allNamedClades = collectClades(currentRootClade).filter((c) => c.name.length > 0);
@@ -2244,7 +2684,14 @@ questTrailToggle.addEventListener('change', () => {
   questTrailPill.classList.toggle('hidden', !showQuestTrailHint && !questGame.won);
 });
 questHintBtn.addEventListener('click', triggerQuestHint);
-questNewBtn.addEventListener('click', startSpeciesHunt);
+questNewBtn.addEventListener('click', () => {
+  activeGhostPayload = null;
+  if (questGame.difficulty === 'daily') {
+    questGame.difficulty = 'iconic';
+    questDiffSelect.value = 'iconic';
+  }
+  startSpeciesHunt();
+});
 questBaseBtn.addEventListener('click', () => {
   if (fractalEngine && fractalEngine.getZoomDepth() > 0) {
     fractalEngine.resetToRoot();
@@ -2253,13 +2700,557 @@ questBaseBtn.addEventListener('click', () => {
 });
 questDiffSelect.addEventListener('change', () => {
   questGame.difficulty = questDiffSelect.value as QuestDifficulty;
+  activeGhostPayload = null;
   if (questGame.active) startSpeciesHunt();
 });
-victoryNextBtn.addEventListener('click', startSpeciesHunt);
+
+questModeAntBtn.addEventListener('click', () => {
+  if (questGame.playMode === 'ant') return;
+  applyQuestPlayModeUi('ant');
+  if (questGame.active) {
+    startSpeciesHunt();
+  }
+});
+questModeGuessBtn.addEventListener('click', () => {
+  if (!isFractalMode()) {
+    showToast('3D Guess mode is available on Fractal trees (Vertebrates, Mammals, Etymology, Languages, All Life)');
+    return;
+  }
+  if (questGame.playMode === 'guess') return;
+  applyQuestPlayModeUi('guess');
+  if (questGame.active) {
+    startSpeciesHunt();
+  }
+});
+
+function createSearchLabelSpan(displayName: string, commonName: string | null): HTMLSpanElement {
+  const span = document.createElement('span');
+  if (commonName && commonName.toLowerCase() !== displayName.toLowerCase()) {
+    span.innerHTML = `${escapeHtml(commonName)} <em class="search-sci-sub">${escapeHtml(displayName)}</em>`;
+  } else {
+    span.textContent = displayName;
+  }
+  return span;
+}
+
+// 3D Metazooa Guess Autocomplete (with keyboard navigation & live Open Tree fallback)
+let guessActiveIdx = -1;
+let guessLiveTimer: number | null = null;
+let guessLiveAbort: AbortController | null = null;
+
+function setGuessActiveItem(idx: number): void {
+  const items = Array.from(guessResultsEl.querySelectorAll('li:not(.search-empty)'));
+  if (items.length === 0) {
+    guessActiveIdx = -1;
+    return;
+  }
+  guessActiveIdx = ((idx % items.length) + items.length) % items.length;
+  items.forEach((el, i) => {
+    el.classList.toggle('active', i === guessActiveIdx);
+  });
+  items[guessActiveIdx]?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderGuessAutocomplete(query: string): void {
+  const q = query.trim();
+  guessResultsEl.innerHTML = '';
+  guessActiveIdx = -1;
+  if (guessLiveTimer !== null) {
+    window.clearTimeout(guessLiveTimer);
+    guessLiveTimer = null;
+  }
+  if (guessLiveAbort) {
+    guessLiveAbort.abort();
+    guessLiveAbort = null;
+  }
+  if (!q || !fractalData) {
+    guessResultsEl.classList.add('hidden');
+    return;
+  }
+  const data = fractalData;
+  const hits = data.search(q, 25);
+  const shownSciLower = new Set<string>();
+
+  for (const id of hits) {
+    const displayName = data.getDisplayName(id);
+    shownSciLower.add(displayName.toLowerCase());
+    const li = document.createElement('li');
+    li.appendChild(createSearchLabelSpan(displayName, data.getCommonName(id)));
+    const tag = document.createElement('span');
+    tag.className = 'result-tag';
+    tag.textContent = data.isLeaf(id)
+      ? data.unitSingular
+      : `${data.leafCounts[id].toLocaleString()}`;
+    li.appendChild(tag);
+    li.addEventListener('click', () => submitMetazooaGuess(id));
+    guessResultsEl.appendChild(li);
+  }
+
+  // On live-streaming All Life (2.38M species), also offer common-name animals + live TNRS lookup!
+  if (data.isStreaming && data.unitLabel === 'species') {
+    const commonMatches = matchCommonNameQuery(q);
+    let added = 0;
+    for (const cm of commonMatches) {
+      if (added >= 10) break;
+      if (cm.scientificCandidates.some((c) => shownSciLower.has(c))) continue;
+      shownSciLower.add(cm.scientificPrimary.toLowerCase());
+      added++;
+      const li = document.createElement('li');
+      li.appendChild(createSearchLabelSpan(cm.scientificPrimary, cm.label));
+      const tag = document.createElement('span');
+      tag.className = 'result-tag';
+      tag.textContent = 'Open Tree';
+      li.appendChild(tag);
+      li.addEventListener('click', () => {
+        guessResultsEl.classList.add('hidden');
+        showToast(`Locating ${cm.label} (${cm.scientificPrimary})…`);
+        void openTreeClient.resolveNameAndStitch(data, cm.scientificPrimary).then((localId) => {
+          if (localId === null || fractalData !== data) {
+            showToast(`Could not locate ${cm.label} in Open Tree`);
+            return;
+          }
+          submitMetazooaGuess(localId);
+        });
+      });
+      guessResultsEl.appendChild(li);
+    }
+
+    if (q.length >= 2) {
+      guessLiveTimer = window.setTimeout(() => {
+        const ctrl = new AbortController();
+        guessLiveAbort = ctrl;
+        void openTreeClient
+          .autocomplete(q, ctrl.signal)
+          .then((liveMatches) => {
+            if (ctrl.signal.aborted || fractalData !== data) return;
+            for (const emptyEl of guessResultsEl.querySelectorAll('.search-empty')) emptyEl.remove();
+            for (const m of liveMatches) {
+              if (shownSciLower.has(m.name.toLowerCase())) continue;
+              shownSciLower.add(m.name.toLowerCase());
+              const li = document.createElement('li');
+              li.appendChild(createSearchLabelSpan(m.name, getCommonNameForScientific(m.name)));
+              const tag = document.createElement('span');
+              tag.className = 'result-tag';
+              tag.textContent = 'Open Tree';
+              li.appendChild(tag);
+              li.addEventListener('click', () => {
+                guessResultsEl.classList.add('hidden');
+                showToast(`Locating ${m.name}…`);
+                void openTreeClient.resolveAndStitchTaxon(data, m.ottId).then((localId) => {
+                  if (localId === null || fractalData !== data) {
+                    showToast(`Could not locate ${m.name} in Open Tree`);
+                    return;
+                  }
+                  submitMetazooaGuess(localId);
+                });
+              });
+              guessResultsEl.appendChild(li);
+            }
+            if (guessResultsEl.children.length > 0) {
+              guessResultsEl.classList.remove('hidden');
+            }
+          })
+          .catch(() => {});
+      }, 220);
+    }
+  }
+
+  if (guessResultsEl.children.length === 0) {
+    const emptyLi = document.createElement('li');
+    emptyLi.className = 'search-empty';
+    emptyLi.textContent = data.isStreaming
+      ? `Searching 2.38M species for "${q}"…`
+      : `No match for "${q}" — try a broader animal or clade name`;
+    guessResultsEl.appendChild(emptyLi);
+    guessResultsEl.classList.remove('hidden');
+    return;
+  }
+
+  setGuessActiveItem(0);
+  guessResultsEl.classList.remove('hidden');
+}
+
+guessInputEl.addEventListener('input', () => renderGuessAutocomplete(guessInputEl.value));
+guessInputEl.addEventListener('focus', () => {
+  if (guessInputEl.value.trim()) renderGuessAutocomplete(guessInputEl.value);
+});
+guessInputEl.addEventListener('keydown', (e) => {
+  if (!fractalData) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setGuessActiveItem(guessActiveIdx + 1);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setGuessActiveItem(guessActiveIdx - 1);
+  } else if (e.key === 'Escape') {
+    guessResultsEl.classList.add('hidden');
+  } else if (e.key === 'Enter') {
+    const items = Array.from(guessResultsEl.querySelectorAll('li:not(.search-empty)'));
+    const chosen = (guessActiveIdx >= 0 ? items[guessActiveIdx] : items[0]) as HTMLElement | undefined;
+    if (chosen) {
+      e.preventDefault();
+      chosen.click();
+      return;
+    }
+    const hits = fractalData.search(guessInputEl.value.trim(), 1);
+    if (hits.length > 0) {
+      e.preventDefault();
+      submitMetazooaGuess(hits[0]);
+    }
+  }
+});
+document.addEventListener('click', (e) => {
+  if (e.target instanceof Node && !guessInputEl.parentElement?.contains(e.target)) {
+    guessResultsEl.classList.add('hidden');
+  }
+});
+
+// Victory Share, Ghost Race Link & Local Leaderboard
+victoryShareBtn.addEventListener('click', () => {
+  const title = fractalData?.title ?? datasetSelect.selectedOptions[0]?.textContent ?? 'PhyloTree 3D';
+  const text = questGame.buildShareText(title);
+  if (navigator.clipboard) {
+    void navigator.clipboard.writeText(text).then(
+      () => showToast('Copied Wordle emoji result to clipboard!'),
+      () => showToast('Could not copy to clipboard'),
+    );
+  } else {
+    showToast(text);
+  }
+});
+
+victoryGhostBtn.addEventListener('click', () => {
+  if (!questGame.target || questGame.recordedGhostFrames.length < 2) return;
+  const player = setSavedPlayerName(victoryPlayerInput.value || getSavedPlayerName());
+  const stats = questGame.getStats();
+  const payload: GhostRunPayload = {
+    v: 1,
+    d: currentDatasetUrl,
+    t: questGame.target.scientificName,
+    p: player,
+    s: stats.score,
+    e: Math.round(stats.elapsedSeconds * 10) / 10,
+    f: questGame.recordedGhostFrames,
+  };
+  const encoded = encodeGhostRun(payload);
+  const url = new URL(window.location.href);
+  url.searchParams.set('ghost', encoded);
+  if (navigator.clipboard) {
+    void navigator.clipboard.writeText(url.toString()).then(
+      () => showToast('Copied Ghost Ant Race link! Send to a friend to race your crawl!'),
+      () => showToast('Could not copy Ghost Race link'),
+    );
+  }
+});
+
+victorySaveScoreBtn.addEventListener('click', () => {
+  if (!questGame.target || victoryScoreSavedForRound) return;
+  const player = setSavedPlayerName(victoryPlayerInput.value || 'ANT');
+  const stats = questGame.getStats();
+  saveLeaderboardEntry({
+    player,
+    score: stats.score,
+    elapsedSeconds: stats.elapsedSeconds,
+    wrongTurns: questGame.playMode === 'guess' ? stats.moves : stats.wrongTurns,
+    hintsUsed: stats.hintsUsed,
+    mode: questGame.playMode,
+    datasetKey: currentDatasetUrl,
+    dateKey: questGame.target.dailyDateKey ?? getDailyDateKey(),
+    isDaily: Boolean(questGame.target.isDaily),
+    targetName: questGame.target.scientificName,
+    timestamp: Date.now(),
+  });
+  victoryScoreSavedForRound = true;
+  victorySaveScoreBtn.disabled = true;
+  victorySaveScoreBtn.textContent = 'Saved ✓';
+  renderVictoryLeaderboard();
+  showToast(`Saved ${player}'s score (${stats.score.toLocaleString()})!`);
+});
+
+victoryNextBtn.addEventListener('click', () => {
+  activeGhostPayload = null;
+  if (questGame.difficulty === 'daily') {
+    questGame.difficulty = 'iconic';
+    questDiffSelect.value = 'iconic';
+  }
+  startSpeciesHunt();
+});
 victoryKeepBtn.addEventListener('click', () => {
   questVictoryEl.classList.add('hidden');
   stopSpeciesHunt();
 });
+
+// Geological Time-Travel Scrubber Listeners
+timeTravelToggleBtn.addEventListener('click', () => {
+  if (!fractalEngine || !fractalData) return;
+  const opening = timeTravelBarEl.classList.contains('hidden');
+  if (opening) {
+    if (fractalEngine.getZoomDepth() > 0) {
+      fractalEngine.resetToRoot();
+      frameFractalFocus();
+    }
+    timeTravelBarEl.classList.remove('hidden');
+    timeTravelToggleBtn.classList.add('active');
+    updateTimeTravelReadout(Number(timeSliderEl.value));
+  } else {
+    closeTimeTravelBar();
+  }
+});
+
+timeCloseBtn.addEventListener('click', closeTimeTravelBar);
+
+timeSliderEl.addEventListener('input', () => {
+  timeTravelPlaying = false;
+  timePlayBtn.textContent = '▶ Play';
+  timeTravelCurrentMa = Number(timeSliderEl.value);
+  updateTimeTravelReadout(timeTravelCurrentMa);
+});
+
+timePlayBtn.addEventListener('click', () => {
+  if (!fractalData) return;
+  if (timeTravelPlaying) {
+    timeTravelPlaying = false;
+    timePlayBtn.textContent = '▶ Play';
+    return;
+  }
+  const maxMa = Math.ceil(fractalData.maxAgeMa);
+  if (timeTravelCurrentMa <= 1) {
+    timeTravelCurrentMa = maxMa;
+    timeSliderEl.value = String(maxMa);
+    updateTimeTravelReadout(timeTravelCurrentMa);
+  }
+  timeTravelPlaying = true;
+  timePlayBtn.textContent = '⏸ Pause';
+});
+
+document.querySelectorAll<HTMLButtonElement>('.time-preset-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const rawMa = Number(btn.dataset.ma ?? '0');
+    const maxMa = Number(timeSliderEl.max) || 535;
+    const clamped = Math.min(maxMa, Math.max(0, rawMa));
+    timeTravelPlaying = false;
+    timePlayBtn.textContent = '▶ Play';
+    timeTravelCurrentMa = clamped;
+    timeSliderEl.value = String(clamped);
+    updateTimeTravelReadout(clamped);
+  });
+});
+
+// Custom Pruned Tree Builder Listeners
+function getPrunerSourceData(): FractalTreeData | null {
+  return fullSourceFractalData ?? fractalData;
+}
+
+function renderPrunerChips(): void {
+  const src = getPrunerSourceData();
+  prunerChipsEl.innerHTML = '';
+  if (!src || prunerSelectedIds.length === 0) {
+    prunerChipsEl.innerHTML = `<span class="fractal-meta">Add 2–30 species or words above (or click a preset)</span>`;
+    prunerBuildBtn.disabled = true;
+    return;
+  }
+  prunerBuildBtn.disabled = prunerSelectedIds.length < 2;
+  for (const id of prunerSelectedIds) {
+    const chip = document.createElement('span');
+    chip.className = 'pruner-chip';
+    chip.textContent = src.getDisplayName(id);
+    const xBtn = document.createElement('button');
+    xBtn.type = 'button';
+    xBtn.textContent = '×';
+    xBtn.title = 'Remove';
+    xBtn.addEventListener('click', () => {
+      prunerSelectedIds = prunerSelectedIds.filter((x) => x !== id);
+      renderPrunerChips();
+    });
+    chip.appendChild(xBtn);
+    prunerChipsEl.appendChild(chip);
+  }
+}
+
+function renderPrunerPresets(): void {
+  const src = getPrunerSourceData();
+  prunerPresetsEl.innerHTML = '';
+  if (!src) return;
+  const presets = src.unitLabel === 'words' ? PRUNED_PRESETS_ETYM : PRUNED_PRESETS_BIO;
+  for (const preset of presets) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-compact';
+    btn.textContent = `✨ ${preset.label}`;
+    btn.addEventListener('click', () => {
+      const ids: number[] = [];
+      for (const name of preset.names) {
+        const found = src.findExactByName(name);
+        if (found !== null && !ids.includes(found)) ids.push(found);
+      }
+      if (ids.length < 2) {
+        showToast('Try this preset on All Vertebrates, All Mammals, or Etymology!');
+        return;
+      }
+      prunerSelectedIds = ids;
+      renderPrunerChips();
+      showToast(`Loaded ${ids.length} picks from "${preset.label}"`);
+    });
+    prunerPresetsEl.appendChild(btn);
+  }
+}
+
+function renderPrunerSearch(query: string): void {
+  const src = getPrunerSourceData();
+  const q = query.trim();
+  prunerResultsEl.innerHTML = '';
+  if (!q || !src) {
+    prunerResultsEl.classList.add('hidden');
+    return;
+  }
+  const hits = src.search(q, 14);
+  if (hits.length === 0) {
+    prunerResultsEl.classList.add('hidden');
+    return;
+  }
+  for (const id of hits) {
+    const li = document.createElement('li');
+    li.appendChild(createSearchLabelSpan(src.getDisplayName(id), src.getCommonName(id)));
+    const tag = document.createElement('span');
+    tag.className = 'result-tag';
+    tag.textContent = prunerSelectedIds.includes(id)
+      ? 'added'
+      : src.isLeaf(id)
+        ? src.unitSingular
+        : `${src.leafCounts[id].toLocaleString()}`;
+    li.appendChild(tag);
+    li.addEventListener('click', () => {
+      if (!prunerSelectedIds.includes(id)) {
+        if (prunerSelectedIds.length >= 30) {
+          showToast('Maximum 30 picks for a clean custom tree');
+          return;
+        }
+        prunerSelectedIds.push(id);
+        renderPrunerChips();
+      }
+      prunerSearchEl.value = '';
+      prunerResultsEl.classList.add('hidden');
+    });
+    prunerResultsEl.appendChild(li);
+  }
+  prunerResultsEl.classList.remove('hidden');
+}
+
+openPrunerBtn.addEventListener('click', () => {
+  if (!isFractalMode() || !fractalData) {
+    showToast('Custom Pruned Tree works on any fractal dataset (Vertebrates, Mammals, Etymology, Languages)');
+    return;
+  }
+  renderPrunerPresets();
+  renderPrunerChips();
+  prunerSearchEl.value = '';
+  prunerResultsEl.classList.add('hidden');
+  prunerModalEl.classList.remove('hidden');
+  prunerSearchEl.focus();
+});
+prunerCloseBtn.addEventListener('click', () => prunerModalEl.classList.add('hidden'));
+prunerSearchEl.addEventListener('input', () => renderPrunerSearch(prunerSearchEl.value));
+prunerClearBtn.addEventListener('click', () => {
+  prunerSelectedIds = [];
+  renderPrunerChips();
+});
+prunerBuildBtn.addEventListener('click', () => {
+  const src = getPrunerSourceData();
+  if (!src || prunerSelectedIds.length < 2) return;
+  const pruned = buildPrunedFractalDataset(src, prunerSelectedIds);
+  if (!pruned) {
+    showToast('Need at least 2 valid picks to build a pruned tree');
+    return;
+  }
+  if (!fullSourceFractalData) {
+    fullSourceFractalData = src;
+  }
+  prunerModalEl.classList.add('hidden');
+  if (questGame.active) stopSpeciesHunt();
+  loadFractalDatasetData(pruned);
+  restoreFullTreeBtn.classList.remove('hidden');
+  showToast(`Built Custom Pruned Tree (${pruned.speciesCount} ${pruned.unitLabel}) — ready to explore or Export 3D!`);
+});
+
+restoreFullTreeBtn.addEventListener('click', () => {
+  if (!fullSourceFractalData) return;
+  const restored = fullSourceFractalData;
+  fullSourceFractalData = null;
+  restoreFullTreeBtn.classList.add('hidden');
+  loadFractalDatasetData(restored);
+  showToast(`Restored full ${restored.title}`);
+});
+
+// 3D-Printable STL / GLB Export Listeners
+openExportBtn.addEventListener('click', () => {
+  exportModalEl.classList.remove('hidden');
+});
+exportCloseBtn.addEventListener('click', () => {
+  exportModalEl.classList.add('hidden');
+});
+exportHeightSlider.addEventListener('input', () => {
+  exportHeightValEl.textContent = `${exportHeightSlider.value} mm`;
+});
+exportMinDiamSlider.addEventListener('input', () => {
+  exportMinDiamValEl.textContent = `${Number(exportMinDiamSlider.value).toFixed(1)} mm`;
+});
+
+async function handleExport3D(format: 'stl' | 'glb'): Promise<void> {
+  let branches: ExportBranchSpec[] = [];
+  let filenameBase = 'phylotree';
+
+  if (fractalEngine && fractalData) {
+    branches = fractalEngine.getExportableBranches();
+    filenameBase = fractalData.title;
+  } else if (trees[0]) {
+    filenameBase = datasetSelect.selectedOptions[0]?.textContent || 'phylotree';
+    for (const rec of trees[0].branches.values()) {
+      const cp = rec.curveParams;
+      branches.push({
+        p0: cp.p0.clone(),
+        p1: cp.p1.clone(),
+        p2: cp.p2.clone(),
+        startTangent: cp.startTangent.clone(),
+        startU: cp.startU.clone(),
+        startRadius: cp.startRadius,
+        bodyRadius: cp.bodyRadius,
+        endRadius: cp.endRadius,
+        isRootBase: cp.isRootBase,
+        isLeaf: rec.clade.children.length === 0,
+      });
+    }
+  }
+
+  if (branches.length === 0) {
+    showToast('No visible 3D branches to export');
+    return;
+  }
+
+  const heightMm = Number(exportHeightSlider.value) || 120;
+  const minBranchRadiusMm = (Number(exportMinDiamSlider.value) || 2.2) * 0.5;
+  const includeBase = exportBaseToggle.checked;
+  const includeCanopyBuds = exportBudsToggle.checked;
+
+  showToast(`Generating ${format.toUpperCase()} (${branches.length} branches)…`);
+  try {
+    const res = await exportTreeModel(branches, {
+      format,
+      filenameBase,
+      targetHeightMm: heightMm,
+      minBranchRadiusMm,
+      includeBase,
+      includeCanopyBuds,
+    });
+    exportModalEl.classList.add('hidden');
+    showToast(`Exported ${format.toUpperCase()} (${res.branchCount} branches, ${res.heightMm}mm tall)!`);
+  } catch (err) {
+    console.error('3D export failed:', err);
+    showToast('3D export failed — check console for details');
+  }
+}
+
+exportStlBtn.addEventListener('click', () => void handleExport3D('stl'));
+exportGlbBtn.addEventListener('click', () => void handleExport3D('glb'));
 
 window.addEventListener('keydown', (e) => {
   if (!questGame.active || questGame.won || e.repeat) return;
@@ -2296,6 +3287,9 @@ depth3dIncBtn.addEventListener('click', () => {
 });
 
 datasetSelect.addEventListener('change', () => {
+  fullSourceFractalData = null;
+  prunerSelectedIds = [];
+  restoreFullTreeBtn.classList.add('hidden');
   void loadDatasetUrl(datasetSelect.value);
 });
 
@@ -2604,11 +3598,12 @@ function renderSearchResults(query: string): void {
   if (isFractalMode() && fractalData && fractalEngine) {
     const data = fractalData;
     const matches = data.search(q, 15);
+    const shownSciLower = new Set<string>();
     for (const id of matches) {
+      const displayName = data.names[id];
+      shownSciLower.add(displayName.toLowerCase());
       const li = document.createElement('li');
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = data.names[id];
-      li.appendChild(nameSpan);
+      li.appendChild(createSearchLabelSpan(displayName, data.getCommonName(id)));
 
       const tag = document.createElement('span');
       tag.className = 'leaf-tag';
@@ -2629,7 +3624,42 @@ function renderSearchResults(query: string): void {
       searchResultsEl.appendChild(li);
     }
 
-    if (matches.length > 0) {
+    // For Live Open Tree (2.38M species), also surface matching common animals immediately!
+    if (data.isStreaming && data.unitLabel === 'species') {
+      const commonMatches = matchCommonNameQuery(q);
+      let added = 0;
+      for (const cm of commonMatches) {
+        if (added >= 6) break;
+        if (cm.scientificCandidates.some((c) => shownSciLower.has(c))) continue;
+        shownSciLower.add(cm.scientificPrimary.toLowerCase());
+        added++;
+        const li = document.createElement('li');
+        li.appendChild(createSearchLabelSpan(cm.scientificPrimary, cm.label));
+        const tag = document.createElement('span');
+        tag.className = 'leaf-tag';
+        tag.textContent = 'Open Tree';
+        li.appendChild(tag);
+        li.addEventListener('click', () => {
+          searchResultsEl.classList.add('hidden');
+          showToast(`Fetching lineage for ${cm.label} (${cm.scientificPrimary})…`);
+          void openTreeClient.resolveNameAndStitch(data, cm.scientificPrimary).then((localId) => {
+            if (localId === null || fractalData !== data) {
+              showToast(`Could not locate ${cm.label} in synthetic tree`);
+              return;
+            }
+            selectFractalNode(localId);
+            if (tree2d.isActive()) {
+              tree2d.revealFractalNode(localId, true);
+            } else {
+              fractalEngine?.startDiveToNode(localId);
+            }
+          });
+        });
+        searchResultsEl.appendChild(li);
+      }
+    }
+
+    if (searchResultsEl.children.length > 0) {
       searchResultsEl.classList.remove('hidden');
     } else if (!data.isStreaming) {
       searchResultsEl.classList.add('hidden');
@@ -2669,8 +3699,14 @@ function renderSearchResults(query: string): void {
     return;
   }
 
+  const commonHitSet = new Set(
+    matchCommonNameQuery(q).flatMap((m) => m.scientificCandidates),
+  );
   const matches = allNamedClades
-    .filter((c) => c.name.toLowerCase().includes(q))
+    .filter((c) => {
+      const low = c.name.toLowerCase();
+      return low.includes(q) || commonHitSet.has(low);
+    })
     .slice(0, 25);
 
   if (matches.length === 0) {
@@ -2680,9 +3716,7 @@ function renderSearchResults(query: string): void {
 
   for (const clade of matches) {
     const li = document.createElement('li');
-    const nameSpan = document.createElement('span');
-    nameSpan.textContent = clade.name;
-    li.appendChild(nameSpan);
+    li.appendChild(createSearchLabelSpan(clade.name, getCommonNameForScientific(clade.name)));
 
     if (clade.children.length === 0) {
       const tag = document.createElement('span');
@@ -2760,6 +3794,14 @@ function animate(): void {
     if (fractalMrcaA !== null) priorityIds.add(fractalMrcaA);
     if (fractalMrcaB !== null) priorityIds.add(fractalMrcaB);
     if (activeFractalMrca) priorityIds.add(activeFractalMrca.mrca);
+    if (metazooaGame.bestMrcaId !== null) priorityIds.add(metazooaGame.bestMrcaId);
+    if (inspectedGuessId !== null) {
+      const g = metazooaGame.guesses.find((x) => x.guessId === inspectedGuessId);
+      if (g) {
+        priorityIds.add(g.mrcaId);
+        priorityIds.add(g.guessId);
+      }
+    }
 
     fractalEngine.update(
       dt,
@@ -2805,6 +3847,18 @@ function animate(): void {
   if (questGame.active) {
     if (!questGame.won) {
       questTimerEl.textContent = formatTimer(questGame.getElapsedSeconds());
+      if (questGame.playMode === 'ant' && antController.isActive()) {
+        const pose = antController.getCurrentPoseState();
+        questGame.sampleGhostFrame(pose.branchId, pose.t, pose.theta);
+      }
+    }
+    if (ghostAnt.isActive() && fractalEngine) {
+      const ghostState = ghostAnt.update(elapsed, (bid, t, theta) =>
+        fractalEngine!.getBranchSurfacePoint(bid, t, theta),
+      );
+      if (ghostState && ghostState.finished && !questGame.won && activeGhostPayload) {
+        questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} (finished!)`;
+      }
     }
     updateQuestBeacon();
     if (questBeaconGroup.visible) {
@@ -2812,6 +3866,19 @@ function animate(): void {
       questBeaconCore.scale.setScalar(pulse);
       questBeaconCore.rotation.y = elapsed * 2.2;
       questBeaconRing.rotation.z = -elapsed * 1.8;
+    }
+  }
+
+  if (timeTravelPlaying && fractalData) {
+    const maxMa = Math.ceil(fractalData.maxAgeMa);
+    const speedMaPerSec = Math.max(18, maxMa / 12);
+    timeTravelCurrentMa = Math.max(0, timeTravelCurrentMa - dt * speedMaPerSec);
+    timeSliderEl.value = String(Math.round(timeTravelCurrentMa));
+    updateTimeTravelReadout(timeTravelCurrentMa);
+    if (timeTravelCurrentMa <= 0.1) {
+      timeTravelPlaying = false;
+      timePlayBtn.textContent = '▶ Play';
+      updateTimeTravelReadout(0);
     }
   }
 

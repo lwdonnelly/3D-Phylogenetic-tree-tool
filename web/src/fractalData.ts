@@ -1,3 +1,5 @@
+import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
+
 export type DistanceUnit = 'ma' | 'compression' | 'none';
 
 export interface RawFractalDataset {
@@ -19,6 +21,7 @@ export interface RawFractalDataset {
   branchMa?: number[];
   confidences?: number[];
   glosses?: string[];
+  commonNames?: string[];
   ottNodeIds?: string[];
   loadedFlags?: boolean[];
 }
@@ -73,6 +76,7 @@ export class FractalTreeData {
   public readonly branchMa: Float32Array | number[] | null;
   public readonly confidences: Int8Array | null;
   public readonly glosses: string[] | null;
+  public readonly commonNames: string[] | null;
   public readonly medianBranchMa: number;
   public readonly depths: Uint16Array | number[];
   public maxDepth: number;
@@ -90,6 +94,10 @@ export class FractalTreeData {
   // Pre-lowercased names for fast search across 80k+ nodes
   private readonly lowerNames: string[];
   private readonly namedIndices: number[];
+  private readonly lowerNameMap = new Map<string, number>();
+  private readonly primaryCommonNames: string[] | null;
+  private readonly lowerCommonAliases: string[][] | null;
+  private readonly commonNamedIndices: number[];
 
   constructor(raw: RawFractalDataset) {
     this.title = raw.title;
@@ -112,6 +120,7 @@ export class FractalTreeData {
     this.ranks = [...raw.ranks];
     this.confidences = raw.confidences ? Int8Array.from(raw.confidences) : null;
     this.glosses = raw.glosses ? [...raw.glosses] : null;
+    this.commonNames = raw.commonNames ? [...raw.commonNames] : null;
     this.ottNodeIds = raw.ottNodeIds ? [...raw.ottNodeIds] : [];
     this.loadedFlags = raw.loadedFlags ? [...raw.loadedFlags] : [];
 
@@ -196,13 +205,40 @@ export class FractalTreeData {
     for (let i = 0; i < n; i++) {
       const nm = this.names[i];
       if (nm.length > 0) {
-        this.lowerNames[i] = nm.toLowerCase();
+        const low = nm.toLowerCase();
+        this.lowerNames[i] = low;
         namedList.push(i);
+        if (!this.lowerNameMap.has(low)) {
+          this.lowerNameMap.set(low, i);
+        }
       } else {
         this.lowerNames[i] = '';
       }
     }
     this.namedIndices = namedList;
+
+    if (this.commonNames) {
+      this.primaryCommonNames = new Array<string>(n);
+      this.lowerCommonAliases = new Array<string[]>(n);
+      const commonList: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const rawCommon = this.commonNames[i];
+        if (rawCommon && rawCommon.length > 0) {
+          const parts = rawCommon.split('|');
+          this.primaryCommonNames[i] = parts[0];
+          this.lowerCommonAliases[i] = parts.map((p) => p.toLowerCase());
+          commonList.push(i);
+        } else {
+          this.primaryCommonNames[i] = '';
+          this.lowerCommonAliases[i] = [];
+        }
+      }
+      this.commonNamedIndices = commonList;
+    } else {
+      this.primaryCommonNames = null;
+      this.lowerCommonAliases = null;
+      this.commonNamedIndices = [];
+    }
   }
 
   public getChildCount(id: number): number {
@@ -256,6 +292,9 @@ export class FractalTreeData {
     if (this.ageMa) (this.ageMa as number[]).push(spec.ageMa);
     if (this.branchMa) (this.branchMa as number[]).push(spec.branchMa);
     if (this.glosses) this.glosses.push(spec.gloss);
+    if (this.commonNames) this.commonNames.push('');
+    if (this.primaryCommonNames) this.primaryCommonNames.push('');
+    if (this.lowerCommonAliases) this.lowerCommonAliases.push([]);
     this.ottNodeIds.push(spec.ottNodeId);
     this.loadedFlags.push(spec.loaded);
     this.dynChildren.push([]);
@@ -273,8 +312,12 @@ export class FractalTreeData {
     }
 
     if (spec.name.length > 0) {
-      this.lowerNames.push(spec.name.toLowerCase());
+      const low = spec.name.toLowerCase();
+      this.lowerNames.push(low);
       this.namedIndices.push(id);
+      if (!this.lowerNameMap.has(low)) {
+        this.lowerNameMap.set(low, id);
+      }
     } else {
       this.lowerNames.push('');
     }
@@ -354,6 +397,17 @@ export class FractalTreeData {
     return result;
   }
 
+  public get maxAgeMa(): number {
+    if (!this.ageMa || this.ageMa.length === 0) return 0;
+    const rootAge = this.ageMa[0];
+    if (rootAge > 0) return rootAge;
+    let m = 0;
+    for (let i = 0; i < this.ageMa.length; i++) {
+      if (this.ageMa[i] > m) m = this.ageMa[i];
+    }
+    return m;
+  }
+
   public getAgeMa(id: number): number | null {
     return this.ageMa ? this.ageMa[id] : null;
   }
@@ -423,44 +477,196 @@ export class FractalTreeData {
     };
   }
 
+  public getCommonName(id: number): string | null {
+    if (this.unitLabel !== 'species') return null;
+    const nm = this.names[id];
+    if (nm) {
+      const curated = getCommonNameForScientific(nm);
+      if (curated) return curated;
+    }
+    const dsCommon = this.primaryCommonNames?.[id];
+    return dsCommon && dsCommon.length > 0 ? dsCommon : null;
+  }
+
+  public getFriendlyName(id: number): string {
+    const display = this.getDisplayName(id);
+    const common = this.getCommonName(id);
+    return common ? `${common} (${display})` : display;
+  }
+
   public findExactByName(name: string): number | null {
     const q = name.trim().toLowerCase();
     if (!q) return null;
-    for (let k = 0; k < this.namedIndices.length; k++) {
-      const id = this.namedIndices[k];
-      if (this.lowerNames[id] === q) return id;
-    }
-    return null;
+    return this.lowerNameMap.get(q) ?? null;
   }
 
   /**
-   * Fast substring search prioritizing exact > prefix > larger clades > contains.
+   * Fast substring + 26k+ common-animal-name + multi-word token search prioritizing:
+   * exact (curated/dataset common or scientific) > curated prefix > dataset common prefix
+   * > curated word match > dataset common word / multi-token match > scientific prefix > contains.
    */
   public search(query: string, limit = 30): number[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
+    const tokens = q.split(/[\s\-/]+/).filter((t) => t.length > 0);
+    const isMultiWord = tokens.length > 1;
+    // Also allow matching collapsed compounds like "tree frog" <-> "treefrog"
+    const collapsedQ = isMultiWord ? tokens.join('') : '';
 
     const exact: number[] = [];
-    const prefix: number[] = [];
-    const contains: number[] = [];
+    const curatedStrong: number[] = [];
+    const dsCommonPrefix: number[] = [];
+    const curatedMid: number[] = [];
+    const dsCommonWord: number[] = [];
+    const sciPrefix: number[] = [];
+    const dsCommonContains: number[] = [];
+    const sciContains: number[] = [];
+    const seen = new Set<number>();
 
-    for (let k = 0; k < this.namedIndices.length; k++) {
-      const id = this.namedIndices[k];
-      const lower = this.lowerNames[id];
-      const idx = lower.indexOf(q);
-      if (idx === -1) continue;
-      if (lower === q) {
-        exact.push(id);
-      } else if (idx === 0) {
-        prefix.push(id);
-      } else if (contains.length < limit * 3) {
-        contains.push(id);
+    if (this.unitLabel === 'species') {
+      // 1. Curated everyday common names (guarantees "dog", "cat", "lion", "shark", "eagle", etc. at top)
+      const commonHits = matchCommonNameQuery(q);
+      for (const hit of commonHits) {
+        let matchedId: number | undefined;
+        for (const cand of hit.scientificCandidates) {
+          const id = this.lowerNameMap.get(cand);
+          if (id !== undefined) {
+            matchedId = id;
+            break;
+          }
+        }
+        if (matchedId === undefined || seen.has(matchedId)) continue;
+        seen.add(matchedId);
+        if (hit.score >= 100) {
+          exact.push(matchedId);
+        } else if (hit.score >= 85) {
+          curatedStrong.push(matchedId);
+        } else {
+          curatedMid.push(matchedId);
+        }
+      }
+
+      // 2. Full dataset NCBI common names & aliases (26,699+ Vertebrates, 4,091+ Mammals)
+      if (this.lowerCommonAliases && this.commonNamedIndices.length > 0) {
+        for (let k = 0; k < this.commonNamedIndices.length; k++) {
+          const id = this.commonNamedIndices[k];
+          if (seen.has(id)) continue;
+          const aliases = this.lowerCommonAliases[id];
+          let bestTier = 0; // 4=exact, 3=prefix, 2=word/multi-token, 1=contains
+          for (let a = 0; a < aliases.length; a++) {
+            const term = aliases[a];
+            const idx = term.indexOf(q);
+            if (idx !== -1) {
+              if (term === q) {
+                bestTier = 4;
+                break;
+              } else if (idx === 0) {
+                if (bestTier < 3) bestTier = 3;
+              } else if (
+                term[idx - 1] === ' ' ||
+                term[idx - 1] === '-' ||
+                term[idx - 1] === '/' ||
+                term[idx - 1] === ','
+              ) {
+                if (bestTier < 2) bestTier = 2;
+              } else if (bestTier < 1) {
+                bestTier = 1;
+              }
+            } else if (isMultiWord) {
+              // Match all space/hyphen-separated tokens (e.g. "river otter" or "spotted owl")
+              // or collapsed compound (e.g. "tree frog" -> "treefrog")
+              if (collapsedQ && term.includes(collapsedQ)) {
+                if (bestTier < 2) bestTier = 2;
+              } else {
+                let allMatch = true;
+                for (let t = 0; t < tokens.length; t++) {
+                  if (!term.includes(tokens[t])) {
+                    allMatch = false;
+                    break;
+                  }
+                }
+                if (allMatch && bestTier < 2) bestTier = 2;
+              }
+            }
+          }
+
+          if (bestTier === 0) continue;
+          seen.add(id);
+          if (bestTier === 4) {
+            exact.push(id);
+          } else if (bestTier === 3) {
+            dsCommonPrefix.push(id);
+          } else if (bestTier === 2) {
+            if (dsCommonWord.length < limit * 4) dsCommonWord.push(id);
+          } else if (dsCommonContains.length < limit * 3) {
+            dsCommonContains.push(id);
+          }
+        }
       }
     }
 
-    prefix.sort((a, b) => this.leafCounts[b] - this.leafCounts[a]);
-    contains.sort((a, b) => this.leafCounts[b] - this.leafCounts[a]);
+    // 3. Scientific / clade / word names
+    for (let k = 0; k < this.namedIndices.length; k++) {
+      const id = this.namedIndices[k];
+      if (seen.has(id)) continue;
+      const lower = this.lowerNames[id];
+      const idx = lower.indexOf(q);
+      if (idx !== -1) {
+        if (lower === q) {
+          exact.push(id);
+          seen.add(id);
+        } else if (idx === 0) {
+          sciPrefix.push(id);
+          seen.add(id);
+        } else if (sciContains.length < limit * 3) {
+          sciContains.push(id);
+          seen.add(id);
+        }
+      } else if (isMultiWord && sciContains.length < limit * 3) {
+        // Allow combined token match across common name + scientific name
+        const combined =
+          this.primaryCommonNames && this.primaryCommonNames[id]
+            ? `${this.primaryCommonNames[id].toLowerCase()} ${lower}`
+            : lower;
+        let allMatch = true;
+        for (let t = 0; t < tokens.length; t++) {
+          if (!combined.includes(tokens[t])) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) {
+          sciContains.push(id);
+          seen.add(id);
+        }
+      }
+    }
 
-    return [...exact, ...prefix, ...contains].slice(0, limit);
+    // Sort dataset common-name hits: prefer higher clades & shorter/cleaner names
+    const sortCommonHits = (arr: number[]) => {
+      arr.sort((a, b) => {
+        const lcDiff = this.leafCounts[b] - this.leafCounts[a];
+        if (Math.abs(lcDiff) > 5) return lcDiff;
+        const lenA = this.primaryCommonNames?.[a]?.length ?? 99;
+        const lenB = this.primaryCommonNames?.[b]?.length ?? 99;
+        return lenA - lenB;
+      });
+    };
+    sortCommonHits(dsCommonPrefix);
+    sortCommonHits(dsCommonWord);
+    sortCommonHits(dsCommonContains);
+    sciPrefix.sort((a, b) => this.leafCounts[b] - this.leafCounts[a]);
+    sciContains.sort((a, b) => this.leafCounts[b] - this.leafCounts[a]);
+
+    return [
+      ...exact,
+      ...curatedStrong,
+      ...dsCommonPrefix,
+      ...curatedMid,
+      ...dsCommonWord,
+      ...sciPrefix,
+      ...dsCommonContains,
+      ...sciContains,
+    ].slice(0, limit);
   }
 }

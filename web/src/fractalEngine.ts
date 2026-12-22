@@ -9,6 +9,7 @@ import {
   estimateCurveLength,
   sampleBranchCurve,
 } from './crawlAdapter';
+import { ExportBranchSpec } from './treeExport';
 
 interface BranchFrame {
   pos: THREE.Vector3;
@@ -446,10 +447,17 @@ export class FractalTreeEngine {
   private hoveredId: number | null = null;
   private previewPathId: number | null = null;
   private activeMrca: FractalMrcaResult | null = null;
+  /** Optional geological time slice in Ma (hides branches younger than timeCutMa). */
+  private timeCutMa: number | null = null;
+  /** Optional 3D Metazooa guess highlights (guessed branches + closest shared MRCA). */
+  private guessHighlightIds: Set<number> = new Set();
+  private guessClosestMrcaId: number | null = null;
+  private guessInspectedId: number | null = null;
 
   // Cooldown prevents rapid rebase ping-ponging & branch LOD popping
   private rebaseCooldown = 0;
   private readonly lastRebaseCheckCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private syncRebaseCamPos = true;
   private readonly lodCooldownUntil = new Map<number, number>();
   private lastElapsed = 0;
   /** Active branch the ant is currently crawling on (protected from LOD collapse & starvation). */
@@ -676,6 +684,122 @@ export class FractalTreeEngine {
     if (this.previewPathId === previewPathId) return;
     this.previewPathId = previewPathId;
     this.refreshHighlights();
+  }
+
+  public setGuessHighlights(
+    guessedIds: number[],
+    closestMrcaId: number | null,
+    inspectedGuessId: number | null = null,
+  ): void {
+    this.guessHighlightIds = new Set(guessedIds);
+    this.guessClosestMrcaId = closestMrcaId;
+    this.guessInspectedId = inspectedGuessId;
+    this.refreshHighlights();
+  }
+
+  public getTimeCutMa(): number | null {
+    return this.timeCutMa;
+  }
+
+  /**
+   * Slices the 3D tree at a geological moment in time (`ma` million years ago).
+   * Pass `null` or `<= 0` to restore the present-day full tree.
+   */
+  public setTimeCutMa(ma: number | null): { visibleBranches: number; totalBranches: number } {
+    this.timeCutMa = ma !== null && ma > 0.05 ? ma : null;
+    return this.applyTimeCut();
+  }
+
+  private applyTimeCut(): { visibleBranches: number; totalBranches: number } {
+    const cut = this.timeCutMa;
+    let visibleBranches = 0;
+    const totalBranches = this.active.size;
+
+    for (const rec of this.active.values()) {
+      if (cut === null) {
+        rec.mesh.visible = true;
+        if (rec.growProgress >= 1) rec.mesh.scale.setScalar(1);
+        if (rec.tipObject) {
+          rec.tipObject.visible =
+            this.showFoliage && (this.data.isLeaf(rec.id) || (!rec.expanded && rec.tipOpacity > 0.02));
+        }
+        visibleBranches++;
+        continue;
+      }
+
+      const endAge = this.data.getAgeMa(rec.id) ?? 0;
+      const pId = this.data.parents[rec.id];
+      const startAge =
+        pId >= 0 ? (this.data.getAgeMa(pId) ?? endAge + 12) : Math.max(endAge + 15, this.data.maxAgeMa);
+
+      // Root trunk itself stays anchored when cut <= maxAgeMa
+      if (rec.id !== 0 && startAge < cut) {
+        rec.mesh.visible = false;
+        if (rec.tipObject) rec.tipObject.visible = false;
+        if (rec.label) rec.label.sprite.visible = false;
+        continue;
+      }
+
+      rec.mesh.visible = true;
+      visibleBranches++;
+      if (endAge < cut && startAge > endAge + 0.01) {
+        const frac = THREE.MathUtils.clamp((startAge - cut) / (startAge - endAge), 0.12, 1.0);
+        rec.mesh.scale.setScalar(frac);
+        if (rec.tipObject) rec.tipObject.visible = false;
+      } else {
+        rec.mesh.scale.setScalar(1);
+        if (rec.tipObject) {
+          rec.tipObject.visible =
+            this.showFoliage && (this.data.isLeaf(rec.id) || (!rec.expanded && rec.tipOpacity > 0.02));
+        }
+      }
+    }
+
+    return { visibleBranches, totalBranches };
+  }
+
+  /**
+   * Returns exact world surface pose `(pos, normal, tangent, radius)` on an active branch
+   * (used by the Ghost Ant racer to replay a friend's recorded run).
+   */
+  public getBranchSurfacePoint(
+    branchId: number,
+    t: number,
+    theta: number,
+  ): { pos: THREE.Vector3; normal: THREE.Vector3; tangent: THREE.Vector3; radius: number } | null {
+    const b = this.active.get(branchId);
+    if (!b) return null;
+    const s = sampleBranchCurve(b.curveParams, THREE.MathUtils.clamp(t, 0, 1));
+    const normal = new THREE.Vector3()
+      .addScaledVector(s.uAxis, Math.cos(theta))
+      .addScaledVector(s.vAxis, Math.sin(theta))
+      .normalize();
+    const pos = s.pos.clone().addScaledVector(normal, s.radius + 0.05);
+    return { pos, normal, tangent: s.tangent, radius: s.radius };
+  }
+
+  /**
+   * Collects all currently visible foreground branches for 3D-printable STL / GLB export.
+   */
+  public getExportableBranches(): ExportBranchSpec[] {
+    const out: ExportBranchSpec[] = [];
+    for (const rec of this.active.values()) {
+      if (!rec.mesh.visible) continue;
+      const cp = rec.curveParams;
+      out.push({
+        p0: cp.p0.clone(),
+        p1: cp.p1.clone(),
+        p2: cp.p2.clone(),
+        startTangent: cp.startTangent.clone(),
+        startU: cp.startU.clone(),
+        startRadius: cp.startRadius,
+        bodyRadius: cp.bodyRadius,
+        endRadius: cp.endRadius,
+        isRootBase: cp.isRootBase,
+        isLeaf: this.data.isLeaf(rec.id),
+      });
+    }
+    return out;
   }
 
   public getBranchWorldCenter(nodeId: number): THREE.Vector3 | null {
@@ -1325,7 +1449,8 @@ export class FractalTreeEngine {
     let tipBaseQuat = new THREE.Quaternion();
 
     if (isLeaf) {
-      tipBaseScale = Math.max(startFrame.radius * 2.2, endFrame.radius * 8.5, 0.85);
+      // Strictly linear in branch radii -> 100% fractal scale-invariant across rebases (no size jumps!)
+      tipBaseScale = Math.max(startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4);
       const { group: spray, baseQuat } = this.createSpeciesLeafSpray(
         nodeId,
         endFrame,
@@ -1335,7 +1460,7 @@ export class FractalTreeEngine {
       tipBaseQuat = baseQuat;
     } else {
       const richnessBoost = Math.min(1.9, 1.1 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.20);
-      tipBaseScale = Math.max(endFrame.radius * 6.4 * richnessBoost, 2.0);
+      tipBaseScale = Math.max(endFrame.radius * 6.4 * richnessBoost, startFrame.radius * 2.4, 1e-4);
       const { group: puff, material, baseQuat } = this.createCanopyLeafPuff(
         nodeId,
         endFrame,
@@ -1527,6 +1652,9 @@ export class FractalTreeEngine {
     }
     this.rebuildPickables();
     this.refreshHighlights();
+    if (this.timeCutMa !== null) {
+      this.applyTimeCut();
+    }
   }
 
   private collapseNode(nodeId: number): void {
@@ -1558,6 +1686,9 @@ export class FractalTreeEngine {
 
     this.rebuildPickables();
     this.refreshHighlights();
+    if (this.timeCutMa !== null) {
+      this.applyTimeCut();
+    }
   }
 
   private removeSubtree(nodeId: number): void {
@@ -1858,10 +1989,10 @@ export class FractalTreeEngine {
           });
         }
       } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
-        // Cap terminal or unexpanded LOD boughs with a lightweight low-detail foliage puff
+        // Cap terminal or unexpanded LOD boughs with a scale-invariant low-detail foliage puff
         const puffScale = isLeaf
-          ? Math.max(2.0, task.startFrame.radius * 2.2)
-          : Math.max(endFrame.radius * 3.8, 3.2);
+          ? Math.max(task.startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4)
+          : Math.max(endFrame.radius * 3.8, task.startFrame.radius * 1.8, 1e-4);
         this.addLodCanopyPuff(task.nodeId, endFrame, puffScale);
       }
     }
@@ -1932,6 +2063,9 @@ export class FractalTreeEngine {
 
     this.rebuildPickables();
     this.refreshHighlights();
+    if (this.timeCutMa !== null) {
+      this.applyTimeCut();
+    }
   }
 
   private rebuildPickables(): void {
@@ -2019,6 +2153,29 @@ export class FractalTreeEngine {
       }
     }
 
+    if (this.guessHighlightIds.size > 0 || this.guessClosestMrcaId !== null) {
+      for (const gid of this.guessHighlightIds) {
+        const gb = this.active.get(gid) ?? this.ancestorLodMeshes.get(gid);
+        if (gb) gb.mesh.material = this.materials.mrcaB;
+      }
+      if (this.guessInspectedId !== null) {
+        // Illuminate the full branch path leading to the inspected guess in magenta/coral
+        for (const gAncId of this.data.getAncestors(this.guessInspectedId)) {
+          const gb = this.active.get(gAncId);
+          if (gb) gb.mesh.material = this.materials.mrcaB;
+        }
+      }
+      if (this.guessClosestMrcaId !== null) {
+        // Glow the shared ancestral path from root up to the active MRCA in emerald, and the MRCA itself in gold!
+        for (const ancId of this.data.getAncestors(this.guessClosestMrcaId)) {
+          const ab = this.active.get(ancId);
+          if (ab) ab.mesh.material = this.materials.mrcaShared;
+        }
+        const mb = this.active.get(this.guessClosestMrcaId) ?? this.ancestorLodMeshes.get(this.guessClosestMrcaId);
+        if (mb) mb.mesh.material = this.materials.selected;
+      }
+    }
+
     if (this.hoveredId !== null && this.hoveredId !== this.selectedId) {
       const hb = this.active.get(this.hoveredId) ?? this.ancestorLodMeshes.get(this.hoveredId);
       if (hb) hb.mesh.material = this.materials.hover;
@@ -2069,7 +2226,8 @@ export class FractalTreeEngine {
     this.callbacks.onCameraTransform(childStartPos.clone().negate(), scaleFactor);
 
     this.rebuildFromFocusRoot(preserved, 3);
-    this.rebaseCooldown = 0.25;
+    this.rebaseCooldown = 0.45;
+    this.syncRebaseCamPos = true;
     this.emitStatus();
   }
 
@@ -2099,7 +2257,8 @@ export class FractalTreeEngine {
     this.zoomScale = Math.max(1.0, this.zoomScale * invScale);
 
     this.rebuildFromFocusRoot(preserved, 3);
-    this.rebaseCooldown = 0.25;
+    this.rebaseCooldown = 0.45;
+    this.syncRebaseCamPos = true;
     this.emitStatus();
   }
 
@@ -2142,7 +2301,8 @@ export class FractalTreeEngine {
     const swayAxis = new THREE.Vector3(1, 0, 0.5).normalize();
     const swayQuat = new THREE.Quaternion();
     for (const rec of this.active.values()) {
-      if (rec.growProgress < 1.0) {
+      if (!rec.mesh.visible) continue;
+      if (this.timeCutMa === null && rec.growProgress < 1.0) {
         rec.growProgress = Math.min(1.0, rec.growProgress + dt * 3.0);
         const eased = 1 - Math.pow(1 - rec.growProgress, 3);
         rec.mesh.scale.setScalar(eased);
@@ -2438,6 +2598,13 @@ export class FractalTreeEngine {
   }
 
   private checkAutoRebase(camPos: THREE.Vector3, orbitTarget: THREE.Vector3): void {
+    // Sync baseline after any rebase so transforming camera coordinates never self-triggers another rebase
+    if (this.syncRebaseCamPos) {
+      this.lastRebaseCheckCamPos.copy(camPos);
+      this.syncRebaseCamPos = false;
+      return;
+    }
+
     // Only auto-rebase when the user is actively moving/zooming the camera
     if (camPos.distanceToSquared(this.lastRebaseCheckCamPos) < 0.04) return;
     this.lastRebaseCheckCamPos.copy(camPos);
@@ -2447,7 +2614,7 @@ export class FractalTreeEngine {
 
     // 1. Zoom-Out Rebase: user pulled back far from current focusRoot
     const distFromOrigin = camPos.distanceTo(focusRec.midPos);
-    if (this.rebaseStack.length > 0 && distFromOrigin > 215) {
+    if (this.rebaseStack.length > 0 && distFromOrigin > 245) {
       this.rebaseUp();
       return;
     }
@@ -2488,6 +2655,14 @@ export class FractalTreeEngine {
       cur = this.data.parents[cur];
     }
     if (cur >= 0 && cur !== this.focusRootId && !this.data.isLeaf(cur)) {
+      const childRec = this.active.get(cur);
+      if (!childRec) return;
+      // Hysteresis check: only rebase down if the post-rebase distance from the new
+      // focusRoot stays comfortably inside 155 (well below the 245 zoom-out threshold),
+      // making rebaseDown <-> rebaseUp ping-pong oscillation impossible!
+      const scaleFactor = BASE_RADIUS / Math.max(0.001, childRec.startFrame.radius);
+      const postRebaseDist = camPos.distanceTo(childRec.midPos) * scaleFactor;
+      if (postRebaseDist >= 155) return;
       this.rebaseDown(cur);
     }
   }
@@ -2522,6 +2697,10 @@ export class FractalTreeEngine {
     for (const rec of this.active.values()) {
       const l = rec.label;
       if (!l) continue;
+      if (!rec.mesh.visible) {
+        l.sprite.visible = false;
+        continue;
+      }
 
       const dist = camera.position.distanceTo(l.worldPos);
       this.tmpProj.copy(l.worldPos).project(camera);

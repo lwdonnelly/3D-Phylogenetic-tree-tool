@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#17253d" />
+      <stop offset="100%" stop-color="#09101d" />
+    </radialGradient>
+    <linearGradient id="trunk" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#92623a" />
+      <stop offset="100%" stop-color="#d4a373" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded midnight badge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#2dd4bf" stroke-opacity="0.35" stroke-width="2" />
+
+  <!-- Organic branching phylogenetic tree -->
+  <g fill="none" stroke="url(#trunk)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Main trunk -->
+    <path d="M32 54 V37" stroke-width="6.5" />
+    <!-- Primary boughs -->
+    <path d="M32 38 C32 31 23 30 19 23" stroke-width="5" />
+    <path d="M32 38 C32 31 41 30 45 23" stroke-width="5" />
+    <!-- Secondary twigs -->
+    <path d="M19 24 C17 20 14 19 13 15" stroke-width="3.6" />
+    <path d="M19 24 C21 19 24 18 26 13" stroke-width="3.6" />
+    <path d="M45 24 C43 19 40 18 38 13" stroke-width="3.6" />
+    <path d="M45 24 C47 20 50 19 51 15" stroke-width="3.6" />
+  </g>
+
+  <!-- Vibrant clade canopy nodes matching the 3D tree palette -->
+  <circle cx="13" cy="15" r="5.5" fill="#4ade80" />
+  <circle cx="26" cy="13" r="6" fill="#38bdf8" />
+  <circle cx="38" cy="13" r="6" fill="#fbbf24" />
+  <circle cx="51" cy="15" r="5.5" fill="#f472b6" />
+  <!-- Subtle central crown leaf -->
+  <circle cx="32" cy="21" r="4.2" fill="#34d399" opacity="0.9" />
+</svg>

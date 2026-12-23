@@ -1813,14 +1813,15 @@ export class FractalTreeEngine {
     mesh.scale.setScalar(growProgress);
     this.group.add(mesh);
 
-    // Precompute deterministic orientation & color for GPU-instanced foliage tips
+    // Precompute deterministic orientation & color for GPU-instanced foliage tips.
+    // Strictly proportional to branch radii & segLength (100% scale-invariant across rebases!)
+    // while capping unexpanded frontier clades so thick cut-off boughs never get oversized leaf blimps!
+    const richnessBoost = Math.min(1.36, 1.0 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.075);
     const tipBaseScale = isLeaf
-      ? Math.max(startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4)
+      ? Math.max(startFrame.radius * 2.0, endFrame.radius * 7.5, 1e-4)
       : Math.max(
-          endFrame.radius *
-            6.4 *
-            Math.min(1.9, 1.1 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.2),
-          startFrame.radius * 2.4,
+          Math.min(endFrame.radius * 3.15 * richnessBoost, segLength * 0.68, startFrame.radius * 3.6),
+          startFrame.radius * 1.65,
           1e-4,
         );
 
@@ -2320,8 +2321,8 @@ export class FractalTreeEngine {
       } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
         // Cap terminal or unexpanded LOD boughs with a scale-invariant low-detail instanced foliage puff
         const puffScale = isLeaf
-          ? Math.max(task.startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4)
-          : Math.max(endFrame.radius * 3.8, task.startFrame.radius * 1.8, 1e-4);
+          ? Math.max(task.startFrame.radius * 2.0, endFrame.radius * 7.5, 1e-4)
+          : Math.max(Math.min(endFrame.radius * 3.0, segLength * 0.62), task.startFrame.radius * 1.5, 1e-4);
         const pos = endFrame.pos.clone().addScaledVector(endFrame.tangent, -puffScale * 0.1);
         const quat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
         const twist = new THREE.Quaternion().setFromAxisAngle(

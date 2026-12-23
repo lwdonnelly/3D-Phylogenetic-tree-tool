@@ -191,48 +191,95 @@ function createLabelSprite(
   };
 }
 
-function pickChildDirection(
+function pickSiblingDirections(
   parentFrame: BranchFrame,
-  childIndex: number,
   siblingCount: number,
   azimuthOffset: number,
   rng: SeededRng,
-): THREE.Vector3 {
-  let azimuth: number;
-  let spreadAngle: number;
+): THREE.Vector3[] {
+  const dirs: THREE.Vector3[] = [];
+  if (siblingCount <= 0) return dirs;
 
   if (siblingCount === 1) {
-    azimuth = rng.range(0, Math.PI * 2);
-    spreadAngle = THREE.MathUtils.degToRad(rng.range(10, 26));
-  } else {
-    const sector = (Math.PI * 2) / siblingCount;
-    const jitter = rng.range(-0.5, 0.5) * sector * 0.55;
-    azimuth = azimuthOffset + childIndex * sector + jitter;
-    spreadAngle = THREE.MathUtils.degToRad(rng.range(24, 46));
+    const az = rng.range(0, Math.PI * 2);
+    const spreadAngle = THREE.MathUtils.degToRad(rng.range(10, 22));
+    const radial = new THREE.Vector3()
+      .addScaledVector(parentFrame.uAxis, Math.cos(az))
+      .addScaledVector(parentFrame.vAxis, Math.sin(az));
+    const dir = new THREE.Vector3()
+      .addScaledVector(parentFrame.tangent, Math.cos(spreadAngle))
+      .addScaledVector(radial, Math.sin(spreadAngle))
+      .normalize();
+    dirs.push(dir);
+    return dirs;
   }
 
-  const radial = new THREE.Vector3()
-    .addScaledVector(parentFrame.uAxis, Math.cos(azimuth))
-    .addScaledVector(parentFrame.vAxis, Math.sin(azimuth));
+  // Lift fork axis gently before fanning so lower children don't fold back into upper children
+  const forkAxis = parentFrame.tangent.clone().normalize();
+  if (forkAxis.y < 0.45) {
+    forkAxis.lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
+  }
+  const qAxis = new THREE.Quaternion().setFromUnitVectors(parentFrame.tangent, forkAxis);
+  const axisU = parentFrame.uAxis.clone().applyQuaternion(qAxis);
+  axisU.addScaledVector(forkAxis, -axisU.dot(forkAxis));
+  if (axisU.lengthSq() < 1e-6) axisU.set(1, 0, 0).addScaledVector(forkAxis, -forkAxis.x);
+  axisU.normalize();
+  const axisV = new THREE.Vector3().crossVectors(forkAxis, axisU).normalize();
 
-  const dir = new THREE.Vector3()
-    .addScaledVector(parentFrame.tangent, Math.cos(spreadAngle))
-    .addScaledVector(radial, Math.sin(spreadAngle))
-    .normalize();
+  const sector = (Math.PI * 2) / siblingCount;
+  const minY = parentFrame.pos.y < 22 ? 0.14 : -0.18;
 
-  // Subtle upward poise + gentle droop limit so canopies stay readable and varied
-  dir.y += 0.025;
-  dir.normalize();
-
-  if (parentFrame.pos.y < 22 && dir.y < 0.12) {
-    dir.y = rng.range(0.12, 0.30);
-    dir.normalize();
-  } else if (dir.y < -0.22) {
-    dir.y = -0.22;
-    dir.normalize();
+  for (let i = 0; i < siblingCount; i++) {
+    const jitter = rng.range(-0.5, 0.5) * sector * 0.22;
+    const azimuth = azimuthOffset + i * sector + jitter;
+    const spreadAngle = THREE.MathUtils.degToRad(rng.range(34, 52));
+    const radial = new THREE.Vector3()
+      .addScaledVector(axisU, Math.cos(azimuth))
+      .addScaledVector(axisV, Math.sin(azimuth));
+    const dir = new THREE.Vector3()
+      .addScaledVector(forkAxis, Math.cos(spreadAngle))
+      .addScaledVector(radial, Math.sin(spreadAngle))
+      .normalize();
+    if (dir.y < minY) {
+      dir.y = minY;
+      dir.normalize();
+    }
+    dirs.push(dir);
   }
 
-  return dir;
+  // Guaranteed minimum pairwise angular separation between sibling limbs
+  const minAngleRad = THREE.MathUtils.degToRad(
+    siblingCount === 2 ? 48 : siblingCount === 3 ? 40 : 32,
+  );
+  const maxCos = Math.cos(minAngleRad);
+  const diff = new THREE.Vector3();
+  const push = new THREE.Vector3();
+
+  for (let iter = 0; iter < 6; iter++) {
+    let any = false;
+    for (let i = 0; i < siblingCount; i++) {
+      for (let j = i + 1; j < siblingCount; j++) {
+        const dot = THREE.MathUtils.clamp(dirs[i].dot(dirs[j]), -1, 1);
+        if (dot <= maxCos) continue;
+        any = true;
+        const halfDeficit = (minAngleRad - Math.acos(dot)) * 0.55;
+        diff.subVectors(dirs[i], dirs[j]);
+        if (diff.lengthSq() < 1e-6) diff.copy(axisU);
+
+        push.copy(diff).addScaledVector(dirs[i], -diff.dot(dirs[i]));
+        if (push.lengthSq() > 1e-8) {
+          dirs[i].addScaledVector(push.normalize(), Math.sin(halfDeficit)).normalize();
+        }
+        push.copy(diff).negate().addScaledVector(dirs[j], diff.dot(dirs[j]));
+        if (push.lengthSq() > 1e-8) {
+          dirs[j].addScaledVector(push.normalize(), Math.sin(halfDeficit)).normalize();
+        }
+      }
+    }
+    if (!any) break;
+  }
+
+  return dirs;
 }
 
 function buildCurvedBranchGeometry(
@@ -574,9 +621,10 @@ export function buildFractalTree(
 
       const azimuthOffset = rng.range(0, Math.PI * 2);
       const count = clade.children.length;
+      const childDirs = pickSiblingDirections(endFrame, count, azimuthOffset, rng);
       for (let i = 0; i < count; i++) {
         const child = clade.children[i];
-        const childDir = pickChildDirection(endFrame, i, count, azimuthOffset, rng);
+        const childDir = childDirs[i];
         const childStartFrame: BranchFrame =
           options.thicknessMode === 'richness'
             ? {

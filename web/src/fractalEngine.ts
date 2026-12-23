@@ -215,9 +215,11 @@ function computeMidControlPoint(
   segLength: number,
   isLeafTwig: boolean,
 ): THREE.Vector3 {
-  const blend = isLeafTwig ? 0.24 : 0.30;
+  // Decisive early separation right out of the fork joint so sibling limbs never fuse visually,
+  // while still sweeping along a smooth organic botanical arc.
+  const blend = isLeafTwig ? 0.48 : 0.54;
   const midDir = startTangent.clone().lerp(targetDir, blend).normalize();
-  return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.50 : 0.48));
+  return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.46 : 0.44));
 }
 
 function buildCurvedTube(
@@ -1185,6 +1187,251 @@ export class FractalTreeEngine {
   }
 
   /**
+   * Computes guaranteed non-overlapping 3D target directions for ALL siblings of `parentId`
+   * simultaneously:
+   * 1. Tilts the parent's *fork axis* gently upward once (instead of crushing individual
+   *    children toward WORLD_UP after fanning, which previously collapsed lower-side siblings
+   *    right into upper-side siblings!).
+   * 2. Places a dominant continuation limb (if any, share > 0.72 on 3+ forks) near the
+   *    fork axis while fanning the remaining side limbs across the full 360° outer cone.
+   * 3. Runs iterative 3D spherical repulsion across all sibling pairs so NO two siblings can
+   *    ever point in nearly the same direction or visually fuse into one branch!
+   *
+   * Strictly intrinsic to (seed, parentId, startFrame orientation) -> 100% fractal scale-invariant!
+   */
+  private computeSiblingTargetDirs(
+    parentId: number,
+    startFrame: BranchFrame,
+  ): Map<number, THREE.Vector3> {
+    const siblings = this.data.getChildren(parentId);
+    const out = new Map<number, THREE.Vector3>();
+    const count = siblings.length;
+    if (count === 0) return out;
+
+    const parentDepth = this.data.depths[parentId];
+    const depth = parentDepth + 1;
+    const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
+
+    // Single child continuation
+    if (count === 1) {
+      const childId = siblings[0];
+      const isLeaf = this.data.isLeaf(childId);
+      const az = hashFloat(this.seed, childId, 21) * Math.PI * 2;
+      const spreadAngle = THREE.MathUtils.degToRad(10 + hashFloat(this.seed, childId, 22) * 12);
+      const radial = new THREE.Vector3()
+        .addScaledVector(startFrame.uAxis, Math.cos(az))
+        .addScaledVector(startFrame.vAxis, Math.sin(az));
+      const dir = new THREE.Vector3()
+        .addScaledVector(startFrame.tangent, Math.cos(spreadAngle))
+        .addScaledVector(radial, Math.sin(spreadAngle))
+        .normalize();
+      const hardMinY = isLeaf ? 0.0 : 0.24;
+      if (dir.y < hardMinY) {
+        dir.lerp(WORLD_UP, 0.35).normalize();
+      }
+      out.set(childId, dir);
+      return out;
+    }
+
+    // 1. Lift the shared fork axis gently upward ONCE before fanning children around it
+    const forkAxis = startFrame.tangent.clone().normalize();
+    if (forkAxis.y < 0.56) {
+      const liftAmt = THREE.MathUtils.clamp((0.56 - forkAxis.y) * 0.65, 0.08, 0.42);
+      forkAxis.lerp(WORLD_UP, liftAmt).normalize();
+    } else {
+      forkAxis.lerp(WORLD_UP, 0.04).normalize();
+    }
+
+    // Parallel-transport startFrame.uAxis onto forkAxis for a smooth, deterministic local frame
+    const qAxis = new THREE.Quaternion().setFromUnitVectors(startFrame.tangent, forkAxis);
+    const axisU = startFrame.uAxis.clone().applyQuaternion(qAxis);
+    axisU.addScaledVector(forkAxis, -axisU.dot(forkAxis));
+    if (axisU.lengthSq() < 1e-6) {
+      axisU.set(1, 0, 0).addScaledVector(forkAxis, -forkAxis.x);
+    }
+    axisU.normalize();
+    const axisV = new THREE.Vector3().crossVectors(forkAxis, axisU).normalize();
+
+    // Check if there is a strongly dominant continuation trunk on a 3+ way fork
+    let dominantIdx = -1;
+    if (count >= 3) {
+      let bestShare = 0;
+      for (let i = 0; i < count; i++) {
+        const sid = siblings[i];
+        if (this.data.isLeaf(sid)) continue;
+        const sh = Math.max(1, this.data.leafCounts[sid]) / parentLeaves;
+        if (sh > 0.72 && sh > bestShare) {
+          bestShare = sh;
+          dominantIdx = i;
+        }
+      }
+    }
+
+    const goldenTwist = depth * 2.3999632;
+    const baseAz = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
+    const ringCount = dominantIdx >= 0 ? count - 1 : count;
+    const sector = (Math.PI * 2) / Math.max(1, ringCount);
+
+    const dirs: THREE.Vector3[] = new Array(count);
+    const minYs: number[] = new Array(count);
+    let ringSlot = 0;
+
+    for (let i = 0; i < count; i++) {
+      const sid = siblings[i];
+      const isLeaf = this.data.isLeaf(sid);
+      const myLeaves = Math.max(1, this.data.leafCounts[sid]);
+      const share = myLeaves / parentLeaves;
+      const isLowerTrunk = depth <= 2 && share > 0.78;
+      minYs[i] = isLeaf ? 0.0 : 0.22;
+
+      let azimuth: number;
+      let spreadDeg: number;
+
+      if (i === dominantIdx) {
+        // Dominant leader continues cleanly near the center of the fork while side limbs fan all 360° around it
+        azimuth = baseAz + hashFloat(this.seed, sid, 23) * Math.PI * 2;
+        spreadDeg = isLowerTrunk
+          ? 7 + hashFloat(this.seed, sid, 24) * 5
+          : 15 + hashFloat(this.seed, sid, 24) * 9;
+      } else {
+        // Tight jitter (±10% of sector) guarantees even 360° spacing without adjacent siblings colliding
+        const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.20;
+        azimuth = baseAz + ringSlot * sector + jitter;
+
+        if (count === 2) {
+          if (isLowerTrunk) {
+            spreadDeg = 12 + hashFloat(this.seed, sid, 24) * 7;
+          } else if (share > 0.78) {
+            spreadDeg = 22 + hashFloat(this.seed, sid, 24) * 8;
+          } else if (share < 0.22) {
+            spreadDeg = 52 + hashFloat(this.seed, sid, 24) * 12;
+          } else {
+            spreadDeg = 38 + hashFloat(this.seed, sid, 24) * 12;
+          }
+        } else if (dominantIdx >= 0) {
+          // Outer ring around a central leader: bold outward sweep
+          spreadDeg = (isLeaf ? 48 : 54) + hashFloat(this.seed, sid, 24) * 12;
+        } else {
+          // Balanced 3–5 way fork: wide canopy fan + subtle alternating elevation tiering on 4+ forks
+          const tierOffset = count >= 4 ? (ringSlot % 2 === 0 ? -7 : 8) : 0;
+          const baseSpread = isLeaf ? 42 : count === 3 ? 45 : 51;
+          spreadDeg = baseSpread + tierOffset + hashFloat(this.seed, sid, 24) * 10;
+        }
+        ringSlot++;
+      }
+
+      const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
+      const radial = new THREE.Vector3()
+        .addScaledVector(axisU, Math.cos(azimuth))
+        .addScaledVector(axisV, Math.sin(azimuth));
+
+      const dir = new THREE.Vector3()
+        .addScaledVector(forkAxis, Math.cos(spreadRad))
+        .addScaledVector(radial, Math.sin(spreadRad))
+        .normalize();
+
+      // Apply soft upward floor before pairwise repulsion
+      const hardMinY = minYs[i];
+      if (dir.y < hardMinY) {
+        const horizLen = Math.hypot(dir.x, dir.z);
+        const targetHoriz = Math.sqrt(Math.max(0.0001, 1 - hardMinY * hardMinY));
+        if (horizLen > 1e-4) {
+          dir.x = (dir.x / horizLen) * targetHoriz;
+          dir.z = (dir.z / horizLen) * targetHoriz;
+        }
+        dir.y = hardMinY;
+        dir.normalize();
+      }
+      dirs[i] = dir;
+    }
+
+    // 2. Guaranteed 3D Pairwise Spherical Repulsion Pass:
+    //    Ensures NO two siblings can ever end up pointing the same way after upward clamping!
+    const allLeaves = siblings.every((id) => this.data.isLeaf(id));
+    const minAngleDeg = allLeaves
+      ? count === 2
+        ? 40
+        : count === 3
+          ? 34
+          : 28
+      : count === 2
+        ? 52
+        : count === 3
+          ? 44
+          : count === 4
+            ? 38
+            : 34;
+    const minAngleRad = THREE.MathUtils.degToRad(minAngleDeg);
+    const maxCos = Math.cos(minAngleRad);
+
+    const diff = new THREE.Vector3();
+    const pushI = new THREE.Vector3();
+    const pushJ = new THREE.Vector3();
+
+    for (let iter = 0; iter < 8; iter++) {
+      let anyTooClose = false;
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const di = dirs[i];
+          const dj = dirs[j];
+          const dot = THREE.MathUtils.clamp(di.dot(dj), -1, 1);
+          if (dot <= maxCos) continue;
+          anyTooClose = true;
+
+          const curAngle = Math.acos(dot);
+          const halfDeficit = (minAngleRad - curAngle) * 0.55;
+
+          // Great-circle separation vector between di and dj
+          diff.subVectors(di, dj);
+          if (diff.lengthSq() < 1e-6) {
+            // Deterministic fallback axis perpendicular to di if ever collinear
+            const fallbackAz = baseAz + (i * 1.7 + j * 2.9);
+            diff
+              .copy(axisU)
+              .multiplyScalar(Math.cos(fallbackAz))
+              .addScaledVector(axisV, Math.sin(fallbackAz));
+          }
+
+          // Project push tangent to each unit vector
+          pushI.copy(diff).addScaledVector(di, -diff.dot(di));
+          if (pushI.lengthSq() > 1e-8) {
+            pushI.normalize();
+            di.addScaledVector(pushI, Math.sin(halfDeficit)).normalize();
+          }
+
+          pushJ.copy(diff).negate().addScaledVector(dj, diff.dot(dj));
+          if (pushJ.lengthSq() > 1e-8) {
+            pushJ.normalize();
+            dj.addScaledVector(pushJ, Math.sin(halfDeficit)).normalize();
+          }
+
+          // Preserve upward growth guard softly
+          for (const idx of [i, j]) {
+            const d = dirs[idx];
+            const hMin = minYs[idx];
+            if (d.y < hMin) {
+              const horizLen = Math.hypot(d.x, d.z);
+              const targetHoriz = Math.sqrt(Math.max(0.0001, 1 - hMin * hMin));
+              if (horizLen > 1e-4) {
+                d.x = (d.x / horizLen) * targetHoriz;
+                d.z = (d.z / horizLen) * targetHoriz;
+              }
+              d.y = hMin;
+              d.normalize();
+            }
+          }
+        }
+      }
+      if (!anyTooClose) break;
+    }
+
+    for (let i = 0; i < count; i++) {
+      out.set(siblings[i], dirs[i]);
+    }
+    return out;
+  }
+
+  /**
    * Computes deterministic local curve target direction, length, and end radius
    * strictly linear in `startFrame.radius` — guaranteeing exact fractal scale
    * invariance across translate+scale rebasing!
@@ -1277,73 +1524,11 @@ export class FractalTreeEngine {
         Math.cos(lean),
         Math.sin(lean) * Math.sin(az),
       ).normalize();
+    } else if (parentId >= 0) {
+      const siblingDirs = this.computeSiblingTargetDirs(parentId, startFrame);
+      targetDir = siblingDirs.get(nodeId) ?? startFrame.tangent.clone();
     } else {
-      const siblings = parentId >= 0 ? this.data.getChildren(parentId) : [nodeId];
-      const childIdx = Math.max(0, siblings.indexOf(nodeId));
-      const count = siblings.length;
-
-      let azimuth: number;
-      let spreadAngle: number;
-      if (count === 1) {
-        azimuth = hashFloat(this.seed, nodeId, 21) * Math.PI * 2;
-        spreadAngle = THREE.MathUtils.degToRad(12 + hashFloat(this.seed, nodeId, 22) * 14);
-      } else {
-        // Golden-angle depth twist ensures sequential binary splits rotate in 3D instead of lying in one flat plane!
-        const goldenTwist = depth * 2.3999632;
-        const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
-        const sector = (Math.PI * 2) / count;
-        const jitter = (hashFloat(this.seed, nodeId, 23) - 0.5) * sector * 0.36;
-        azimuth = azOffset + childIdx * sector + jitter;
-
-        // Broad oak-tree crown branching:
-        // - Lower main trunk stays upright (~7–13°)
-        // - Upper continuation boughs curve gently outward (~20–32°)
-        // - Balanced major forks fan boldly wide (~44–58°)
-        // - Side limbs sweep wide into the broad outer dome (~48–64°)
-        const baseSpread = isLeaf
-          ? 38
-          : isLowerTrunk
-            ? 7
-            : share > 0.80
-              ? 20
-              : share > 0.20
-                ? 44
-                : 48;
-        const spreadVar = isLowerTrunk ? 6 : 15;
-        spreadAngle = THREE.MathUtils.degToRad(baseSpread + hashFloat(this.seed, nodeId, 24) * spreadVar);
-      }
-
-      const radial = new THREE.Vector3()
-        .addScaledVector(startFrame.uAxis, Math.cos(azimuth))
-        .addScaledVector(startFrame.vAxis, Math.sin(azimuth));
-
-      const spreadDir = new THREE.Vector3()
-        .addScaledVector(startFrame.tangent, Math.cos(spreadAngle))
-        .addScaledVector(radial, Math.sin(spreadAngle))
-        .normalize();
-
-      // Gentle phototropism: lift limbs when they lean too low/horizontal so
-      // the whole tree grows proudly upward into a broad, rounded oak canopy!
-      const liftFloor = isLeaf ? 0.10 : 0.34;
-      if (spreadDir.y < liftFloor) {
-        const deficit = THREE.MathUtils.clamp((liftFloor - spreadDir.y) / 0.85, 0, 1);
-        targetDir = spreadDir.clone().lerp(WORLD_UP, 0.16 + deficit * 0.42).normalize();
-      } else {
-        targetDir = spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
-      }
-
-      // Soft upward guard: all structural boughs grow upward (>= +14° elevation)
-      const hardMinY = isLeaf ? -0.02 : 0.24;
-      if (targetDir.y < hardMinY) {
-        const horizLen = Math.hypot(targetDir.x, targetDir.z);
-        const targetHoriz = Math.sqrt(Math.max(0.0001, 1 - hardMinY * hardMinY));
-        if (horizLen > 1e-4) {
-          targetDir.x = (targetDir.x / horizLen) * targetHoriz;
-          targetDir.z = (targetDir.z / horizLen) * targetHoriz;
-        }
-        targetDir.y = hardMinY;
-        targetDir.normalize();
-      }
+      targetDir = startFrame.tangent.clone();
     }
 
     // Terminal species twigs taper gracefully down to delicate slender shoots

@@ -169,6 +169,7 @@ const victoryThumbEl = document.getElementById('victory-thumb') as HTMLImageElem
 const victoryTitleEl = document.getElementById('victory-title') as HTMLHeadingElement;
 const victorySciEl = document.getElementById('victory-sci') as HTMLDivElement;
 const victoryEmojiGridEl = document.getElementById('victory-emoji-grid') as HTMLDivElement;
+const victoryGhostCompareEl = document.getElementById('victory-ghost-compare') as HTMLDivElement;
 const victoryStatsEl = document.getElementById('victory-stats') as HTMLDivElement;
 const victoryShareBtn = document.getElementById('victory-share-btn') as HTMLButtonElement;
 const victoryGhostBtn = document.getElementById('victory-ghost-btn') as HTMLButtonElement;
@@ -943,11 +944,87 @@ function showQuestVictory(): void {
 
   const displayTitle = questTargetWiki?.title ?? questGame.target.scientificName;
   const modeTitle = questGame.playMode === 'guess' ? 'ROOTLE' : 'ANT';
-  victoryKickerEl.textContent = questGame.target.isDaily
-    ? `DAILY ${modeTitle} #${questGame.target.dailyNumber} SOLVED!`
-    : questGame.playMode === 'guess'
-      ? 'ROOTLE SOLVED!'
-      : 'TARGET FOUND!';
+  const matchedGhost =
+    questGame.playMode === 'ant' &&
+    activeGhostPayload &&
+    activeGhostPayload.t.toLowerCase() === questGame.target.scientificName.toLowerCase()
+      ? activeGhostPayload
+      : null;
+
+  const formatRaceTime = (secs: number): string => {
+    const s = Math.max(0, secs);
+    const m = Math.floor(s / 60);
+    const rem = s - m * 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+  };
+
+  if (matchedGhost) {
+    const yourTime = Math.round(stats.elapsedSeconds * 10) / 10;
+    const ghostTime = Math.round(matchedGhost.e * 10) / 10;
+    const timeDiff = Math.round((yourTime - ghostTime) * 10) / 10;
+    const scoreDiff = stats.score - matchedGhost.s;
+
+    const verdictClass = timeDiff < -0.05 ? 'win' : timeDiff > 0.05 ? 'loss' : 'tie';
+    const verdictText =
+      verdictClass === 'win'
+        ? `🏆 You beat ${matchedGhost.p} by ${Math.abs(timeDiff).toFixed(1)}s!`
+        : verdictClass === 'loss'
+          ? `👻 ${matchedGhost.p} beat you by ${Math.abs(timeDiff).toFixed(1)}s`
+          : `⚡ Photo finish with ${matchedGhost.p}!`;
+
+    const timeDeltaText =
+      Math.abs(timeDiff) < 0.05
+        ? '0.0s'
+        : `${timeDiff < 0 ? '-' : '+'}${Math.abs(timeDiff).toFixed(1)}s`;
+    const timeDeltaClass = timeDiff <= 0 ? 'delta-good' : 'delta-bad';
+
+    const scoreDeltaText =
+      scoreDiff === 0 ? '±0' : `${scoreDiff > 0 ? '+' : ''}${scoreDiff.toLocaleString()}`;
+    const scoreDeltaClass = scoreDiff >= 0 ? 'delta-good' : 'delta-bad';
+
+    victoryKickerEl.textContent =
+      verdictClass === 'win' ? 'GHOST RACE WON!' : 'GHOST RACE COMPLETE!';
+
+    victoryGhostCompareEl.className = `victory-ghost-compare ${verdictClass}`;
+    victoryGhostCompareEl.innerHTML = `
+      <div class="ghost-compare-verdict">${escapeHtml(verdictText)}</div>
+      <div class="ghost-compare-grid">
+        <div class="gc-head"></div>
+        <div class="gc-head">You</div>
+        <div class="gc-head">👻 ${escapeHtml(matchedGhost.p)}</div>
+        <div class="gc-head">Diff</div>
+
+        <div class="gc-label">Time</div>
+        <div class="gc-val">${formatRaceTime(yourTime)}</div>
+        <div class="gc-val">${formatRaceTime(ghostTime)}</div>
+        <div class="gc-delta ${timeDeltaClass}">${timeDeltaText}</div>
+
+        <div class="gc-label">Score</div>
+        <div class="gc-val">${stats.score.toLocaleString()}</div>
+        <div class="gc-val">${matchedGhost.s.toLocaleString()}</div>
+        <div class="gc-delta ${scoreDeltaClass}">${scoreDeltaText}</div>
+      </div>
+      <button id="victory-ghost-rematch-btn" class="btn btn-compact ghost-rematch-btn" type="button">
+        🔁 Rematch ${escapeHtml(matchedGhost.p)}
+      </button>
+    `;
+    victoryGhostCompareEl.classList.remove('hidden');
+
+    const rematchBtn = document.getElementById('victory-ghost-rematch-btn');
+    rematchBtn?.addEventListener('click', () => {
+      if (!activeGhostPayload) return;
+      questGame.playMode = 'ant';
+      startSpeciesHunt(activeGhostPayload.t);
+    });
+  } else {
+    victoryGhostCompareEl.classList.add('hidden');
+    victoryGhostCompareEl.innerHTML = '';
+    victoryKickerEl.textContent = questGame.target.isDaily
+      ? `DAILY ${modeTitle} #${questGame.target.dailyNumber} SOLVED!`
+      : questGame.playMode === 'guess'
+        ? 'ROOTLE SOLVED!'
+        : 'TARGET FOUND!';
+  }
   victoryTitleEl.textContent = displayTitle;
   victorySciEl.textContent =
     displayTitle !== questGame.target.scientificName ? questGame.target.scientificName : '';
@@ -3229,15 +3306,26 @@ document.addEventListener('click', (e) => {
 // Victory Share, Ghost Race Link & Local Leaderboard
 victoryShareBtn.addEventListener('click', () => {
   const title = fractalData?.title ?? datasetSelect.selectedOptions[0]?.textContent ?? 'PhyloTree 3D';
-  const text = questGame.buildShareText(title);
-  if (navigator.clipboard) {
-    void navigator.clipboard.writeText(text).then(
-      () => showToast('Copied Wordle emoji result to clipboard!'),
-      () => showToast('Could not copy to clipboard'),
-    );
-  } else {
-    showToast(text);
+  let text = questGame.buildShareText(title);
+  if (
+    questGame.playMode === 'ant' &&
+    activeGhostPayload &&
+    questGame.target &&
+    activeGhostPayload.t.toLowerCase() === questGame.target.scientificName.toLowerCase()
+  ) {
+    const stats = questGame.getStats();
+    const diff = Math.round((stats.elapsedSeconds - activeGhostPayload.e) * 10) / 10;
+    const raceLine =
+      diff < -0.05
+        ? `🏆 Beat ${activeGhostPayload.p}'s ghost by ${Math.abs(diff).toFixed(1)}s!`
+        : diff > 0.05
+          ? `👻 ${activeGhostPayload.p}'s ghost won by ${Math.abs(diff).toFixed(1)}s`
+          : `⚡ Tied ${activeGhostPayload.p}'s ghost!`;
+    text += `\n${raceLine}`;
   }
+  void copyTextReliable(text).then((ok) => {
+    showToast(ok ? 'Copied emoji result to clipboard!' : 'Could not copy to clipboard');
+  });
 });
 
 victoryGhostBtn.addEventListener('click', () => {

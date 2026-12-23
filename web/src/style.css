@@ -1825,6 +1825,87 @@ kbd {
   word-break: break-all;
 }
 
+.victory-ghost-compare {
+  width: 100%;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: rgba(14, 116, 144, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+}
+
+.victory-ghost-compare.win {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+.victory-ghost-compare.loss {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.5);
+}
+
+.ghost-compare-verdict {
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+  color: #f8fafc;
+}
+
+.ghost-compare-grid {
+  display: grid;
+  grid-template-columns: 44px 1fr 1fr 56px;
+  gap: 4px 6px;
+  align-items: center;
+  font-size: 11.5px;
+}
+
+.gc-head {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gc-label {
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.gc-val {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.gc-delta {
+  font-weight: 800;
+  text-align: right;
+  font-size: 11px;
+}
+
+.gc-delta.delta-good {
+  color: #4ade80;
+}
+
+.gc-delta.delta-bad {
+  color: #fb7185;
+}
+
+.ghost-rematch-btn {
+  width: 100%;
+  justify-content: center;
+  margin-top: 2px;
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.2);
+  color: #e0f2fe;
+}
+
 .victory-share-row {
   width: 100%;
   display: flex;

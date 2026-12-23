@@ -141,7 +141,8 @@
           <span class="mobile-tools-label">Camera</span>
           <div class="segmented" role="group" aria-label="Mobile Camera Mode">
             <button id="m-mode-orbit-btn" class="seg-btn active" type="button">Orbit</button>
-            <button id="m-mode-ant-btn" class="seg-btn" type="button">🐜 Ant Crawl</button>
+            <button id="m-mode-fly-btn" class="seg-btn" type="button">Dragonfly</button>
+            <button id="m-mode-ant-btn" class="seg-btn" type="button">🐜 Ant</button>
           </div>
         </div>
 
@@ -575,6 +576,20 @@
           </section>
         </div>
       </aside>
+
+      <!-- Mobile On-Screen Dragonfly Touch Flight Controls (shown in Dragonfly Mode on touch/mobile screens) -->
+      <div id="mobile-fly-controls" class="mobile-ant-controls hidden" aria-label="Dragonfly Flight Controls">
+        <div class="ant-dpad">
+          <button id="fly-pad-up" class="ant-pad-btn ant-pad-up" type="button" aria-label="Fly Forward">▲</button>
+          <button id="fly-pad-left" class="ant-pad-btn ant-pad-left" type="button" aria-label="Strafe Left">◀</button>
+          <button id="fly-pad-right" class="ant-pad-btn ant-pad-right" type="button" aria-label="Strafe Right">▶</button>
+          <button id="fly-pad-down" class="ant-pad-btn ant-pad-down" type="button" aria-label="Fly Back">▼</button>
+        </div>
+        <div class="ant-action-pads">
+          <button id="fly-pad-ascend" class="ant-pad-action" type="button" aria-label="Fly Up">⬆ Up</button>
+          <button id="fly-pad-descend" class="ant-pad-action" type="button" aria-label="Fly Down">⬇ Down</button>
+        </div>
+      </div>
 
       <!-- Mobile On-Screen Ant Touch Controls (shown in Ant Mode on touch/mobile screens) -->
       <div id="mobile-ant-controls" class="mobile-ant-controls hidden" aria-label="Ant Touch Controls">

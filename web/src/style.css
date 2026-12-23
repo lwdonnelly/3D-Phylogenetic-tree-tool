@@ -2536,7 +2536,8 @@ kbd {
   }
 
   body.quest-active .bottom-bar,
-  body.ant-active .bottom-bar {
+  body.ant-active .bottom-bar,
+  body.fly-active .bottom-bar {
     display: none !important;
   }
 

@@ -48,6 +48,8 @@ export class CameraRig {
   private tour: LineageTour | null = null;
 
   private pointerDownPos: { x: number; y: number; pointerId: number } | null = null;
+  private flyLookPointer: { pointerId: number; lastX: number; lastY: number; startX: number; startY: number; moved: boolean } | null = null;
+  private readonly flyEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly activeTouchPointers = new Set<number>();
   private wasMultiTouch = false;
   private readonly ndc = new THREE.Vector2();
@@ -122,7 +124,17 @@ export class CameraRig {
       }
       if (e.button !== 0 || this.mode === 'ant') return;
       if (this.mode === 'fly') {
-        if (this.pointerLock.isLocked) {
+        if (e.pointerType === 'touch') {
+          this.flyLookPointer = {
+            pointerId: e.pointerId,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            startX: e.clientX,
+            startY: e.clientY,
+            moved: false,
+          };
+          this.actions.onManualInput?.();
+        } else if (this.pointerLock.isLocked) {
           this.actions.onPickAtNdc(this.centerNdc);
         } else {
           this.pointerLock.lock();
@@ -136,6 +148,16 @@ export class CameraRig {
     canvas.addEventListener('pointerup', (e) => {
       if (e.pointerType === 'touch') {
         this.activeTouchPointers.delete(e.pointerId);
+      }
+      if (this.mode === 'fly' && this.flyLookPointer && e.pointerId === this.flyLookPointer.pointerId) {
+        const wasTap = !this.flyLookPointer.moved && !this.wasMultiTouch;
+        this.flyLookPointer = null;
+        if (this.activeTouchPointers.size === 0) this.wasMultiTouch = false;
+        if (wasTap) {
+          this.setNdcFromEvent(e);
+          this.actions.onPickAtNdc(this.ndc);
+        }
+        return;
       }
       if (this.mode !== 'orbit' || e.button !== 0 || !this.pointerDownPos) return;
       if (e.pointerId !== this.pointerDownPos.pointerId || this.wasMultiTouch) {
@@ -155,10 +177,34 @@ export class CameraRig {
     canvas.addEventListener('pointercancel', (e) => {
       this.activeTouchPointers.delete(e.pointerId);
       this.pointerDownPos = null;
+      if (this.flyLookPointer && e.pointerId === this.flyLookPointer.pointerId) {
+        this.flyLookPointer = null;
+      }
       if (this.activeTouchPointers.size === 0) this.wasMultiTouch = false;
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (this.mode === 'fly' && this.flyLookPointer && e.pointerId === this.flyLookPointer.pointerId) {
+        const dx = e.clientX - this.flyLookPointer.lastX;
+        const dy = e.clientY - this.flyLookPointer.lastY;
+        this.flyLookPointer.lastX = e.clientX;
+        this.flyLookPointer.lastY = e.clientY;
+        if (
+          Math.hypot(e.clientX - this.flyLookPointer.startX, e.clientY - this.flyLookPointer.startY) >
+          10
+        ) {
+          this.flyLookPointer.moved = true;
+        }
+        this.flyEuler.setFromQuaternion(this.camera.quaternion, 'YXZ');
+        this.flyEuler.y -= dx * 0.0052;
+        this.flyEuler.x = THREE.MathUtils.clamp(
+          this.flyEuler.x - dy * 0.0046,
+          -Math.PI * 0.45,
+          Math.PI * 0.45,
+        );
+        this.camera.quaternion.setFromEuler(this.flyEuler);
+        return;
+      }
       if (this.mode !== 'orbit' || e.pointerType === 'touch') return;
       if (e.buttons !== 0) {
         this.pendingHover = null;
@@ -224,13 +270,41 @@ export class CameraRig {
     vertical: number;
     flying: boolean;
   } {
-    const locked = this.mode === 'fly' && this.pointerLock.isLocked;
+    const active = this.mode === 'fly' && (this.pointerLock.isLocked || this.hasActiveFlyKeys());
     return {
-      forward: locked ? (this.keys.forward ? 1 : 0) - (this.keys.back ? 1 : 0) : 0,
-      strafe: locked ? (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0) : 0,
-      vertical: locked ? (this.keys.up ? 1 : 0) - (this.keys.down ? 1 : 0) : 0,
-      flying: locked,
+      forward: active ? (this.keys.forward ? 1 : 0) - (this.keys.back ? 1 : 0) : 0,
+      strafe: active ? (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0) : 0,
+      vertical: active ? (this.keys.up ? 1 : 0) - (this.keys.down ? 1 : 0) : 0,
+      flying: active,
     };
+  }
+
+  /** Virtual touch controls for mobile on-screen Dragonfly flight pad. */
+  public setVirtualFlyKey(
+    key: 'forward' | 'back' | 'left' | 'right' | 'up' | 'down',
+    pressed: boolean,
+  ): void {
+    this.keys[key] = pressed;
+    if (pressed) {
+      if (this.tour) this.stopLineageTour();
+      this.actions.onManualInput?.();
+    }
+  }
+
+  public clearVirtualFlyKeys(): void {
+    this.clearKeys();
+    this.flyLookPointer = null;
+  }
+
+  private hasActiveFlyKeys(): boolean {
+    return (
+      this.keys.forward ||
+      this.keys.back ||
+      this.keys.left ||
+      this.keys.right ||
+      this.keys.up ||
+      this.keys.down
+    );
   }
 
   public get isPointerLocked(): boolean {
@@ -501,8 +575,8 @@ export class CameraRig {
       return;
     }
 
-    // Free-Fly mode (distance-adaptive speed in fractal mode)
-    if (this.pointerLock.isLocked) {
+    // Free-Fly Dragonfly mode (pointer-lock on desktop OR touch D-pad + drag-look on mobile!)
+    if (this.pointerLock.isLocked || this.hasActiveFlyKeys()) {
       const speedScale = this.actions.getFlySpeedScale ? this.actions.getFlySpeedScale() : 1.0;
       const step = this.moveSpeed * speedScale * dt;
       this.camera.getWorldDirection(this.forwardVec);
@@ -518,11 +592,13 @@ export class CameraRig {
       // Keep camera slightly above ground
       if (this.camera.position.y < 2) this.camera.position.y = 2;
 
-      // Live crosshair hover picking (throttled to ~20 Hz)
-      this.flyHoverThrottleAccum += dt;
-      if (this.flyHoverThrottleAccum >= 0.05) {
-        this.flyHoverThrottleAccum = 0;
-        this.actions.onHoverAtNdc(this.centerNdc, window.innerWidth / 2, window.innerHeight / 2);
+      // Live crosshair hover picking when pointer-locked (throttled to ~20 Hz)
+      if (this.pointerLock.isLocked) {
+        this.flyHoverThrottleAccum += dt;
+        if (this.flyHoverThrottleAccum >= 0.05) {
+          this.flyHoverThrottleAccum = 0;
+          this.actions.onHoverAtNdc(this.centerNdc, window.innerWidth / 2, window.innerHeight / 2);
+        }
       }
     }
   }

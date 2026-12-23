@@ -232,6 +232,7 @@ const mobileToolsStatsEl = document.getElementById('mobile-tools-stats') as HTML
 const mView3dBtn = document.getElementById('m-view-3d-btn') as HTMLButtonElement;
 const mView2dBtn = document.getElementById('m-view-2d-btn') as HTMLButtonElement;
 const mModeOrbitBtn = document.getElementById('m-mode-orbit-btn') as HTMLButtonElement;
+const mModeFlyBtn = document.getElementById('m-mode-fly-btn') as HTMLButtonElement;
 const mModeAntBtn = document.getElementById('m-mode-ant-btn') as HTMLButtonElement;
 const mTimeTravelBtn = document.getElementById('m-time-travel-btn') as HTMLButtonElement;
 const mPrunerBtn = document.getElementById('m-pruner-btn') as HTMLButtonElement;
@@ -240,6 +241,13 @@ const mRegenBtn = document.getElementById('m-regen-btn') as HTMLButtonElement;
 const mShareBtn = document.getElementById('m-share-btn') as HTMLButtonElement;
 const questCollapseBtn = document.getElementById('quest-collapse-btn') as HTMLButtonElement;
 const mobileInfoBtn = document.getElementById('mobile-info-btn') as HTMLButtonElement;
+const mobileFlyControlsEl = document.getElementById('mobile-fly-controls') as HTMLDivElement;
+const flyPadUpBtn = document.getElementById('fly-pad-up') as HTMLButtonElement;
+const flyPadDownBtn = document.getElementById('fly-pad-down') as HTMLButtonElement;
+const flyPadLeftBtn = document.getElementById('fly-pad-left') as HTMLButtonElement;
+const flyPadRightBtn = document.getElementById('fly-pad-right') as HTMLButtonElement;
+const flyPadAscendBtn = document.getElementById('fly-pad-ascend') as HTMLButtonElement;
+const flyPadDescendBtn = document.getElementById('fly-pad-descend') as HTMLButtonElement;
 const mobileAntControlsEl = document.getElementById('mobile-ant-controls') as HTMLDivElement;
 const antPadUpBtn = document.getElementById('ant-pad-up') as HTMLButtonElement;
 const antPadDownBtn = document.getElementById('ant-pad-down') as HTMLButtonElement;
@@ -1824,14 +1832,22 @@ const cameraRig = new CameraRig(camera, canvas, {
     modeFlyBtn.classList.toggle('active', mode === 'fly');
     modeAntBtn.classList.toggle('active', mode === 'ant');
     mModeOrbitBtn.classList.toggle('active', mode === 'orbit');
+    mModeFlyBtn.classList.toggle('active', mode === 'fly');
     mModeAntBtn.classList.toggle('active', mode === 'ant');
     document.body.classList.toggle('ant-active', mode === 'ant');
+    document.body.classList.toggle('fly-active', mode === 'fly');
     mobileAntControlsEl.classList.toggle('hidden', mode !== 'ant');
-    flyHintEl.classList.toggle('hidden', mode !== 'fly' || cameraRig.isPointerLocked);
+    mobileFlyControlsEl.classList.toggle('hidden', mode !== 'fly');
+    flyHintEl.classList.toggle('hidden', mode !== 'fly' || cameraRig.isPointerLocked || isTouchDevice());
     antHintEl.classList.toggle('hidden', mode !== 'ant' || isTouchDevice());
     crosshairEl.classList.toggle('visible', mode === 'fly' && cameraRig.isPointerLocked);
     hoverTooltipEl.classList.toggle('crosshair-mode', mode === 'fly');
     dragonflyAvatar.setActive(mode === 'fly');
+    if (mode === 'fly' && (isTouchDevice() || isMobileViewport())) {
+      showToast('Dragonfly Mode — Use D-Pad & Up/Down to fly, drag screen to steer');
+    } else if (mode !== 'fly') {
+      cameraRig.clearVirtualFlyKeys();
+    }
 
     if (mode === 'ant') {
       clearHover();
@@ -3131,6 +3147,12 @@ mModeOrbitBtn.addEventListener('click', () => {
   cameraRig.setMode('orbit');
   closeAllMobileSheets();
 });
+mModeFlyBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  if (questGame.active) stopSpeciesHunt();
+  cameraRig.setMode('fly', false);
+  closeAllMobileSheets();
+});
 mModeAntBtn.addEventListener('click', () => {
   if (tree2d.isActive()) setViewDimension('3d');
   cameraRig.setMode('ant');
@@ -3200,6 +3222,38 @@ antPadBaseBtn.addEventListener('click', () => {
   }
   antController.spawnAtTreeBase();
 });
+
+// Mobile On-Screen Dragonfly Touch Flight Controls
+function bindFlyHoldPad(
+  btn: HTMLButtonElement,
+  key: 'forward' | 'back' | 'left' | 'right' | 'up' | 'down',
+): void {
+  const press = (e: PointerEvent) => {
+    e.preventDefault();
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    btn.classList.add('pressed');
+    cameraRig.setVirtualFlyKey(key, true);
+  };
+  const release = () => {
+    btn.classList.remove('pressed');
+    cameraRig.setVirtualFlyKey(key, false);
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+}
+
+bindFlyHoldPad(flyPadUpBtn, 'forward');
+bindFlyHoldPad(flyPadDownBtn, 'back');
+bindFlyHoldPad(flyPadLeftBtn, 'left');
+bindFlyHoldPad(flyPadRightBtn, 'right');
+bindFlyHoldPad(flyPadAscendBtn, 'up');
+bindFlyHoldPad(flyPadDescendBtn, 'down');
 
 view3dBtn.addEventListener('click', () => setViewDimension('3d'));
 view2dBtn.addEventListener('click', () => setViewDimension('2d'));

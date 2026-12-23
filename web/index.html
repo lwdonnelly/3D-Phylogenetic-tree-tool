@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#09101d" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <title>3D Phylogenetic Tree Explorer</title>
@@ -32,18 +32,21 @@
       <!-- Toast notification -->
       <div id="toast" class="toast hidden"></div>
 
+      <!-- Mobile backdrop for open bottom sheets -->
+      <div id="mobile-sheet-backdrop" class="mobile-sheet-backdrop hidden" aria-hidden="true"></div>
+
       <!-- Compact Top Bar -->
       <header class="top-bar hud-glass">
-        <div class="top-group">
+        <div class="top-group top-group-brand">
           <button id="toggle-explorer-btn" class="btn icon-btn" type="button" title="Toggle 2D Clade Explorer">
-            ☰ Explorer
+            <span class="btn-icon" aria-hidden="true">☰</span><span class="btn-label-desktop"> Explorer</span>
           </button>
           <span class="brand">PhyloTree 3D</span>
           <span id="stats-badge" class="badge">Loading…</span>
           <span id="stream-badge" class="badge stream-badge hidden">Streaming Open Tree…</span>
         </div>
 
-        <div class="top-group">
+        <div class="top-group top-group-primary">
           <select id="dataset-select" aria-label="Dataset">
             <optgroup label="Biology &amp; Evolution">
               <option value="/data/vertebrates.fractal.json">All Vertebrates — 59,190 Species (Time-Calibrated)</option>
@@ -62,36 +65,43 @@
             </optgroup>
           </select>
 
-          <label class="btn" for="tree-upload" title="Upload PhyloXML or Newick file">Load…</label>
+          <label class="btn desktop-top-tool" for="tree-upload" title="Upload PhyloXML or Newick file">Load…</label>
           <input id="tree-upload" type="file" accept=".xml,.phyloxml,.nwk,.newick,.tre,.txt" hidden />
 
-          <div class="segmented" role="group" aria-label="View Mode">
+          <div class="segmented desktop-top-tool" role="group" aria-label="View Mode">
             <button id="view-3d-btn" class="seg-btn active" type="button" title="3D Tree View">3D</button>
             <button id="view-2d-btn" class="seg-btn" type="button" title="Interactive 2D Phylogram &amp; Radial Tree View">2D</button>
           </div>
 
-          <div class="segmented" role="group" aria-label="Camera Mode">
+          <div class="segmented desktop-top-tool" role="group" aria-label="Camera Mode">
             <button id="mode-orbit-btn" class="seg-btn active" type="button" title="Orbit camera (V)">Orbit</button>
             <button id="mode-fly-btn" class="seg-btn" type="button" title="Free-fly camera (V)">Free-Fly</button>
             <button id="mode-ant-btn" class="seg-btn" type="button" title="Crawl up the tree as an ant (V)">Ant</button>
           </div>
 
           <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play Daily PhyloWordle, Ant Hunt, or 3D Metazooa Guessing!">
-            Species Hunt
+            <span class="btn-label-full">Species Hunt</span><span class="btn-label-short">Hunt</span>
           </button>
 
-          <button id="open-pruner-btn" class="btn" type="button" title="Build a custom pruned tree connecting your favorite species or words">
+          <button id="open-pruner-btn" class="btn desktop-top-tool" type="button" title="Build a custom pruned tree connecting your favorite species or words">
             Custom Tree
           </button>
           <button id="restore-full-tree-btn" class="btn btn-accent hidden" type="button" title="Return to the full dataset tree">
             Full Tree
           </button>
-          <button id="open-export-btn" class="btn" type="button" title="Export 3D-printable STL or GLB sculpture">
+          <button id="open-export-btn" class="btn desktop-top-tool" type="button" title="Export 3D-printable STL or GLB sculpture">
             Export 3D
           </button>
 
-          <button id="regen-btn" class="btn" type="button" title="New random seed (Q)">Regenerate</button>
-          <button id="share-btn" class="btn" type="button" title="Copy shareable URL with current seed & settings">Share</button>
+          <button id="regen-btn" class="btn desktop-top-tool" type="button" title="New random seed (Q)">Regenerate</button>
+          <button id="share-btn" class="btn desktop-top-tool" type="button" title="Copy shareable URL with current seed & settings">Share</button>
+
+          <button id="mobile-tools-btn" class="btn icon-btn mobile-only" type="button" title="More tools &amp; modes" aria-label="Tools menu">
+            ⋯
+          </button>
+          <button id="mobile-panel-btn" class="btn icon-btn mobile-only" type="button" title="Info &amp; Settings" aria-label="Info and settings">
+            ⚙
+          </button>
         </div>
 
         <div class="top-group search-group">
@@ -104,11 +114,46 @@
             />
             <ul id="search-results" class="search-results hidden"></ul>
           </div>
-          <button id="toggle-drawer-btn" class="btn icon-btn active" type="button" title="Toggle Info & Settings Drawer">
+          <button id="toggle-drawer-btn" class="btn icon-btn active desktop-top-tool" type="button" title="Toggle Info & Settings Drawer">
             ⚙ Panel
           </button>
         </div>
       </header>
+
+      <!-- Mobile Tools Bottom Sheet (all desktop toolbar actions, 1 tap away) -->
+      <aside id="mobile-tools-sheet" class="mobile-tools-sheet hud-glass collapsed" aria-label="Tools and Modes">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="drawer-header">
+          <h2>Tools &amp; Modes</h2>
+          <button id="close-mobile-tools-btn" class="icon-close" type="button" aria-label="Close Tools">&times;</button>
+        </div>
+        <div id="mobile-tools-stats" class="drawer-sub">59,190 species</div>
+
+        <div class="mobile-tools-row">
+          <span class="mobile-tools-label">View</span>
+          <div class="segmented" role="group" aria-label="Mobile View Mode">
+            <button id="m-view-3d-btn" class="seg-btn active" type="button">3D Tree</button>
+            <button id="m-view-2d-btn" class="seg-btn" type="button">2D Tree</button>
+          </div>
+        </div>
+
+        <div class="mobile-tools-row">
+          <span class="mobile-tools-label">Camera</span>
+          <div class="segmented" role="group" aria-label="Mobile Camera Mode">
+            <button id="m-mode-orbit-btn" class="seg-btn active" type="button">Orbit</button>
+            <button id="m-mode-ant-btn" class="seg-btn" type="button">🐜 Ant Crawl</button>
+          </div>
+        </div>
+
+        <div class="mobile-tools-grid">
+          <button id="m-time-travel-btn" class="btn" type="button">⏳ Time Travel</button>
+          <button id="m-pruner-btn" class="btn" type="button">✂️ Custom Tree</button>
+          <button id="m-export-btn" class="btn" type="button">🧊 Export STL/GLB</button>
+          <label class="btn" for="tree-upload">📂 Load File…</label>
+          <button id="m-regen-btn" class="btn" type="button">🎲 Regenerate</button>
+          <button id="m-share-btn" class="btn" type="button">🔗 Share Link</button>
+        </div>
+      </aside>
 
       <!-- Fractal Zoom Breadcrumb & Scale Bar (shown in Fractal Zoom mode) -->
       <div id="fractal-bar" class="fractal-bar hud-glass hidden">
@@ -192,9 +237,12 @@
               <option value="iconic">Iconic</option>
               <option value="all">All</option>
             </select>
+            <button id="quest-collapse-btn" class="icon-close mobile-only" type="button" title="Minimize / Expand game card" aria-label="Toggle compact game view">▾</button>
             <button id="quest-close-btn" class="icon-close" type="button" title="End Hunt">&times;</button>
           </div>
         </div>
+
+        <div id="quest-collapsible-body" class="quest-collapsible-body">
 
         <div class="segmented quest-mode-seg" role="group" aria-label="Game Mode">
           <button id="quest-mode-ant" class="seg-btn active" type="button" title="Climb the tree as an ant">🐜 Ant Crawl</button>
@@ -250,6 +298,7 @@
           <button id="quest-hint-btn" class="btn btn-accent" type="button" title="Highlight the right fork (H)">Hint (H)</button>
           <button id="quest-new-btn" class="btn" type="button" title="Pick a different target">New Target</button>
           <button id="quest-base-btn" class="btn" type="button" title="Return ant to base (R)">Base (R)</button>
+        </div>
         </div>
       </aside>
 
@@ -359,6 +408,7 @@
 
       <!-- Left Drawer: Synced 2D Clade Explorer -->
       <aside id="explorer-drawer" class="side-drawer left-drawer hud-glass collapsed">
+        <div class="sheet-handle mobile-only" aria-hidden="true"></div>
         <div class="drawer-header">
           <h2>Clade Explorer</h2>
           <button id="close-explorer-btn" class="icon-close" type="button" aria-label="Close Explorer">&times;</button>
@@ -376,6 +426,7 @@
 
       <!-- Right Drawer: Info / MRCA + Tree & Sky Controls -->
       <aside id="right-drawer" class="side-drawer right-drawer hud-glass">
+        <div class="sheet-handle mobile-only" aria-hidden="true"></div>
         <div class="drawer-tabs">
           <button id="tab-info-btn" class="tab-btn active" type="button">Info &amp; MRCA</button>
           <button id="tab-controls-btn" class="tab-btn" type="button">Tree &amp; Sky</button>
@@ -514,6 +565,20 @@
         </div>
       </aside>
 
+      <!-- Mobile On-Screen Ant Touch Controls (shown in Ant Mode on touch/mobile screens) -->
+      <div id="mobile-ant-controls" class="mobile-ant-controls hidden" aria-label="Ant Touch Controls">
+        <div class="ant-dpad">
+          <button id="ant-pad-up" class="ant-pad-btn ant-pad-up" type="button" aria-label="Crawl Forward">▲</button>
+          <button id="ant-pad-left" class="ant-pad-btn ant-pad-left" type="button" aria-label="Steer Left">◀</button>
+          <button id="ant-pad-right" class="ant-pad-btn ant-pad-right" type="button" aria-label="Steer Right">▶</button>
+          <button id="ant-pad-down" class="ant-pad-btn ant-pad-down" type="button" aria-label="Crawl Back">▼</button>
+        </div>
+        <div class="ant-action-pads">
+          <button id="ant-pad-sprint" class="ant-pad-action" type="button" aria-label="Sprint">⚡ Sprint</button>
+          <button id="ant-pad-base" class="ant-pad-action" type="button" aria-label="Return to Base">🏠 Base</button>
+        </div>
+      </div>
+
       <!-- Upcoming Fork Compass (shown in Ant Mode when approaching a branch split) -->
       <div id="ant-fork-bar" class="ant-fork-bar hud-glass hidden">
         <span class="fork-label">Fork ahead:</span>
@@ -540,6 +605,9 @@
           <div id="clade-lineage" class="clade-lineage"></div>
         </div>
         <div id="selection-actions" class="selection-actions hidden">
+          <button id="mobile-info-btn" class="btn btn-accent mobile-only" type="button" title="Open Wikipedia Info &amp; MRCA">
+            Info
+          </button>
           <button id="dive-btn" class="btn btn-accent hidden" type="button" title="Dive smoothly down the fractal into this clade">
             Dive In
           </button>

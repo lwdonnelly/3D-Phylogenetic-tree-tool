@@ -218,6 +218,75 @@ const tabControlsBtn = document.getElementById('tab-controls-btn') as HTMLButton
 const tabInfoEl = document.getElementById('tab-info') as HTMLDivElement;
 const tabControlsEl = document.getElementById('tab-controls') as HTMLDivElement;
 
+// Mobile sheets, compact controls & Ant Touch Gamepad
+const mobileSheetBackdropEl = document.getElementById('mobile-sheet-backdrop') as HTMLDivElement;
+const mobileToolsBtn = document.getElementById('mobile-tools-btn') as HTMLButtonElement;
+const mobilePanelBtn = document.getElementById('mobile-panel-btn') as HTMLButtonElement;
+const mobileToolsSheetEl = document.getElementById('mobile-tools-sheet') as HTMLElement;
+const closeMobileToolsBtn = document.getElementById('close-mobile-tools-btn') as HTMLButtonElement;
+const mobileToolsStatsEl = document.getElementById('mobile-tools-stats') as HTMLDivElement;
+const mView3dBtn = document.getElementById('m-view-3d-btn') as HTMLButtonElement;
+const mView2dBtn = document.getElementById('m-view-2d-btn') as HTMLButtonElement;
+const mModeOrbitBtn = document.getElementById('m-mode-orbit-btn') as HTMLButtonElement;
+const mModeAntBtn = document.getElementById('m-mode-ant-btn') as HTMLButtonElement;
+const mTimeTravelBtn = document.getElementById('m-time-travel-btn') as HTMLButtonElement;
+const mPrunerBtn = document.getElementById('m-pruner-btn') as HTMLButtonElement;
+const mExportBtn = document.getElementById('m-export-btn') as HTMLButtonElement;
+const mRegenBtn = document.getElementById('m-regen-btn') as HTMLButtonElement;
+const mShareBtn = document.getElementById('m-share-btn') as HTMLButtonElement;
+const questCollapseBtn = document.getElementById('quest-collapse-btn') as HTMLButtonElement;
+const mobileInfoBtn = document.getElementById('mobile-info-btn') as HTMLButtonElement;
+const mobileAntControlsEl = document.getElementById('mobile-ant-controls') as HTMLDivElement;
+const antPadUpBtn = document.getElementById('ant-pad-up') as HTMLButtonElement;
+const antPadDownBtn = document.getElementById('ant-pad-down') as HTMLButtonElement;
+const antPadLeftBtn = document.getElementById('ant-pad-left') as HTMLButtonElement;
+const antPadRightBtn = document.getElementById('ant-pad-right') as HTMLButtonElement;
+const antPadSprintBtn = document.getElementById('ant-pad-sprint') as HTMLButtonElement;
+const antPadBaseBtn = document.getElementById('ant-pad-base') as HTMLButtonElement;
+
+function isMobileViewport(): boolean {
+  return window.innerWidth <= 820;
+}
+
+function isTouchDevice(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+}
+
+function syncMobileBackdrop(): void {
+  if (!isMobileViewport()) {
+    mobileSheetBackdropEl.classList.add('hidden');
+    return;
+  }
+  const anyOpen =
+    !explorerDrawer.classList.contains('collapsed') ||
+    !rightDrawer.classList.contains('collapsed') ||
+    !mobileToolsSheetEl.classList.contains('collapsed');
+  mobileSheetBackdropEl.classList.toggle('hidden', !anyOpen);
+}
+
+function closeAllMobileSheets(except?: 'explorer' | 'right' | 'tools'): void {
+  if (except !== 'explorer') {
+    explorerDrawer.classList.add('collapsed');
+    toggleExplorerBtn.classList.remove('active');
+  }
+  if (except !== 'right') {
+    rightDrawer.classList.add('collapsed');
+    toggleDrawerBtn.classList.remove('active');
+    mobilePanelBtn.classList.remove('active');
+  }
+  if (except !== 'tools') {
+    mobileToolsSheetEl.classList.add('collapsed');
+    mobileToolsBtn.classList.remove('active');
+  }
+  syncMobileBackdrop();
+}
+
+// Start with Info/Settings drawer collapsed on narrow mobile screens so the 3D tree is unobstructed!
+if (isMobileViewport()) {
+  rightDrawer.classList.add('collapsed');
+  toggleDrawerBtn.classList.remove('active');
+}
+
 const wikiCardEl = document.getElementById('wiki-card') as HTMLDivElement;
 const wikiSourcePillEl = document.getElementById('wiki-source-pill') as HTMLDivElement;
 const wikiSourceTextEl = document.getElementById('wiki-source-text') as HTMLSpanElement;
@@ -478,6 +547,7 @@ const explorer = new CladeExplorer(explorerTreeEl, explorerFilter, {
   onSelectClade: (clade, fly) => {
     selectClade(clade);
     if (fly) {
+      if (isMobileViewport()) closeAllMobileSheets();
       if (tree2d.isActive()) tree2d.centerOnNode(clade.id);
       else jumpToClade(clade);
     }
@@ -487,6 +557,7 @@ const explorer = new CladeExplorer(explorerTreeEl, explorerFilter, {
   onSelectFractalNode: (nodeId, dive) => {
     selectFractalNode(nodeId);
     if (dive) {
+      if (isMobileViewport()) closeAllMobileSheets();
       if (tree2d.isActive()) tree2d.revealFractalNode(nodeId, true);
       else fractalEngine?.startDiveToNode(nodeId);
     }
@@ -562,6 +633,8 @@ function setViewDimension(dim: '3d' | '2d'): void {
   const to2d = dim === '2d';
   view3dBtn.classList.toggle('active', !to2d);
   view2dBtn.classList.toggle('active', to2d);
+  mView3dBtn.classList.toggle('active', !to2d);
+  mView2dBtn.classList.toggle('active', to2d);
 
   if (to2d) {
     cameraRig.stopLineageTour();
@@ -1005,6 +1078,7 @@ function startSpeciesHunt(overrideTargetName?: string): void {
 
 function applyQuestPlayModeUi(mode: QuestPlayMode): void {
   questGame.playMode = mode;
+  document.body.classList.toggle('quest-mode-guess', mode === 'guess');
   questModeAntBtn.classList.toggle('active', mode === 'ant');
   questModeGuessBtn.classList.toggle('active', mode === 'guess');
   questAntSectionEl.classList.toggle('hidden', mode !== 'ant');
@@ -1152,6 +1226,12 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
   fractalEngine?.setGuessHighlights([], null, null);
 
   questGame.startRound(target);
+  document.body.classList.add('quest-active');
+  questCardEl.classList.remove('quest-compact');
+  questCollapseBtn.textContent = '▾';
+  if (isMobileViewport()) {
+    closeAllMobileSheets();
+  }
   questVictoryEl.classList.add('hidden');
   questCardEl.classList.remove('hidden');
   startQuestBtn.classList.add('active');
@@ -1250,6 +1330,9 @@ function stopSpeciesHunt(): void {
   questGhostBannerEl.classList.add('hidden');
   metazooaGame.reset();
   questGame.stop();
+  document.body.classList.remove('quest-active', 'quest-mode-guess');
+  questCardEl.classList.remove('quest-compact');
+  questCollapseBtn.textContent = '▾';
   questCardEl.classList.add('hidden');
   questVictoryEl.classList.add('hidden');
   startQuestBtn.classList.remove('active');
@@ -1462,8 +1545,12 @@ const cameraRig = new CameraRig(camera, canvas, {
     modeOrbitBtn.classList.toggle('active', mode === 'orbit');
     modeFlyBtn.classList.toggle('active', mode === 'fly');
     modeAntBtn.classList.toggle('active', mode === 'ant');
+    mModeOrbitBtn.classList.toggle('active', mode === 'orbit');
+    mModeAntBtn.classList.toggle('active', mode === 'ant');
+    document.body.classList.toggle('ant-active', mode === 'ant');
+    mobileAntControlsEl.classList.toggle('hidden', mode !== 'ant');
     flyHintEl.classList.toggle('hidden', mode !== 'fly' || cameraRig.isPointerLocked);
-    antHintEl.classList.toggle('hidden', mode !== 'ant');
+    antHintEl.classList.toggle('hidden', mode !== 'ant' || isTouchDevice());
     crosshairEl.classList.toggle('visible', mode === 'fly' && cameraRig.isPointerLocked);
     hoverTooltipEl.classList.toggle('crosshair-mode', mode === 'fly');
 
@@ -1475,8 +1562,13 @@ const cameraRig = new CameraRig(camera, canvas, {
       }
       syncAntAdapter();
       antController.setActive(true);
-      showToast('Ant Mode — W/S crawl, A/D steer, 1–5 highlight path');
+      showToast(
+        isTouchDevice() || isMobileViewport()
+          ? 'Ant Mode — Use D-Pad to crawl, drag screen to look, pinch to zoom'
+          : 'Ant Mode — W/S crawl, A/D steer, 1–5 highlight path',
+      );
     } else {
+      antController.clearVirtualKeys();
       antController.setActive(false);
       if (questGame.active && !questGame.won && questGame.playMode === 'ant') stopSpeciesHunt();
     }
@@ -2489,6 +2581,7 @@ function updateClassicStats(): void {
   const leaves = countLeaves(currentRootClade);
   const depth = getMaxDepth(currentRootClade);
   statsBadge.textContent = `${leaves} species · depth ${depth}`;
+  mobileToolsStatsEl.textContent = statsBadge.textContent;
 }
 
 // Dataset Loaders (Fractal JSON, Live Open Tree API & Classic PhyloXML/Newick)
@@ -2565,6 +2658,7 @@ function loadFractalDatasetData(data: FractalTreeData): void {
             ? 'Molecular Ma'
             : 'Time-Calibrated';
   statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
+  mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);
 
   tree2d.setUnitLabel(fractalData.unitLabel);
@@ -2673,35 +2767,152 @@ async function loadDatasetUrl(url: string): Promise<void> {
 
 // Drawer helpers
 function openRightTab(tab: 'info' | 'controls'): void {
+  if (isMobileViewport()) {
+    closeAllMobileSheets('right');
+  }
   rightDrawer.classList.remove('collapsed');
   toggleDrawerBtn.classList.add('active');
+  mobilePanelBtn.classList.add('active');
   const isInfo = tab === 'info';
   tabInfoBtn.classList.toggle('active', isInfo);
   tabControlsBtn.classList.toggle('active', !isInfo);
   tabInfoEl.classList.toggle('hidden', !isInfo);
   tabControlsEl.classList.toggle('hidden', isInfo);
+  syncMobileBackdrop();
 }
 
 // HUD Event Listeners
 toggleExplorerBtn.addEventListener('click', () => {
+  const willOpen = explorerDrawer.classList.contains('collapsed');
+  if (willOpen && isMobileViewport()) closeAllMobileSheets('explorer');
   const collapsed = explorerDrawer.classList.toggle('collapsed');
   toggleExplorerBtn.classList.toggle('active', !collapsed);
+  syncMobileBackdrop();
 });
 closeExplorerBtn.addEventListener('click', () => {
   explorerDrawer.classList.add('collapsed');
   toggleExplorerBtn.classList.remove('active');
+  syncMobileBackdrop();
 });
 
-toggleDrawerBtn.addEventListener('click', () => {
+function toggleRightPanel(): void {
+  const willOpen = rightDrawer.classList.contains('collapsed');
+  if (willOpen && isMobileViewport()) closeAllMobileSheets('right');
   const collapsed = rightDrawer.classList.toggle('collapsed');
   toggleDrawerBtn.classList.toggle('active', !collapsed);
-});
+  mobilePanelBtn.classList.toggle('active', !collapsed);
+  syncMobileBackdrop();
+}
+
+toggleDrawerBtn.addEventListener('click', toggleRightPanel);
+mobilePanelBtn.addEventListener('click', toggleRightPanel);
 closeRightBtn.addEventListener('click', () => {
   rightDrawer.classList.add('collapsed');
   toggleDrawerBtn.classList.remove('active');
+  mobilePanelBtn.classList.remove('active');
+  syncMobileBackdrop();
 });
 tabInfoBtn.addEventListener('click', () => openRightTab('info'));
 tabControlsBtn.addEventListener('click', () => openRightTab('controls'));
+mobileInfoBtn.addEventListener('click', () => openRightTab('info'));
+
+// Mobile Tools Sheet & Backdrop
+mobileToolsBtn.addEventListener('click', () => {
+  const willOpen = mobileToolsSheetEl.classList.contains('collapsed');
+  if (willOpen) closeAllMobileSheets('tools');
+  const collapsed = mobileToolsSheetEl.classList.toggle('collapsed');
+  mobileToolsBtn.classList.toggle('active', !collapsed);
+  syncMobileBackdrop();
+});
+closeMobileToolsBtn.addEventListener('click', () => {
+  mobileToolsSheetEl.classList.add('collapsed');
+  mobileToolsBtn.classList.remove('active');
+  syncMobileBackdrop();
+});
+mobileSheetBackdropEl.addEventListener('click', () => closeAllMobileSheets());
+
+mView3dBtn.addEventListener('click', () => {
+  setViewDimension('3d');
+  closeAllMobileSheets();
+});
+mView2dBtn.addEventListener('click', () => {
+  setViewDimension('2d');
+  closeAllMobileSheets();
+});
+mModeOrbitBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  cameraRig.setMode('orbit');
+  closeAllMobileSheets();
+});
+mModeAntBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  cameraRig.setMode('ant');
+  closeAllMobileSheets();
+});
+mTimeTravelBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  timeTravelToggleBtn.click();
+});
+mPrunerBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  openPrunerBtn.click();
+});
+mExportBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  openExportBtn.click();
+});
+mRegenBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  regenBtn.click();
+});
+mShareBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  shareBtn.click();
+});
+
+// Collapsible Quest Card on mobile so players can inspect the full 3D tree anytime
+questCollapseBtn.addEventListener('click', () => {
+  const compact = questCardEl.classList.toggle('quest-compact');
+  questCollapseBtn.textContent = compact ? '▴' : '▾';
+});
+
+// Mobile On-Screen Ant Touch Controls
+function bindAntHoldPad(
+  btn: HTMLButtonElement,
+  key: 'forward' | 'back' | 'left' | 'right' | 'sprint',
+): void {
+  const press = (e: PointerEvent) => {
+    e.preventDefault();
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    btn.classList.add('pressed');
+    antController.setVirtualKey(key, true);
+  };
+  const release = () => {
+    btn.classList.remove('pressed');
+    antController.setVirtualKey(key, false);
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+}
+
+bindAntHoldPad(antPadUpBtn, 'forward');
+bindAntHoldPad(antPadDownBtn, 'back');
+bindAntHoldPad(antPadLeftBtn, 'left');
+bindAntHoldPad(antPadRightBtn, 'right');
+bindAntHoldPad(antPadSprintBtn, 'sprint');
+antPadBaseBtn.addEventListener('click', () => {
+  if (!antController.isActive()) return;
+  if (fractalEngine && fractalEngine.getZoomDepth() > 0) {
+    fractalEngine.resetToRoot();
+  }
+  antController.spawnAtTreeBase();
+});
 
 view3dBtn.addEventListener('click', () => setViewDimension('3d'));
 view2dBtn.addEventListener('click', () => setViewDimension('2d'));
@@ -3859,6 +4070,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   tree2d.resize();
+  syncMobileBackdrop();
 });
 
 const topBarEl = document.querySelector('.top-bar');

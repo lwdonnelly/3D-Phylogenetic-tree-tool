@@ -23,17 +23,22 @@ body,
 #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0b1320;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--text-primary);
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #scene {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .scene-2d {
@@ -44,6 +49,7 @@ body,
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 .hidden {
@@ -2018,4 +2024,687 @@ kbd {
   flex: 1;
   padding: 8px 12px;
   font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Mobile UI, Bottom Sheets, Collapsible Quest Card & Ant Touch Gamepad
+   ========================================================================== */
+
+.mobile-only {
+  display: none !important;
+}
+
+.btn-label-short {
+  display: none;
+}
+
+.quest-collapsible-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quest-card.quest-compact .quest-collapsible-body {
+  display: none;
+}
+
+.mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  background: rgba(5, 10, 20, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+.sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.42);
+  margin: 0 auto 6px;
+  flex-shrink: 0;
+}
+
+.mobile-tools-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 26;
+  padding: 10px 14px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  border-radius: 18px 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 78dvh;
+  overflow-y: auto;
+  transform: translateY(0);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mobile-tools-sheet.collapsed {
+  transform: translateY(108%);
+  pointer-events: none;
+}
+
+.mobile-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-tools-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.mobile-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mobile-tools-grid .btn {
+  min-height: 42px;
+  font-size: 13px;
+  justify-content: center;
+}
+
+/* Mobile On-Screen Ant Touch Controls (hidden on desktop mouse devices) */
+.mobile-ant-controls {
+  display: none;
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  z-index: 21;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.ant-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(3, 48px);
+  gap: 5px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.ant-pad-btn {
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(13, 20, 32, 0.78);
+  color: #e2e8f0;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.ant-pad-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ant-pad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.ant-pad-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.ant-pad-down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.ant-action-pads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.ant-pad-action {
+  min-width: 82px;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(13, 20, 32, 0.8);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.ant-pad-btn.pressed,
+.ant-pad-action.pressed {
+  background: rgba(56, 189, 248, 0.42);
+  border-color: rgba(125, 211, 252, 0.9);
+  color: #ffffff;
+  transform: scale(0.95);
+}
+
+/* Show on-screen Ant Touch Controls on mobile widths OR coarse touch devices */
+@media (max-width: 900px), (pointer: coarse) {
+  .mobile-ant-controls:not(.hidden) {
+    display: flex;
+  }
+}
+
+/* Hide hover tooltips & desktop keyboard shortcuts on touch-only devices */
+@media (hover: none) {
+  .hover-tooltip {
+    display: none !important;
+  }
+  .keybinds-box {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   Mobile & Narrow Tablet Responsive Layout (<= 820px)
+   ========================================================================== */
+@media (max-width: 820px) {
+  .mobile-only {
+    display: inline-flex !important;
+  }
+
+  .sheet-handle.mobile-only {
+    display: block !important;
+  }
+
+  .desktop-top-tool,
+  .brand,
+  #stats-badge,
+  .btn-label-desktop,
+  .btn-label-full {
+    display: none !important;
+  }
+
+  .btn-label-short {
+    display: inline;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing inputs */
+  input[type="search"],
+  input[type="text"],
+  input[type="number"],
+  select {
+    font-size: 16px;
+  }
+
+  /* Compact 2-Row Mobile Top Bar (strictly 2 rows: ~88px total height!) */
+  .top-bar {
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: 8px;
+    right: 8px;
+    z-index: 27;
+    padding: 6px 8px;
+    gap: 6px;
+    border-radius: 12px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .top-group-brand {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 4px;
+  }
+
+  .top-group-primary {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    gap: 5px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+
+  .top-group.search-group {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    gap: 6px;
+  }
+
+  #dataset-select {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    max-width: none;
+    height: 36px;
+    padding: 4px 6px;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .top-bar .btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+  }
+
+  .top-bar .icon-btn {
+    min-width: 36px;
+    padding: 5px 7px;
+  }
+
+  .search-wrap {
+    width: 100%;
+    flex: 1;
+  }
+
+  #clade-search {
+    height: 36px;
+    padding: 4px 10px;
+  }
+
+  .search-results {
+    max-height: 44dvh;
+  }
+
+  .search-results li {
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
+
+  /* Compact horizontally-scrollable Fractal & 2D Zoom Strip */
+  .fractal-bar {
+    top: calc(var(--top-bar-height, 92px) + env(safe-area-inset-top, 0px) + 12px);
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    min-width: 0;
+    border-radius: 10px;
+    padding: 4px 8px;
+    gap: 6px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .fractal-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fractal-bar > * {
+    flex-shrink: 0;
+  }
+
+  #fractal-live-badge {
+    display: none;
+  }
+
+  /* Toast positioned cleanly and non-blocking */
+  .toast {
+    top: calc(var(--top-bar-height, 88px) + env(safe-area-inset-top, 0px) + 48px);
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    font-size: 12px;
+    padding: 7px 13px;
+    pointer-events: none;
+  }
+
+  /* During Ant Crawl, keep toast clear of the top quest card */
+  body.quest-active:not(.quest-mode-guess) .toast {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 180px);
+  }
+
+  /* Side Drawers become Native Bottom Sheets */
+  .side-drawer {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 76dvh;
+    border-radius: 18px 18px 0 0;
+    z-index: 25;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    transform: translateY(0);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .side-drawer.left-drawer,
+  .side-drawer.right-drawer {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+  }
+
+  .side-drawer.collapsed,
+  .side-drawer.left-drawer.collapsed,
+  .side-drawer.right-drawer.collapsed {
+    transform: translateY(108%);
+    pointer-events: none;
+  }
+
+  .icon-close {
+    min-width: 34px;
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .drawer-tabs .tab-btn {
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+
+  /* Slim Bottom Selection Bar (hidden during Ant Mode & Species Hunt to keep canvas wide open) */
+  .bottom-bar {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    padding: 8px 10px;
+    border-radius: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    max-width: none;
+    transform: none;
+  }
+
+  body.quest-active .bottom-bar,
+  body.ant-active .bottom-bar {
+    display: none !important;
+  }
+
+  .selection-main {
+    min-width: 0;
+  }
+
+  .clade-name {
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .clade-meta {
+    font-size: 11px;
+  }
+
+  .clade-lineage {
+    display: none;
+  }
+
+  .selection-actions {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .selection-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .selection-actions .btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+
+  /* Species Hunt / 3D Guess Mobile Card */
+  .quest-card {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    padding: 9px 10px;
+    gap: 7px;
+    z-index: 22;
+  }
+
+  /* In 3D Guess mode: dock at bottom so upper half of screen shows the 3D tree unobstructed */
+  body.quest-mode-guess .quest-card {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    max-height: 50dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  body.quest-mode-guess .quest-card.quest-compact {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* In Ant Crawl mode: dock compactly near top so lower 65% stays free for ant + D-Pad */
+  body.quest-active:not(.quest-mode-guess) .quest-card {
+    top: calc(var(--top-bar-height, 92px) + env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto;
+    max-height: 38dvh;
+    overflow-y: auto;
+  }
+
+  /* Hide Fractal bar when Quest Card is open at top to prevent double stacking */
+  body.quest-active:not(.quest-mode-guess) .fractal-bar {
+    display: none !important;
+  }
+
+  .quest-header {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .quest-title-group {
+    min-width: 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .quest-kicker {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .quest-streak-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+
+  .quest-header-actions {
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  .quest-diff-select {
+    font-size: 12px !important;
+    padding: 3px 5px;
+    max-width: 106px;
+  }
+
+  .quest-thumb {
+    width: 44px;
+    height: 44px;
+  }
+
+  .quest-common-name {
+    font-size: 13.5px;
+  }
+
+  .quest-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .quest-actions .btn {
+    min-height: 36px;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+
+  .guess-input-wrap input[type="search"] {
+    min-height: 38px;
+    font-size: 16px;
+  }
+
+  .guess-history {
+    max-height: 150px;
+  }
+
+  .guess-row {
+    padding: 8px 9px;
+    font-size: 12px;
+  }
+
+  /* Ant Fork Compass sits cleanly above the on-screen D-Pad */
+  .ant-fork-bar {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 174px);
+    transform: none;
+    max-width: none;
+    padding: 6px 8px;
+    border-radius: 10px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .ant-fork-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ant-fork-bar .fork-label {
+    flex-shrink: 0;
+    font-size: 10.5px;
+  }
+
+  .fork-options {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .fork-btn {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+
+  /* Victory Modal fits comfortably with scroll on small phones */
+  .quest-victory {
+    top: calc(var(--top-bar-height, 92px) + env(safe-area-inset-top, 0px) + 10px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100dvh - var(--top-bar-height, 92px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 20px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .victory-card {
+    width: 100%;
+    padding: 12px;
+  }
+
+  .victory-player-input {
+    width: 92px;
+    min-height: 32px;
+  }
+
+  /* Time-Travel Scrubber Bar */
+  .time-travel-bar {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+    transform: none;
+    width: auto;
+    max-width: none;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .time-presets {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+
+  /* Tool Modals (Custom Pruned Tree & STL/GLB Export) */
+  .tool-modal {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .tool-modal-card {
+    width: 100%;
+    max-width: none;
+    max-height: 86dvh;
+    overflow-y: auto;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  }
+
+  /* Tour Banner */
+  .tour-banner {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+    transform: none;
+    max-width: none;
+  }
+
+  /* Hide desktop keyboard hint banners on small screens */
+  .fly-hint {
+    display: none !important;
+  }
+}
+
+/* Very small phones (<= 380px) */
+@media (max-width: 380px) {
+  .ant-dpad {
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 4px;
+  }
+
+  .ant-pad-action {
+    min-width: 74px;
+    min-height: 42px;
+    font-size: 12px;
+  }
 }

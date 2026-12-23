@@ -307,6 +307,9 @@ export class AntController {
   private readonly antWorldRight = new THREE.Vector3(1, 0, 0);
   private currentAntScale = 1.0;
 
+  private readonly antPointers = new Map<number, { x: number; y: number }>();
+  private lastAntPinchDist: number | null = null;
+
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     canvas: HTMLCanvasElement,
@@ -320,13 +323,37 @@ export class AntController {
     window.addEventListener('keyup', this.handleKeyUp);
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (!this.active || e.button !== 0) return;
+      if (!this.active) return;
+      if (e.pointerType === 'touch') {
+        this.antPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.antPointers.size === 2) {
+          const pts = Array.from(this.antPointers.values());
+          this.lastAntPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          this.isDraggingCam = false;
+          return;
+        }
+      }
+      if (e.button !== 0) return;
       this.isDraggingCam = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.active || !this.isDraggingCam) return;
+      if (!this.active) return;
+      if (e.pointerType === 'touch' && this.antPointers.has(e.pointerId)) {
+        this.antPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.antPointers.size === 2) {
+          const pts = Array.from(this.antPointers.values());
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (this.lastAntPinchDist && dist > 1) {
+            const ratio = this.lastAntPinchDist / dist;
+            this.camDist = THREE.MathUtils.clamp(this.camDist * ratio, 9, 95);
+          }
+          this.lastAntPinchDist = dist;
+          return;
+        }
+      }
+      if (!this.isDraggingCam) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
@@ -334,9 +361,17 @@ export class AntController {
       this.camYawOffset -= dx * 0.006;
       this.camPitchOffset = THREE.MathUtils.clamp(this.camPitchOffset + dy * 0.005, 0.18, 1.15);
     });
-    window.addEventListener('pointerup', () => {
-      this.isDraggingCam = false;
-    });
+    const endPointer = (e: PointerEvent) => {
+      this.antPointers.delete(e.pointerId);
+      if (this.antPointers.size < 2) {
+        this.lastAntPinchDist = null;
+      }
+      if (this.antPointers.size === 0) {
+        this.isDraggingCam = false;
+      }
+    };
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
     canvas.addEventListener(
       'wheel',
       (e) => {
@@ -346,6 +381,22 @@ export class AntController {
       },
       { passive: true },
     );
+  }
+
+  /** Virtual touch controls for mobile on-screen Ant D-Pad & Sprint button. */
+  public setVirtualKey(
+    key: 'forward' | 'back' | 'left' | 'right' | 'sprint',
+    pressed: boolean,
+  ): void {
+    this.keys[key] = pressed;
+  }
+
+  public clearVirtualKeys(): void {
+    this.keys.forward = false;
+    this.keys.back = false;
+    this.keys.left = false;
+    this.keys.right = false;
+    this.keys.sprint = false;
   }
 
   public isActive(): boolean {

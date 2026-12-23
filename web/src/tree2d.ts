@@ -1027,8 +1027,28 @@ export class Tree2DView {
   }
 
   private bindEvents(): void {
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let lastPinchDist: number | null = null;
+    let lastPinchMidX = 0;
+    let lastPinchMidY = 0;
+    let wasPinching = false;
+
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!this.active || e.button !== 0) return;
+      if (!this.active) return;
+      if (e.pointerType === 'touch') {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          lastPinchMidX = (pts[0].x + pts[1].x) * 0.5;
+          lastPinchMidY = (pts[0].y + pts[1].y) * 0.5;
+          wasPinching = true;
+          this.dragMoved = true;
+          this.isDragging = false;
+          return;
+        }
+      }
+      if (e.button !== 0) return;
       this.isDragging = true;
       this.dragMoved = false;
       this.dragStartX = e.clientX;
@@ -1040,15 +1060,40 @@ export class Tree2DView {
 
     window.addEventListener('pointermove', (e) => {
       if (!this.active) return;
+      if (e.pointerType === 'touch' && activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          const midX = (pts[0].x + pts[1].x) * 0.5;
+          const midY = (pts[0].y + pts[1].y) * 0.5;
+          if (lastPinchDist && lastPinchDist > 1 && dist > 1) {
+            const factor = dist / lastPinchDist;
+            const nextZoom = Math.max(0.06, Math.min(8.0, this.zoom * factor));
+            const ratio = nextZoom / this.zoom;
+            this.panX = midX - (lastPinchMidX - this.panX) * ratio;
+            this.panY = midY - (lastPinchMidY - this.panY) * ratio;
+            this.zoom = nextZoom;
+            this.requestRender();
+          }
+          lastPinchDist = dist;
+          lastPinchMidX = midX;
+          lastPinchMidY = midY;
+          return;
+        }
+      }
       if (this.isDragging) {
         const dx = e.clientX - this.dragStartX;
         const dy = e.clientY - this.dragStartY;
-        if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
+        const threshold = e.pointerType === 'touch' ? 10 : 4;
+        if (Math.hypot(dx, dy) > threshold) this.dragMoved = true;
         this.panX = this.panStartX + dx;
         this.panY = this.panStartY + dy;
         this.requestRender();
         return;
       }
+
+      if (e.pointerType === 'touch') return;
 
       const hit = this.pickTarget(e.clientX, e.clientY);
       const nextId = hit ? hit.node.id : null;
@@ -1083,11 +1128,23 @@ export class Tree2DView {
       }
     });
 
-    window.addEventListener('pointerup', (e) => {
-      if (!this.active || !this.isDragging) return;
+    const handleEnd = (e: PointerEvent, isCancel: boolean) => {
+      if (e.pointerType === 'touch') {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+        }
+      }
+      if (!this.active || !this.isDragging) {
+        if (activePointers.size === 0) wasPinching = false;
+        return;
+      }
       this.isDragging = false;
       this.canvas.style.cursor = 'grab';
-      if (this.dragMoved) return;
+      if (isCancel || this.dragMoved || wasPinching) {
+        if (activePointers.size === 0) wasPinching = false;
+        return;
+      }
 
       const hit = this.pickTarget(e.clientX, e.clientY);
       if (!hit) return;
@@ -1100,7 +1157,10 @@ export class Tree2DView {
       } else if (hit.node.classicClade) {
         this.callbacks.onSelectClassic(hit.node.classicClade);
       }
-    });
+    };
+
+    window.addEventListener('pointerup', (e) => handleEnd(e, false));
+    window.addEventListener('pointercancel', (e) => handleEnd(e, true));
 
     this.canvas.addEventListener('dblclick', (e) => {
       if (!this.active) return;

@@ -47,7 +47,9 @@ export class CameraRig {
   private softOrbitTarget: THREE.Vector3 | null = null;
   private tour: LineageTour | null = null;
 
-  private pointerDownPos: { x: number; y: number } | null = null;
+  private pointerDownPos: { x: number; y: number; pointerId: number } | null = null;
+  private readonly activeTouchPointers = new Set<number>();
+  private wasMultiTouch = false;
   private readonly ndc = new THREE.Vector2();
   private readonly centerNdc = new THREE.Vector2(0, 0);
   private readonly forwardVec = new THREE.Vector3();
@@ -75,6 +77,10 @@ export class CameraRig {
     this.orbit.minDistance = 2;
     this.orbit.maxPolarAngle = Math.PI * 0.495;
     this.orbit.target.set(0, 65, 0);
+    this.orbit.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
 
     this.pointerLock = new PointerLockControls(camera, canvas);
 
@@ -101,6 +107,14 @@ export class CameraRig {
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouchPointers.add(e.pointerId);
+        if (this.activeTouchPointers.size > 1) {
+          this.wasMultiTouch = true;
+          this.pointerDownPos = null;
+          return;
+        }
+      }
       if (e.button !== 0 || this.mode === 'ant') return;
       if (this.mode === 'fly') {
         if (this.pointerLock.isLocked) {
@@ -109,22 +123,38 @@ export class CameraRig {
           this.pointerLock.lock();
         }
       } else {
-        this.pointerDownPos = { x: e.clientX, y: e.clientY };
+        this.wasMultiTouch = false;
+        this.pointerDownPos = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       }
     });
 
     canvas.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouchPointers.delete(e.pointerId);
+      }
       if (this.mode !== 'orbit' || e.button !== 0 || !this.pointerDownPos) return;
+      if (e.pointerId !== this.pointerDownPos.pointerId || this.wasMultiTouch) {
+        if (this.activeTouchPointers.size === 0) this.wasMultiTouch = false;
+        this.pointerDownPos = null;
+        return;
+      }
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
       this.pointerDownPos = null;
-      if (dist < 6) {
+      const tapThreshold = e.pointerType === 'touch' ? 12 : 6;
+      if (dist < tapThreshold) {
         this.setNdcFromEvent(e);
         this.actions.onPickAtNdc(this.ndc);
       }
     });
 
+    canvas.addEventListener('pointercancel', (e) => {
+      this.activeTouchPointers.delete(e.pointerId);
+      this.pointerDownPos = null;
+      if (this.activeTouchPointers.size === 0) this.wasMultiTouch = false;
+    });
+
     canvas.addEventListener('pointermove', (e) => {
-      if (this.mode !== 'orbit') return;
+      if (this.mode !== 'orbit' || e.pointerType === 'touch') return;
       this.setNdcFromEvent(e);
       this.actions.onHoverAtNdc(this.ndc, e.clientX, e.clientY);
     });

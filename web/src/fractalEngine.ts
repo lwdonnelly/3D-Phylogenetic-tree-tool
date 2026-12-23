@@ -215,11 +215,9 @@ function computeMidControlPoint(
   segLength: number,
   isLeafTwig: boolean,
 ): THREE.Vector3 {
-  // Decisive early separation right out of the fork joint so sibling limbs never fuse visually,
-  // while still sweeping along a smooth organic botanical arc.
-  const blend = isLeafTwig ? 0.48 : 0.54;
+  const blend = isLeafTwig ? 0.24 : 0.30;
   const midDir = startTangent.clone().lerp(targetDir, blend).normalize();
-  return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.46 : 0.44));
+  return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.50 : 0.48));
 }
 
 function buildCurvedTube(
@@ -1187,17 +1185,10 @@ export class FractalTreeEngine {
   }
 
   /**
-   * Computes guaranteed non-overlapping 3D target directions for ALL siblings of `parentId`
-   * simultaneously:
-   * 1. Tilts the parent's *fork axis* gently upward once (instead of crushing individual
-   *    children toward WORLD_UP after fanning, which previously collapsed lower-side siblings
-   *    right into upper-side siblings!).
-   * 2. Places a dominant continuation limb (if any, share > 0.72 on 3+ forks) near the
-   *    fork axis while fanning the remaining side limbs across the full 360° outer cone.
-   * 3. Runs iterative 3D spherical repulsion across all sibling pairs so NO two siblings can
-   *    ever point in nearly the same direction or visually fuse into one branch!
-   *
-   * Strictly intrinsic to (seed, parentId, startFrame orientation) -> 100% fractal scale-invariant!
+   * Computes organic oak-canopy 3D target directions for all siblings of `parentId`
+   * (preserving the sweeping curved canopy around `startFrame.tangent` with gentle
+   * phototropism) followed by a targeted 3D pairwise spherical repulsion pass so
+   * no two siblings ever collapse into the same direction after upward clamping.
    */
   private computeSiblingTargetDirs(
     parentId: number,
@@ -1211,80 +1202,49 @@ export class FractalTreeEngine {
     const parentDepth = this.data.depths[parentId];
     const depth = parentDepth + 1;
     const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
-    const grandparentId = this.data.parents[parentId];
-    const parentSibCount = grandparentId >= 0 ? Math.max(1, this.data.getChildCount(grandparentId)) : 1;
-    // Inside crowded multi-way clusters (3+ neighboring clades), tighten descendant cones slightly
-    // so subtrees grow cleanly forward inside their own 3D slice instead of stabbing into cousins!
-    const coneContainment =
-      depth >= 3 && parentSibCount >= 4
-        ? 0.78
-        : depth >= 3 && parentSibCount === 3
-          ? 0.86
-          : 1.0;
 
-    // Single child continuation
     if (count === 1) {
       const childId = siblings[0];
       const isLeaf = this.data.isLeaf(childId);
       const az = hashFloat(this.seed, childId, 21) * Math.PI * 2;
-      const spreadAngle = THREE.MathUtils.degToRad(10 + hashFloat(this.seed, childId, 22) * 12);
+      const spreadAngle = THREE.MathUtils.degToRad(12 + hashFloat(this.seed, childId, 22) * 14);
       const radial = new THREE.Vector3()
         .addScaledVector(startFrame.uAxis, Math.cos(az))
         .addScaledVector(startFrame.vAxis, Math.sin(az));
-      const dir = new THREE.Vector3()
+      const spreadDir = new THREE.Vector3()
         .addScaledVector(startFrame.tangent, Math.cos(spreadAngle))
         .addScaledVector(radial, Math.sin(spreadAngle))
         .normalize();
-      const hardMinY = isLeaf ? 0.0 : 0.24;
+      const liftFloor = isLeaf ? 0.10 : 0.34;
+      const dir =
+        spreadDir.y < liftFloor
+          ? spreadDir
+              .clone()
+              .lerp(WORLD_UP, 0.16 + THREE.MathUtils.clamp((liftFloor - spreadDir.y) / 0.85, 0, 1) * 0.42)
+              .normalize()
+          : spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
+      const hardMinY = isLeaf ? -0.02 : 0.24;
       if (dir.y < hardMinY) {
-        dir.lerp(WORLD_UP, 0.35).normalize();
+        const horizLen = Math.hypot(dir.x, dir.z);
+        const targetHoriz = Math.sqrt(Math.max(0.0001, 1 - hardMinY * hardMinY));
+        if (horizLen > 1e-4) {
+          dir.x = (dir.x / horizLen) * targetHoriz;
+          dir.z = (dir.z / horizLen) * targetHoriz;
+        }
+        dir.y = hardMinY;
+        dir.normalize();
       }
       out.set(childId, dir);
       return out;
     }
 
-    // 1. Lift the shared fork axis gently upward ONCE before fanning children around it
-    const forkAxis = startFrame.tangent.clone().normalize();
-    if (forkAxis.y < 0.56) {
-      const liftAmt = THREE.MathUtils.clamp((0.56 - forkAxis.y) * 0.65, 0.08, 0.42);
-      forkAxis.lerp(WORLD_UP, liftAmt).normalize();
-    } else {
-      forkAxis.lerp(WORLD_UP, 0.04).normalize();
-    }
-
-    // Parallel-transport startFrame.uAxis onto forkAxis for a smooth, deterministic local frame
-    const qAxis = new THREE.Quaternion().setFromUnitVectors(startFrame.tangent, forkAxis);
-    const axisU = startFrame.uAxis.clone().applyQuaternion(qAxis);
-    axisU.addScaledVector(forkAxis, -axisU.dot(forkAxis));
-    if (axisU.lengthSq() < 1e-6) {
-      axisU.set(1, 0, 0).addScaledVector(forkAxis, -forkAxis.x);
-    }
-    axisU.normalize();
-    const axisV = new THREE.Vector3().crossVectors(forkAxis, axisU).normalize();
-
-    // Check if there is a strongly dominant continuation trunk on a 3+ way fork
-    let dominantIdx = -1;
-    if (count >= 3) {
-      let bestShare = 0;
-      for (let i = 0; i < count; i++) {
-        const sid = siblings[i];
-        if (this.data.isLeaf(sid)) continue;
-        const sh = Math.max(1, this.data.leafCounts[sid]) / parentLeaves;
-        if (sh > 0.72 && sh > bestShare) {
-          bestShare = sh;
-          dominantIdx = i;
-        }
-      }
-    }
-
+    // Golden-angle depth twist ensures sequential splits fan organically in 3D
     const goldenTwist = depth * 2.3999632;
-    const baseAz = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
-    const ringCount = dominantIdx >= 0 ? count - 1 : count;
-    const sector = (Math.PI * 2) / Math.max(1, ringCount);
+    const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
+    const sector = (Math.PI * 2) / count;
 
     const dirs: THREE.Vector3[] = new Array(count);
     const minYs: number[] = new Array(count);
-    let ringSlot = 0;
 
     for (let i = 0; i < count; i++) {
       const sid = siblings[i];
@@ -1292,56 +1252,47 @@ export class FractalTreeEngine {
       const myLeaves = Math.max(1, this.data.leafCounts[sid]);
       const share = myLeaves / parentLeaves;
       const isLowerTrunk = depth <= 2 && share > 0.78;
-      minYs[i] = isLeaf ? 0.0 : 0.22;
 
-      let azimuth: number;
-      let spreadDeg: number;
+      // Balanced jitter (±18% of sector) keeps organic variety without letting neighbors collide
+      const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.18;
+      const azimuth = azOffset + i * sector + jitter;
 
-      if (i === dominantIdx) {
-        // Dominant leader continues cleanly near the center of the fork while side limbs fan all 360° around it
-        azimuth = baseAz + hashFloat(this.seed, sid, 23) * Math.PI * 2;
-        spreadDeg = isLowerTrunk
-          ? 7 + hashFloat(this.seed, sid, 24) * 5
-          : 15 + hashFloat(this.seed, sid, 24) * 9;
-      } else {
-        // Tight jitter (±10% of sector) guarantees even 360° spacing without adjacent siblings colliding
-        const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.20;
-        azimuth = baseAz + ringSlot * sector + jitter;
+      // Natural broad oak-tree crown spread around startFrame.tangent:
+      const baseSpread = isLeaf
+        ? 38
+        : isLowerTrunk
+          ? 7
+          : share > 0.80
+            ? 20
+            : share > 0.20
+              ? 44
+              : 48;
+      const spreadVar = isLowerTrunk ? 6 : 15;
+      const spreadAngle = THREE.MathUtils.degToRad(
+        baseSpread + hashFloat(this.seed, sid, 24) * spreadVar,
+      );
 
-        if (count === 2) {
-          if (isLowerTrunk) {
-            spreadDeg = 12 + hashFloat(this.seed, sid, 24) * 7;
-          } else if (share > 0.78) {
-            spreadDeg = 22 + hashFloat(this.seed, sid, 24) * 8;
-          } else if (share < 0.22) {
-            spreadDeg = 52 + hashFloat(this.seed, sid, 24) * 12;
-          } else {
-            spreadDeg = 38 + hashFloat(this.seed, sid, 24) * 12;
-          }
-        } else if (dominantIdx >= 0) {
-          // Outer ring around a central leader: bold outward sweep
-          spreadDeg = (isLeaf ? 48 : 54) + hashFloat(this.seed, sid, 24) * 12;
-        } else {
-          // Balanced 3–5 way fork: wide canopy fan + subtle alternating elevation tiering on 4+ forks
-          const tierOffset = count >= 4 ? (ringSlot % 2 === 0 ? -7 : 8) : 0;
-          const baseSpread = isLeaf ? 42 : count === 3 ? 45 : 51;
-          spreadDeg = baseSpread + tierOffset + hashFloat(this.seed, sid, 24) * 10;
-        }
-        ringSlot++;
-      }
-
-      const spreadRad = THREE.MathUtils.degToRad(spreadDeg * coneContainment);
       const radial = new THREE.Vector3()
-        .addScaledVector(axisU, Math.cos(azimuth))
-        .addScaledVector(axisV, Math.sin(azimuth));
+        .addScaledVector(startFrame.uAxis, Math.cos(azimuth))
+        .addScaledVector(startFrame.vAxis, Math.sin(azimuth));
 
-      const dir = new THREE.Vector3()
-        .addScaledVector(forkAxis, Math.cos(spreadRad))
-        .addScaledVector(radial, Math.sin(spreadRad))
+      const spreadDir = new THREE.Vector3()
+        .addScaledVector(startFrame.tangent, Math.cos(spreadAngle))
+        .addScaledVector(radial, Math.sin(spreadAngle))
         .normalize();
 
-      // Apply soft upward floor before pairwise repulsion
-      const hardMinY = minYs[i];
+      // Gentle phototropism lifting limbs into a rounded upward oak canopy
+      const liftFloor = isLeaf ? 0.10 : 0.34;
+      const dir =
+        spreadDir.y < liftFloor
+          ? spreadDir
+              .clone()
+              .lerp(WORLD_UP, 0.16 + THREE.MathUtils.clamp((liftFloor - spreadDir.y) / 0.85, 0, 1) * 0.42)
+              .normalize()
+          : spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
+
+      const hardMinY = isLeaf ? -0.02 : 0.24;
+      minYs[i] = hardMinY;
       if (dir.y < hardMinY) {
         const horizLen = Math.hypot(dir.x, dir.z);
         const targetHoriz = Math.sqrt(Math.max(0.0001, 1 - hardMinY * hardMinY));
@@ -1355,22 +1306,18 @@ export class FractalTreeEngine {
       dirs[i] = dir;
     }
 
-    // 2. Guaranteed 3D Pairwise Spherical Repulsion Pass:
-    //    Ensures NO two siblings can ever end up pointing the same way after upward clamping!
+    // Targeted 3D pairwise spherical repulsion: only fires when phototropism/clamping
+    // pushed two siblings too close together, leaving the natural oak shape untouched!
     const allLeaves = siblings.every((id) => this.data.isLeaf(id));
     const minAngleDeg = allLeaves
       ? count === 2
-        ? 40
-        : count === 3
-          ? 34
-          : 28
+        ? 34
+        : 26
       : count === 2
-        ? 52
+        ? 44
         : count === 3
-          ? 44
-          : count === 4
-            ? 38
-            : 34;
+          ? 36
+          : 30;
     const minAngleRad = THREE.MathUtils.degToRad(minAngleDeg);
     const maxCos = Math.cos(minAngleRad);
 
@@ -1391,18 +1338,15 @@ export class FractalTreeEngine {
           const curAngle = Math.acos(dot);
           const halfDeficit = (minAngleRad - curAngle) * 0.55;
 
-          // Great-circle separation vector between di and dj
           diff.subVectors(di, dj);
           if (diff.lengthSq() < 1e-6) {
-            // Deterministic fallback axis perpendicular to di if ever collinear
-            const fallbackAz = baseAz + (i * 1.7 + j * 2.9);
+            const fallbackAz = azOffset + (i * 1.7 + j * 2.9);
             diff
-              .copy(axisU)
+              .copy(startFrame.uAxis)
               .multiplyScalar(Math.cos(fallbackAz))
-              .addScaledVector(axisV, Math.sin(fallbackAz));
+              .addScaledVector(startFrame.vAxis, Math.sin(fallbackAz));
           }
 
-          // Project push tangent to each unit vector
           pushI.copy(diff).addScaledVector(di, -diff.dot(di));
           if (pushI.lengthSq() > 1e-8) {
             pushI.normalize();
@@ -1415,7 +1359,6 @@ export class FractalTreeEngine {
             dj.addScaledVector(pushJ, Math.sin(halfDeficit)).normalize();
           }
 
-          // Preserve upward growth guard softly
           for (const idx of [i, j]) {
             const d = dirs[idx];
             const hMin = minYs[idx];
@@ -1498,28 +1441,19 @@ export class FractalTreeEngine {
     const depth = this.data.depths[nodeId];
     const parentLeaves = parentId >= 0 ? Math.max(1, this.data.leafCounts[parentId]) : myLeaves;
     const share = myLeaves / parentLeaves;
-    const isLowerTrunk = !isTrueRoot && ((depth === 1 && share > 0.35) || (depth === 2 && share > 0.65));
+    const isLowerTrunk = !isTrueRoot && depth <= 2 && share > 0.78;
 
     // Realistic oak-tree slenderness ratios (strictly intrinsic to nodeId -> 100% fractal scale-invariant!):
-    // - Base, primary domains (e.g. Eukaryota) & lower trunk: sturdy and compact (2.4–3.2× radius)
-    // - Spreading crown boughs: balanced oak proportions (4.2–5.4× radius), with only a gentle
-    //   1.12–1.18× reach boost on slender crowded side-limbs (depth >= 3, 4+ siblings, share < 0.35)
-    // - Terminal species twigs: slender delicate shoots (5.8–7.4× radius)
-    const sibCount = parentId >= 0 ? Math.max(1, this.data.getChildCount(parentId)) : 1;
-    const crowdStretch =
-      !isTrueRoot && !isLowerTrunk && depth >= 3 && sibCount >= 4 && share < 0.35
-        ? 1 + Math.min(0.18, (sibCount - 3) * 0.09)
-        : 1.0;
-
+    // - Base & lower trunk: sturdy and compact (2.3–2.7× radius) so the canopy starts ~1/3 up the tree
+    // - Spreading crown boughs: long and graceful (4.4–5.8× radius) fanning wide across a broad dome
+    // - Terminal species twigs: slender delicate shoots (6.0–7.6× radius)
     let lenRatio = isTrueRoot
       ? 2.7
       : isLeaf
-        ? 5.8 + hashFloat(this.seed, nodeId, 11) * 1.6
+        ? 6.0 + hashFloat(this.seed, nodeId, 11) * 1.6
         : isLowerTrunk
-          ? 2.5 + hashFloat(this.seed, nodeId, 11) * 0.6
-          : depth === 1
-            ? 3.4 + hashFloat(this.seed, nodeId, 11) * 0.7
-            : (4.2 + hashFloat(this.seed, nodeId, 11) * 1.2) * crowdStretch;
+          ? 2.3 + hashFloat(this.seed, nodeId, 11) * 0.45
+          : 4.4 + hashFloat(this.seed, nodeId, 11) * 1.35;
 
     // Evolutionary Branch Length mode: stretch/compress branches by real geological time (Ma)
     // while keeping segLength strictly linear in startFrame.radius for exact fractal scale invariance!
@@ -1596,19 +1530,17 @@ export class FractalTreeEngine {
     const sibCount = Math.max(1, this.data.getChildCount(parentId));
     const share = childLeaves / parentLeaves;
 
-    // Da Vinci area-preserving & crowd-aware scaling:
-    // On dense 3–6+ way forks, child subtrees scale down proportionally (~1/sqrt(k)) so
-    // cousin limbs fit cleanly inside their own dedicated 3D cone without overlapping neighbors!
+    // Smooth step-down ratio (no abrupt cliff), with gentle crowd slimming only on 4+ way polytomies
+    // so dense clusters (like Isopoda) stay airy while normal 2–3 way boughs stay full and sturdy!
     let ratio: number;
     if (isLeaf) {
-      const crowdScale = sibCount >= 3 ? Math.min(1, Math.sqrt(2.2 / sibCount)) : 1.0;
-      ratio = THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.22) * crowdScale, 0.36, 0.80);
-    } else if (share > 0.72) {
-      ratio = THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.78, 0.96);
+      const crowdScale = sibCount >= 4 ? Math.min(1, Math.sqrt(3.0 / sibCount)) : 1.0;
+      ratio = THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.20) * crowdScale, 0.44, 0.84);
+    } else if (sibCount >= 4 && share < 0.65) {
+      const crowdCap = Math.sqrt(1.65 / sibCount);
+      ratio = THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.46, 0.96);
     } else {
-      const daVinciCap = sibCount >= 3 ? Math.sqrt(1.22 / sibCount) : 0.92;
-      const richRatio = Math.pow(share, 0.30);
-      ratio = THREE.MathUtils.clamp(Math.min(richRatio, daVinciCap * 1.05), 0.38, 0.94);
+      ratio = THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.56, 1.0);
     }
 
     return {

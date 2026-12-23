@@ -1498,26 +1498,28 @@ export class FractalTreeEngine {
     const depth = this.data.depths[nodeId];
     const parentLeaves = parentId >= 0 ? Math.max(1, this.data.leafCounts[parentId]) : myLeaves;
     const share = myLeaves / parentLeaves;
-    const isLowerTrunk = !isTrueRoot && depth <= 2 && share > 0.78;
+    const isLowerTrunk = !isTrueRoot && ((depth === 1 && share > 0.35) || (depth === 2 && share > 0.65));
 
     // Realistic oak-tree slenderness ratios (strictly intrinsic to nodeId -> 100% fractal scale-invariant!):
-    // - Base & lower trunk: sturdy and compact (2.4–2.7× radius) so the canopy starts ~1/3 up the tree
-    // - Spreading crown boughs: long and graceful, stretching further outward on dense 3–6+ way forks
-    //   so neighboring subtrees escape into clean, non-overlapping 3D air pockets!
-    // - Terminal species twigs: slender delicate shoots (6.0–7.6× radius)
+    // - Base, primary domains (e.g. Eukaryota) & lower trunk: sturdy and compact (2.4–3.2× radius)
+    // - Spreading crown boughs: balanced oak proportions (4.2–5.4× radius), with only a gentle
+    //   1.12–1.18× reach boost on slender crowded side-limbs (depth >= 3, 4+ siblings, share < 0.35)
+    // - Terminal species twigs: slender delicate shoots (5.8–7.4× radius)
     const sibCount = parentId >= 0 ? Math.max(1, this.data.getChildCount(parentId)) : 1;
     const crowdStretch =
-      !isTrueRoot && !isLowerTrunk && sibCount >= 3
-        ? 1 + Math.min(0.68, (sibCount - 2) * 0.18)
+      !isTrueRoot && !isLowerTrunk && depth >= 3 && sibCount >= 4 && share < 0.35
+        ? 1 + Math.min(0.18, (sibCount - 3) * 0.09)
         : 1.0;
 
     let lenRatio = isTrueRoot
       ? 2.7
       : isLeaf
-        ? (6.0 + hashFloat(this.seed, nodeId, 11) * 1.6) * (sibCount >= 3 ? 1.15 : 1.0)
+        ? 5.8 + hashFloat(this.seed, nodeId, 11) * 1.6
         : isLowerTrunk
-          ? 2.3 + hashFloat(this.seed, nodeId, 11) * 0.45
-          : (4.5 + hashFloat(this.seed, nodeId, 11) * 1.35) * crowdStretch;
+          ? 2.5 + hashFloat(this.seed, nodeId, 11) * 0.6
+          : depth === 1
+            ? 3.4 + hashFloat(this.seed, nodeId, 11) * 0.7
+            : (4.2 + hashFloat(this.seed, nodeId, 11) * 1.2) * crowdStretch;
 
     // Evolutionary Branch Length mode: stretch/compress branches by real geological time (Ma)
     // while keeping segLength strictly linear in startFrame.radius for exact fractal scale invariance!

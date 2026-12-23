@@ -1211,6 +1211,16 @@ export class FractalTreeEngine {
     const parentDepth = this.data.depths[parentId];
     const depth = parentDepth + 1;
     const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
+    const grandparentId = this.data.parents[parentId];
+    const parentSibCount = grandparentId >= 0 ? Math.max(1, this.data.getChildCount(grandparentId)) : 1;
+    // Inside crowded multi-way clusters (3+ neighboring clades), tighten descendant cones slightly
+    // so subtrees grow cleanly forward inside their own 3D slice instead of stabbing into cousins!
+    const coneContainment =
+      depth >= 3 && parentSibCount >= 4
+        ? 0.78
+        : depth >= 3 && parentSibCount === 3
+          ? 0.86
+          : 1.0;
 
     // Single child continuation
     if (count === 1) {
@@ -1320,7 +1330,7 @@ export class FractalTreeEngine {
         ringSlot++;
       }
 
-      const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
+      const spreadRad = THREE.MathUtils.degToRad(spreadDeg * coneContainment);
       const radial = new THREE.Vector3()
         .addScaledVector(axisU, Math.cos(azimuth))
         .addScaledVector(axisV, Math.sin(azimuth));
@@ -1492,15 +1502,22 @@ export class FractalTreeEngine {
 
     // Realistic oak-tree slenderness ratios (strictly intrinsic to nodeId -> 100% fractal scale-invariant!):
     // - Base & lower trunk: sturdy and compact (2.4–2.7× radius) so the canopy starts ~1/3 up the tree
-    // - Spreading crown boughs: long and graceful (4.4–5.8× radius) fanning wide across a broad dome
+    // - Spreading crown boughs: long and graceful, stretching further outward on dense 3–6+ way forks
+    //   so neighboring subtrees escape into clean, non-overlapping 3D air pockets!
     // - Terminal species twigs: slender delicate shoots (6.0–7.6× radius)
+    const sibCount = parentId >= 0 ? Math.max(1, this.data.getChildCount(parentId)) : 1;
+    const crowdStretch =
+      !isTrueRoot && !isLowerTrunk && sibCount >= 3
+        ? 1 + Math.min(0.68, (sibCount - 2) * 0.18)
+        : 1.0;
+
     let lenRatio = isTrueRoot
       ? 2.7
       : isLeaf
-        ? 6.0 + hashFloat(this.seed, nodeId, 11) * 1.6
+        ? (6.0 + hashFloat(this.seed, nodeId, 11) * 1.6) * (sibCount >= 3 ? 1.15 : 1.0)
         : isLowerTrunk
           ? 2.3 + hashFloat(this.seed, nodeId, 11) * 0.45
-          : 4.4 + hashFloat(this.seed, nodeId, 11) * 1.35;
+          : (4.5 + hashFloat(this.seed, nodeId, 11) * 1.35) * crowdStretch;
 
     // Evolutionary Branch Length mode: stretch/compress branches by real geological time (Ma)
     // while keeping segLength strictly linear in startFrame.radius for exact fractal scale invariance!
@@ -1574,12 +1591,23 @@ export class FractalTreeEngine {
     const isLeaf = this.data.isLeaf(childId);
     const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
     const childLeaves = Math.max(1, this.data.leafCounts[childId]);
+    const sibCount = Math.max(1, this.data.getChildCount(parentId));
+    const share = childLeaves / parentLeaves;
 
-    // Smooth step-down ratio (no abrupt cliff): leaves inherit 0.55–0.82 of their
-    // already-tapered parent tip depending on how many siblings share the fork.
-    const ratio = isLeaf
-      ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.20), 0.50, 0.84)
-      : THREE.MathUtils.clamp(Math.pow(childLeaves / parentLeaves, 0.24), 0.56, 1.0);
+    // Da Vinci area-preserving & crowd-aware scaling:
+    // On dense 3–6+ way forks, child subtrees scale down proportionally (~1/sqrt(k)) so
+    // cousin limbs fit cleanly inside their own dedicated 3D cone without overlapping neighbors!
+    let ratio: number;
+    if (isLeaf) {
+      const crowdScale = sibCount >= 3 ? Math.min(1, Math.sqrt(2.2 / sibCount)) : 1.0;
+      ratio = THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.22) * crowdScale, 0.36, 0.80);
+    } else if (share > 0.72) {
+      ratio = THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.78, 0.96);
+    } else {
+      const daVinciCap = sibCount >= 3 ? Math.sqrt(1.22 / sibCount) : 0.92;
+      const richRatio = Math.pow(share, 0.30);
+      ratio = THREE.MathUtils.clamp(Math.min(richRatio, daVinciCap * 1.05), 0.38, 0.94);
+    }
 
     return {
       pos: parentEndFrame.pos.clone(),

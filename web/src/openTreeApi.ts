@@ -416,23 +416,24 @@ export class OpenTreeStreamingClient {
       return newId;
     };
 
-    const MAX_DIRECT = 6;
+    const MAX_DIRECT = 5;
     if (sorted.length <= MAX_DIRECT) {
       for (const ch of sorted) addOne(parentLocalId, ch);
       return addedCount;
     }
 
-    // Balance large polytomies: keep top 4 richest clades directly, bucket the rest cleanly!
-    const direct = sorted.slice(0, 4);
-    const rest = sorted.slice(4);
+    // Balance large polytomies cleanly so NO joint ever exceeds MAX_DIRECT (5) direct limbs!
+    // Previously `4 direct + up to 6 buckets = 10` crowded branches onto one joint (e.g. Isopoda).
+    const direct = sorted.slice(0, 2);
+    const rest = sorted.slice(2);
     for (const ch of direct) addOne(parentLocalId, ch);
 
-    const subdivide = (parId: number, items: ArgusonNode[]): void => {
-      if (items.length <= MAX_DIRECT) {
+    const subdivide = (parId: number, items: ArgusonNode[], maxHere: number): void => {
+      if (items.length <= maxHere) {
         for (const it of items) addOne(parId, it);
         return;
       }
-      const k = Math.min(MAX_DIRECT, Math.max(2, Math.ceil(Math.sqrt(items.length))));
+      const k = Math.min(maxHere, Math.max(2, Math.ceil(Math.sqrt(items.length))));
       const buckets: ArgusonNode[][] = Array.from({ length: k }, () => []);
       const loads = new Array<number>(k).fill(0);
       for (const it of items) {
@@ -470,11 +471,11 @@ export class OpenTreeStreamingClient {
           loaded: true,
         });
         addedCount++;
-        subdivide(grpId, b);
+        subdivide(grpId, b, 4);
       }
     };
 
-    subdivide(parentLocalId, rest);
+    subdivide(parentLocalId, rest, MAX_DIRECT - direct.length);
     return addedCount;
   }
 

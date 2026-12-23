@@ -292,14 +292,27 @@ export class OpenTreeStreamingClient {
       // Fetch the first 3 levels from Cellular Organisms (Eukaryota, Bacteria, Archaea + their top limbs)
       await this.expandNode(data, 0, 3);
 
-      // Pre-expand the 2 richest Eukaryota backbone nodes so Metazoa, Plants, and Fungi appear at 1x!
-      const eukId = data.getLocalIdByOtt('ott304358');
-      if (eukId !== null) {
-        const eukChildren = data.getChildren(eukId).slice(0, 2);
-        await Promise.all(
-          eukChildren.map((cid) =>
-            data.needsStreaming(cid) ? this.expandNode(data, cid, 3) : Promise.resolve(false),
-          ),
+      // Pre-expand top limbs across ALL domains (Eukaryota, Bacteria, Archaea) in parallel
+      // so the lower & side domains bloom evenly alongside Eukaryota at 1x!
+      const domainRootIds = [
+        data.getLocalIdByOtt('ott304358'), // Eukaryota
+        data.getLocalIdByOtt('ott844192'), // Bacteria
+        data.getLocalIdByOtt('ott996421'), // Archaea
+      ].filter((id): id is number => id !== null);
+
+      const preExpandTargets: number[] = [];
+      for (const domId of domainRootIds) {
+        if (data.needsStreaming(domId)) {
+          preExpandTargets.push(domId);
+        } else {
+          for (const cid of data.getChildren(domId).slice(0, 2)) {
+            if (data.needsStreaming(cid)) preExpandTargets.push(cid);
+          }
+        }
+      }
+      if (preExpandTargets.length > 0) {
+        await Promise.allSettled(
+          preExpandTargets.map((cid) => this.expandNode(data, cid, 3)),
         );
       }
 

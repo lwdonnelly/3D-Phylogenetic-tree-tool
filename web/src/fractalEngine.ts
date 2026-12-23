@@ -501,8 +501,8 @@ export class FractalTreeEngine {
   }
 
   private getInitialBranchBudget(): number {
-    // Uncapped depth: scales smoothly with displayDepth so increasing depth opens deeper limbs
-    return Math.round(Math.max(50, 30 + Math.pow(this.displayDepth, 1.55) * 4.2));
+    // Uncapped depth: scales smoothly with displayDepth so increasing depth opens full balanced shells
+    return Math.round(Math.max(60, 55 + Math.pow(this.displayDepth, 1.55) * 5.2));
   }
 
   private getMaxActiveBranches(): number {
@@ -2166,8 +2166,9 @@ export class FractalTreeEngine {
         ? new Set<number>(this.data.getAncestors(this.antActiveBranchId))
         : null;
 
-    // Richness-prioritized expansion so major clades form a lush visible crown,
-    // while leaving budget headroom below MAX_ACTIVE_BRANCHES for newly approached forks.
+    // Breadth-first (depth-balanced) expansion with richness tie-breaking so ALL lower
+    // and side boughs bloom evenly alongside the main trunk instead of letting one
+    // species-rich central spine monopolize the entire branch budget!
     const queue: Array<{ id: number; depth: number; leaves: number }> = [
       { id: rootRec.id, depth: 0, leaves: this.data.leafCounts[rootRec.id] },
     ];
@@ -2181,7 +2182,7 @@ export class FractalTreeEngine {
           : initialBudget;
 
     while (queue.length > 0) {
-      // Expand ant's lineage first, then preserved nodes, then richest clades
+      // Expand ant's lineage first, then preserved nodes, then shallowest levels evenly (richest first per level)
       queue.sort((a, b) => {
         const aa = antAncestors?.has(a.id) ? 1 : 0;
         const ab = antAncestors?.has(b.id) ? 1 : 0;
@@ -2189,6 +2190,7 @@ export class FractalTreeEngine {
         const pa = preservedExpanded.has(a.id) ? 1 : 0;
         const pb = preservedExpanded.has(b.id) ? 1 : 0;
         if (pa !== pb) return pb - pa;
+        if (a.depth !== b.depth) return a.depth - b.depth;
         return b.leaves - a.leaves;
       });
 

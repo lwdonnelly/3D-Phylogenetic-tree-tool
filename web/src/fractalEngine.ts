@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { FractalMrcaResult, FractalTreeData } from './fractalData';
 import { ColorMode, LabelMode, LengthMode, ScreenBox } from './treeBuilder';
-import { getClusterGeometry, getLeafClusterTexture } from './foliage';
+import {
+  attachLeafWindShader,
+  getCanopyPuffGeometry,
+  getLeafClusterTexture,
+  getLodCanopyPuffGeometry,
+  getSpeciesSprayGeometry,
+} from './foliage';
 import {
   CrawlBranch,
   CrawlTreeAdapter,
@@ -20,6 +26,17 @@ interface BranchFrame {
   vCoord: number;
 }
 
+interface FractalLabelMeta {
+  nodeId: number;
+  text: string;
+  subtext: string | null;
+  accentHex: string;
+  worldPos: THREE.Vector3;
+  approxAspect: number;
+  isLeaf: boolean;
+  isBud: boolean;
+}
+
 interface ActiveBranch {
   id: number;
   parentId: number;
@@ -34,14 +51,19 @@ interface ActiveBranch {
   expanded: boolean;
   /** Bloom grow-in progress 0..1 for smooth sprouting animation. */
   growProgress: number;
-  /** Canopy leaf puff (unexpanded internal clade) OR delicate botanical leaf spray (terminal species). */
-  tipObject: THREE.Object3D | null;
-  tipMaterial: THREE.MeshStandardMaterial | null;
-  tipBaseScale: number;
+  /** World-space transform & color for this branch's foliage tip (rendered via GPU InstancedMesh). */
+  tipPos: THREE.Vector3;
   tipBaseQuat: THREE.Quaternion;
+  tipBaseScale: number;
+  tipColor: THREE.Color;
   /** Smooth cross-fade opacity (1 when unexpanded/leaf, smoothly fades to 0 as branches bloom). */
   tipOpacity: number;
-  /** Label sprite (rebuilt on demand and decluttered in screen space). */
+  /** Temporary transparent mesh used ONLY during the brief ~0.4s bloom/collapse cross-fade. */
+  fadingMesh: THREE.Mesh | null;
+  fadingMaterial: THREE.MeshStandardMaterial | null;
+  /** Lightweight metadata for lazy 3D label creation (canvas/texture allocated only when visible). */
+  labelMeta: FractalLabelMeta | null;
+  /** Materialized label sprite (null until first shown on screen). */
   label: FractalLabel | null;
 }
 
@@ -340,27 +362,32 @@ function buildCurvedTube(
   }
 
   // Smooth rounded hemispherical bark dome at the end of EVERY branch (no hollow pipes or flat shelves!)
-  const domeRings = domeRingsOverride ?? (isLeafTwig ? 2 : 3);
+  const domeRings = domeRingsOverride ?? (isLeafTwig ? 1 : 2);
   let prevRow = curveSteps * stride;
+  const tmpRadDir = new THREE.Vector3();
+  const domeCenter = new THREE.Vector3();
   for (let dr = 1; dr <= domeRings; dr++) {
     const phi = (dr / domeRings) * (Math.PI * 0.5);
-    const ringR = Math.cos(phi) * endRadius;
-    const axial = Math.sin(phi) * endRadius * (isLeafTwig ? 1.15 : 0.78);
-    const domeCenter = p2.clone().addScaledVector(curTan, axial);
+    const cosPhi = Math.cos(phi);
+    const sinPhi = Math.sin(phi);
+    const ringR = cosPhi * endRadius;
+    const axial = sinPhi * endRadius * (isLeafTwig ? 1.15 : 0.78);
+    domeCenter.copy(p2).addScaledVector(curTan, axial);
     const domeV = curVCoord + (axial / Math.max(0.001, endRadius * 3.8));
     const curRow = positions.length / 3;
 
     for (let i = 0; i <= radialSegments; i++) {
       const theta = (i / radialSegments) * Math.PI * 2;
-      const radDir = new THREE.Vector3()
+      tmpRadDir
+        .set(0, 0, 0)
         .addScaledVector(curU, Math.cos(theta))
         .addScaledVector(curV, Math.sin(theta));
       tmpNorm
-        .copy(radDir)
-        .multiplyScalar(Math.cos(phi))
-        .addScaledVector(curTan, Math.sin(phi))
+        .copy(tmpRadDir)
+        .multiplyScalar(cosPhi)
+        .addScaledVector(curTan, sinPhi)
         .normalize();
-      tmpVert.copy(domeCenter).addScaledVector(radDir, ringR);
+      tmpVert.copy(domeCenter).addScaledVector(tmpRadDir, ringR);
       positions.push(tmpVert.x, tmpVert.y, tmpVert.z);
       normals.push(tmpNorm.x, tmpNorm.y, tmpNorm.z);
       uvs.push((i / radialSegments) * U_REPEATS, domeV);
@@ -415,22 +442,54 @@ function buildCurvedTube(
  * translate+scale floating-origin rebasing so you can zoom 20+ taxonomic
  * ranks deep with crisp geometry and zero floating-point jitter.
  */
+export interface FractalPerformanceProfile {
+  maxLodBranches: number;
+  foliageCastShadow: boolean;
+}
+
 export class FractalTreeEngine {
   public readonly group = new THREE.Group();
   public readonly pickables: THREE.Object3D[] = [];
 
   private readonly active = new Map<number, ActiveBranch>();
   private readonly ancestorStubs = new THREE.Group();
-  private readonly lodCanopyGroup = new THREE.Group();
   private readonly ancestorLodMeshes = new Map<
     number,
     { mesh: THREE.Mesh; baseMaterial: THREE.MeshStandardMaterial; ancestorDist: number }
   >();
   private readonly tintedBarkPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly lodBarkMatPool = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly leafMatPool = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly lodCanopyMatPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly rebaseStack: RebaseRecord[] = [];
+
+  // Shared GPU-instanced foliage systems (replaces thousands of individual leaf meshes!)
+  private readonly windTimeUniform = { value: 0 };
+  private readonly puffInstancedMaterial: THREE.MeshStandardMaterial;
+  private readonly sprayInstancedMaterial: THREE.MeshStandardMaterial;
+  private readonly lodCanopyInstancedMaterial: THREE.MeshStandardMaterial;
+  private puffInstancedMesh: THREE.InstancedMesh;
+  private sprayInstancedMesh: THREE.InstancedMesh;
+  private lodCanopyInstancedMesh: THREE.InstancedMesh;
+  private puffInstanceNodeIds: number[] = [];
+  private sprayInstanceNodeIds: number[] = [];
+  private foliageInstancesDirty = true;
+  private maxLodBranches = 100;
+  private foliageCastShadow = false;
+
+  // Performance dirty flags & caches
+  private shadowsDirty = true;
+  private labelVersion = 1;
+  private lastLabelCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastLabelCamQuat = new THREE.Quaternion(0, 0, 0, 0);
+  private lastLabelFov = -1;
+  private lastLabelViewW = -1;
+  private lastLabelViewH = -1;
+  private lastLabelMode: LabelMode | null = null;
+  private lastLabelPriorityKey = '';
+  private lastLabelVersion = -1;
+  private lastLodScanTime = -1;
+  private readonly lastLodCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private readonly instDummyScale = new THREE.Vector3();
+  private readonly instDummyMat = new THREE.Matrix4();
 
   private focusRootId = 0;
   private focusRootFrame: BranchFrame;
@@ -477,6 +536,7 @@ export class FractalTreeEngine {
 
   // Reusable math temporaries
   private readonly tmpProj = new THREE.Vector3();
+  private readonly tmpRayDelta = new THREE.Vector3();
 
   constructor(
     public readonly data: FractalTreeData,
@@ -486,18 +546,128 @@ export class FractalTreeEngine {
     colorMode: ColorMode,
     showFoliage: boolean,
     private readonly callbacks: FractalEngineCallbacks,
+    perfProfile?: Partial<FractalPerformanceProfile>,
   ) {
     this.seed = seed;
     this.lengthMode = lengthMode;
     this.colorMode = colorMode;
     this.showFoliage = showFoliage;
+    if (perfProfile?.maxLodBranches !== undefined) {
+      this.maxLodBranches = perfProfile.maxLodBranches;
+    }
+    if (perfProfile?.foliageCastShadow !== undefined) {
+      this.foliageCastShadow = perfProfile.foliageCastShadow;
+    }
     this.group.name = `FractalTree(${data.title})`;
-    this.ancestorStubs.add(this.lodCanopyGroup);
+
+    this.puffInstancedMaterial = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      alphaTest: 0.32,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+    attachLeafWindShader(this.puffInstancedMaterial, this.windTimeUniform, 1.25, 0.06);
+
+    this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+      metalness: 0.0,
+    });
+    attachLeafWindShader(this.sprayInstancedMaterial, this.windTimeUniform, 1.55, 0.08);
+
+    this.lodCanopyInstancedMaterial = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      fog: false,
+      alphaTest: 0.28,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.0,
+    });
+
+    this.puffInstancedMesh = this.createInstancedMeshPool(
+      getCanopyPuffGeometry(),
+      this.puffInstancedMaterial,
+      1024,
+      { isBud: true, getInstanceNodeId: (idx: number) => this.puffInstanceNodeIds[idx] },
+      this.foliageCastShadow,
+      true,
+    );
+    this.sprayInstancedMesh = this.createInstancedMeshPool(
+      getSpeciesSprayGeometry(),
+      this.sprayInstancedMaterial,
+      1024,
+      { isSpeciesLeaf: true, getInstanceNodeId: (idx: number) => this.sprayInstanceNodeIds[idx] },
+      this.foliageCastShadow,
+      true,
+    );
+    this.lodCanopyInstancedMesh = this.createInstancedMeshPool(
+      getLodCanopyPuffGeometry(),
+      this.lodCanopyInstancedMaterial,
+      256,
+      { isLodCanopy: true },
+      false,
+      false,
+    );
+
+    this.ancestorStubs.add(this.lodCanopyInstancedMesh);
     this.group.add(this.ancestorStubs);
+    this.group.add(this.puffInstancedMesh);
+    this.group.add(this.sprayInstancedMesh);
 
     this.focusRootFrame = this.makeDefaultRootFrame();
     this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
     this.emitStatus();
+  }
+
+  private createInstancedMeshPool(
+    geometry: THREE.BufferGeometry,
+    material: THREE.MeshStandardMaterial,
+    capacity: number,
+    userData: Record<string, unknown>,
+    castShadow: boolean,
+    receiveShadow: boolean,
+  ): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.count = 0;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.userData = userData;
+    // Pre-allocate instanceColor attribute so Three.js compiles USE_INSTANCING_COLOR once
+    mesh.setColorAt(0, new THREE.Color(0xffffff));
+    return mesh;
+  }
+
+  public setPerformanceProfile(profile: Partial<FractalPerformanceProfile>): void {
+    let rebuildLod = false;
+    if (profile.maxLodBranches !== undefined && profile.maxLodBranches !== this.maxLodBranches) {
+      this.maxLodBranches = profile.maxLodBranches;
+      rebuildLod = this.rebaseStack.length > 0;
+    }
+    if (
+      profile.foliageCastShadow !== undefined &&
+      profile.foliageCastShadow !== this.foliageCastShadow
+    ) {
+      this.foliageCastShadow = profile.foliageCastShadow;
+      this.puffInstancedMesh.castShadow = this.foliageCastShadow;
+      this.sprayInstancedMesh.castShadow = this.foliageCastShadow;
+      this.shadowsDirty = true;
+    }
+    if (rebuildLod) {
+      this.buildAncestorStubs();
+      this.rebuildPickables();
+      this.refreshHighlights();
+      this.shadowsDirty = true;
+    }
+  }
+
+  /** Returns true if shadow-casting geometry changed since last check, then clears the flag. */
+  public consumeShadowsDirty(): boolean {
+    if (!this.shadowsDirty) return false;
+    this.shadowsDirty = false;
+    return true;
   }
 
   private getInitialBranchBudget(): number {
@@ -642,10 +812,15 @@ export class FractalTreeEngine {
     this.colorMode = mode;
     for (const b of this.active.values()) {
       b.baseMaterial = this.getBarkMaterialForNode(b.id);
-      if (b.tipMaterial && !this.data.isLeaf(b.id)) {
-        b.tipMaterial.color.copy(this.computeCanopyPuffColor(b.id));
+      if (!this.data.isLeaf(b.id)) {
+        b.tipColor.copy(this.computeCanopyPuffColor(b.id));
+        if (b.fadingMaterial) {
+          b.fadingMaterial.color.copy(b.tipColor);
+        }
       }
     }
+    this.foliageInstancesDirty = true;
+    this.rebuildFoliageInstances();
     if (this.rebaseStack.length > 0) {
       this.buildAncestorStubs();
       this.rebuildPickables();
@@ -655,12 +830,16 @@ export class FractalTreeEngine {
 
   public setShowFoliage(show: boolean): void {
     this.showFoliage = show;
-    this.lodCanopyGroup.visible = show;
+    this.lodCanopyInstancedMesh.visible = show && this.lodCanopyInstancedMesh.count > 0;
+    this.puffInstancedMesh.visible = show && this.puffInstancedMesh.count > 0;
+    this.sprayInstancedMesh.visible = show && this.sprayInstancedMesh.count > 0;
     for (const b of this.active.values()) {
-      if (b.tipObject) {
-        b.tipObject.visible = show && (this.data.isLeaf(b.id) || b.tipOpacity > 0.02);
+      if (b.fadingMesh) {
+        b.fadingMesh.visible = show && b.tipOpacity > 0.02;
       }
     }
+    this.rebuildPickables();
+    this.shadowsDirty = true;
   }
 
   public setHighlightSubtree(enabled: boolean): void {
@@ -719,9 +898,8 @@ export class FractalTreeEngine {
       if (cut === null) {
         rec.mesh.visible = true;
         if (rec.growProgress >= 1) rec.mesh.scale.setScalar(1);
-        if (rec.tipObject) {
-          rec.tipObject.visible =
-            this.showFoliage && (this.data.isLeaf(rec.id) || (!rec.expanded && rec.tipOpacity > 0.02));
+        if (rec.fadingMesh) {
+          rec.fadingMesh.visible = this.showFoliage && rec.tipOpacity > 0.02;
         }
         visibleBranches++;
         continue;
@@ -735,7 +913,7 @@ export class FractalTreeEngine {
       // Root trunk itself stays anchored when cut <= maxAgeMa
       if (rec.id !== 0 && startAge < cut) {
         rec.mesh.visible = false;
-        if (rec.tipObject) rec.tipObject.visible = false;
+        if (rec.fadingMesh) rec.fadingMesh.visible = false;
         if (rec.label) rec.label.sprite.visible = false;
         continue;
       }
@@ -745,16 +923,19 @@ export class FractalTreeEngine {
       if (endAge < cut && startAge > endAge + 0.01) {
         const frac = THREE.MathUtils.clamp((startAge - cut) / (startAge - endAge), 0.12, 1.0);
         rec.mesh.scale.setScalar(frac);
-        if (rec.tipObject) rec.tipObject.visible = false;
+        if (rec.fadingMesh) rec.fadingMesh.visible = false;
       } else {
         rec.mesh.scale.setScalar(1);
-        if (rec.tipObject) {
-          rec.tipObject.visible =
-            this.showFoliage && (this.data.isLeaf(rec.id) || (!rec.expanded && rec.tipOpacity > 0.02));
+        if (rec.fadingMesh) {
+          rec.fadingMesh.visible = this.showFoliage && rec.tipOpacity > 0.02;
         }
       }
     }
 
+    this.foliageInstancesDirty = true;
+    this.rebuildFoliageInstances();
+    this.labelVersion++;
+    this.shadowsDirty = true;
     return { visibleBranches, totalBranches };
   }
 
@@ -996,12 +1177,17 @@ export class FractalTreeEngine {
     if (startIdx < 0) return;
 
     const endIdx = Math.min(anc.length - 1, startIdx + maxSteps);
+    let expandedAny = false;
     for (let i = startIdx; i < endIdx; i++) {
       const id = anc[i];
       const b = this.active.get(id);
       if (b && !b.expanded) {
-        this.expandNode(id, true, true);
+        this.expandNode(id, true, true, true);
+        expandedAny = true;
       }
+    }
+    if (expandedAny) {
+      this.finalizeTreeMutation();
     }
   }
 
@@ -1061,127 +1247,155 @@ export class FractalTreeEngine {
     return baseForest.lerp(cladeCol, blend).multiplyScalar(shade);
   }
 
-  private getLeafMaterialForNode(nodeId: number): THREE.MeshStandardMaterial {
-    const hex = this.data.getColorHex(nodeId);
-    let mat = this.leafMatPool.get(hex);
-    if (!mat) {
-      const cladeCol = new THREE.Color(hex);
-      const sunlitLeaf = new THREE.Color(0x6fc452);
-      const mixed = sunlitLeaf.clone().lerp(cladeCol, 0.22);
-      mat = new THREE.MeshStandardMaterial({
-        map: getLeafClusterTexture(),
-        color: mixed,
-        alphaTest: 0.35,
-        side: THREE.DoubleSide,
-        roughness: 0.72,
-        metalness: 0.0,
-      });
-      this.leafMatPool.set(hex, mat);
-    }
-    return mat;
+  private computeLeafSprayColor(nodeId: number): THREE.Color {
+    const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
+    return new THREE.Color(0x6fc452).lerp(cladeCol, 0.22);
   }
 
   /**
-   * Builds a lush, airy botanical leaf canopy puff for unexpanded internal clades.
-   * Uses its own lightweight material so it can cross-fade smoothly out as child
-   * branches sprout from inside it.
+   * Ensures a temporary single-mesh transparent puff exists ONLY while an internal
+   * branch is actively cross-fading during live blooming or collapsing (~0.4s).
    */
-  private createCanopyLeafPuff(
-    nodeId: number,
-    endFrame: BranchFrame,
-    puffScale: number,
-  ): { group: THREE.Group; material: THREE.MeshStandardMaterial; baseQuat: THREE.Quaternion } {
-    const puff = new THREE.Group();
-    const leafGeo = getClusterGeometry();
-    const material = new THREE.MeshStandardMaterial({
+  private ensureFadingPuffMesh(rec: ActiveBranch): void {
+    if (rec.fadingMesh) return;
+    const mat = new THREE.MeshStandardMaterial({
       map: getLeafClusterTexture(),
-      color: this.computeCanopyPuffColor(nodeId),
+      color: rec.tipColor.clone(),
       transparent: true,
-      opacity: 1.0,
-      alphaTest: 0.25,
+      opacity: rec.tipOpacity,
+      alphaTest: 0.2,
+      depthWrite: rec.tipOpacity > 0.85,
       side: THREE.DoubleSide,
       roughness: 0.78,
       metalness: 0.0,
     });
+    attachLeafWindShader(mat, this.windTimeUniform, 1.25, 0.06);
+    const mesh = new THREE.Mesh(getCanopyPuffGeometry(), mat);
+    mesh.position.copy(rec.tipPos);
+    mesh.quaternion.copy(rec.tipBaseQuat);
+    const partScale = 1.0 + (1.0 - rec.tipOpacity) * 0.38;
+    mesh.scale.setScalar(rec.tipBaseScale * rec.growProgress * partScale);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.visible = this.showFoliage && rec.mesh.visible && rec.tipOpacity > 0.02;
+    mesh.userData = { fractalNodeId: rec.id, isBud: true };
+    rec.fadingMesh = mesh;
+    rec.fadingMaterial = mat;
+    this.group.add(mesh);
+  }
 
-    const up = new THREE.Vector3(0, 1, 0);
-    const baseQuat = new THREE.Quaternion().setFromUnitVectors(up, endFrame.tangent);
-    puff.position.copy(endFrame.pos).addScaledVector(endFrame.tangent, -puffScale * 0.14);
-    puff.quaternion.copy(baseQuat);
-
-    // 7 layered, outward-fanned botanical leaf clusters forming a full, billowing natural tree crown
-    const ringCount = 6;
-    for (let i = 0; i < ringCount; i++) {
-      const az = (i / ringCount) * Math.PI * 2 + hashFloat(this.seed, nodeId, 80 + i) * 0.45;
-      const tilt = 0.58 + hashFloat(this.seed, nodeId, 90 + i) * 0.34;
-      const tuft = new THREE.Mesh(leafGeo, material);
-      tuft.rotation.set(Math.cos(az) * tilt, az, Math.sin(az) * tilt);
-      const s = 0.92 + hashFloat(this.seed, nodeId, 100 + i) * 0.38;
-      tuft.scale.setScalar(s);
-      tuft.position.set(Math.cos(az) * 0.28, 0.08, Math.sin(az) * 0.28);
-      tuft.castShadow = true;
-      tuft.receiveShadow = true;
-      tuft.userData = { fractalNodeId: nodeId, isBud: true };
-      puff.add(tuft);
+  private disposeFadingPuffMesh(rec: ActiveBranch): void {
+    if (rec.fadingMesh) {
+      this.group.remove(rec.fadingMesh);
+      rec.fadingMesh = null;
     }
+    if (rec.fadingMaterial) {
+      rec.fadingMaterial.dispose();
+      rec.fadingMaterial = null;
+    }
+  }
 
-    // Crown top tuft completing the rounded leafy canopy silhouette
-    const crownTuft = new THREE.Mesh(leafGeo, material);
-    crownTuft.rotation.set(
-      (hashFloat(this.seed, nodeId, 110) - 0.5) * 0.25,
-      hashFloat(this.seed, nodeId, 111) * Math.PI * 2,
-      (hashFloat(this.seed, nodeId, 112) - 0.5) * 0.25,
+  private ensureInstancedCapacity(
+    kind: 'puff' | 'spray' | 'lod',
+    needed: number,
+  ): THREE.InstancedMesh {
+    const current =
+      kind === 'puff'
+        ? this.puffInstancedMesh
+        : kind === 'spray'
+          ? this.sprayInstancedMesh
+          : this.lodCanopyInstancedMesh;
+    if (needed <= current.instanceMatrix.count) return current;
+
+    const newCap = Math.max(needed + 256, current.instanceMatrix.count * 2);
+    const parent = kind === 'lod' ? this.ancestorStubs : this.group;
+    parent.remove(current);
+    current.dispose();
+
+    const replacement = this.createInstancedMeshPool(
+      current.geometry,
+      current.material as THREE.MeshStandardMaterial,
+      newCap,
+      current.userData,
+      current.castShadow,
+      current.receiveShadow,
     );
-    crownTuft.scale.setScalar(1.18);
-    crownTuft.position.set(0, 0.26, 0);
-    crownTuft.castShadow = true;
-    crownTuft.receiveShadow = true;
-    crownTuft.userData = { fractalNodeId: nodeId, isBud: true };
-    puff.add(crownTuft);
-
-    puff.userData = { fractalNodeId: nodeId, isBud: true };
-    return { group: puff, material, baseQuat };
+    parent.add(replacement);
+    if (kind === 'puff') this.puffInstancedMesh = replacement;
+    else if (kind === 'spray') this.sprayInstancedMesh = replacement;
+    else this.lodCanopyInstancedMesh = replacement;
+    return replacement;
   }
 
   /**
-   * Builds a multi-tuft 3D botanical leaf spray for terminal species tips,
-   * visually distinct from glowing unexpanded clade buds.
+   * Packs all steady-state visible canopy puffs & species leaf sprays into 2 GPU
+   * InstancedMeshes (2 draw calls total instead of thousands of individual leaf meshes!).
    */
-  private createSpeciesLeafSpray(
-    nodeId: number,
-    endFrame: BranchFrame,
-    leafRadius: number,
-  ): { group: THREE.Group; baseQuat: THREE.Quaternion } {
-    const spray = new THREE.Group();
-    const leafGeo = getClusterGeometry();
-    const leafMat = this.getLeafMaterialForNode(nodeId);
+  private rebuildFoliageInstances(): void {
+    this.foliageInstancesDirty = false;
+    let puffCount = 0;
+    let sprayCount = 0;
 
-    const up = new THREE.Vector3(0, 1, 0);
-    const baseQuat = new THREE.Quaternion().setFromUnitVectors(up, endFrame.tangent);
-    spray.position.copy(endFrame.pos).addScaledVector(endFrame.tangent, -leafRadius * 0.12);
-    spray.quaternion.copy(baseQuat);
+    // Count first to grow capacity if needed
+    for (const rec of this.active.values()) {
+      if (!rec.mesh.visible) continue;
+      if (this.timeCutMa !== null && rec.mesh.scale.x < 0.999) continue;
+      if (this.data.isLeaf(rec.id)) {
+        sprayCount++;
+      } else if (!rec.fadingMesh && !rec.expanded && rec.tipOpacity >= 0.98) {
+        puffCount++;
+      }
+    }
 
-    // 4 fanned botanical leaf clusters radiating organically around the twig tip
-    const angles = [0, 1.57, 3.14, 4.71];
-    angles.forEach((az, i) => {
-      const tuft = new THREE.Mesh(leafGeo, leafMat);
-      const tilt = i === 0 ? 0.15 : 0.48 + hashFloat(this.seed, nodeId, 40 + i) * 0.28;
-      tuft.rotation.set(
-        Math.cos(az) * tilt,
-        az + hashFloat(this.seed, nodeId, 50 + i) * 0.6,
-        Math.sin(az) * tilt,
-      );
-      const s = 0.85 + hashFloat(this.seed, nodeId, 60 + i) * 0.35;
-      tuft.scale.setScalar(s);
-      tuft.position.set(Math.cos(az) * 0.12, i === 0 ? 0.18 : 0.04, Math.sin(az) * 0.12);
-      tuft.castShadow = true;
-      tuft.receiveShadow = true;
-      tuft.userData = { fractalNodeId: nodeId, isSpeciesLeaf: true };
-      spray.add(tuft);
-    });
+    const puffMesh = this.ensureInstancedCapacity('puff', Math.max(1, puffCount));
+    const sprayMesh = this.ensureInstancedCapacity('spray', Math.max(1, sprayCount));
 
-    spray.userData = { fractalNodeId: nodeId, isSpeciesLeaf: true };
-    return { group: spray, baseQuat };
+    this.puffInstanceNodeIds.length = puffCount;
+    this.sprayInstanceNodeIds.length = sprayCount;
+
+    let pIdx = 0;
+    let sIdx = 0;
+    for (const rec of this.active.values()) {
+      if (!rec.mesh.visible) continue;
+      if (this.timeCutMa !== null && rec.mesh.scale.x < 0.999) continue;
+
+      const isLeaf = this.data.isLeaf(rec.id);
+      if (isLeaf) {
+        const s = rec.tipBaseScale * rec.growProgress;
+        this.instDummyScale.setScalar(s);
+        this.instDummyMat.compose(rec.tipPos, rec.tipBaseQuat, this.instDummyScale);
+        sprayMesh.setMatrixAt(sIdx, this.instDummyMat);
+        sprayMesh.setColorAt(sIdx, rec.tipColor);
+        this.sprayInstanceNodeIds[sIdx] = rec.id;
+        sIdx++;
+      } else if (!rec.fadingMesh && !rec.expanded && rec.tipOpacity >= 0.98) {
+        const s = rec.tipBaseScale * rec.growProgress;
+        this.instDummyScale.setScalar(s);
+        this.instDummyMat.compose(rec.tipPos, rec.tipBaseQuat, this.instDummyScale);
+        puffMesh.setMatrixAt(pIdx, this.instDummyMat);
+        puffMesh.setColorAt(pIdx, rec.tipColor);
+        this.puffInstanceNodeIds[pIdx] = rec.id;
+        pIdx++;
+      }
+    }
+
+    puffMesh.count = pIdx;
+    puffMesh.visible = this.showFoliage && pIdx > 0;
+    if (pIdx > 0) {
+      puffMesh.instanceMatrix.needsUpdate = true;
+      if (puffMesh.instanceColor) puffMesh.instanceColor.needsUpdate = true;
+      puffMesh.boundingBox = null;
+      puffMesh.computeBoundingSphere();
+    }
+
+    sprayMesh.count = sIdx;
+    sprayMesh.visible = this.showFoliage && sIdx > 0;
+    if (sIdx > 0) {
+      sprayMesh.instanceMatrix.needsUpdate = true;
+      if (sprayMesh.instanceColor) sprayMesh.instanceColor.needsUpdate = true;
+      sprayMesh.boundingBox = null;
+      sprayMesh.computeBoundingSphere();
+    }
   }
 
   /**
@@ -1564,6 +1778,13 @@ export class FractalTreeEngine {
     const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
       this.computeBranchTransform(nodeId, startFrame, isTrueRoot);
 
+    // Adaptive tessellation: full roundness on primary trunks, lighter rings on slender outer twigs
+    const radSegs =
+      isTrueRoot || startFrame.radius >= 5.0 ? 12 : !isLeaf && startFrame.radius >= 1.8 ? 9 : 7;
+    const curveSteps =
+      isTrueRoot || startFrame.radius >= 5.0 ? 7 : !isLeaf && startFrame.radius >= 1.8 ? 5 : 4;
+    const domeRings = !isLeaf && startFrame.radius >= 1.8 ? 2 : 1;
+
     const { geometry, endFrame, midPos, curveParams } = buildCurvedTube(
       startFrame,
       targetDir,
@@ -1573,6 +1794,9 @@ export class FractalTreeEngine {
       isTrueRoot,
       isLeaf,
       insetAlongParent,
+      radSegs,
+      curveSteps,
+      domeRings,
     );
 
     // Shift geometry origin to startFrame.pos so grow animation scales cleanly from the joint!
@@ -1589,43 +1813,30 @@ export class FractalTreeEngine {
     mesh.scale.setScalar(growProgress);
     this.group.add(mesh);
 
-    // Terminal species get delicate botanical leaf sprays; unexpanded clades get lush cross-fading canopy leaf puffs
-    let tipObject: THREE.Object3D;
-    let tipMaterial: THREE.MeshStandardMaterial | null = null;
-    let tipBaseScale: number;
-    let tipBaseQuat = new THREE.Quaternion();
+    // Precompute deterministic orientation & color for GPU-instanced foliage tips
+    const tipBaseScale = isLeaf
+      ? Math.max(startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4)
+      : Math.max(
+          endFrame.radius *
+            6.4 *
+            Math.min(1.9, 1.1 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.2),
+          startFrame.radius * 2.4,
+          1e-4,
+        );
 
-    if (isLeaf) {
-      // Strictly linear in branch radii -> 100% fractal scale-invariant across rebases (no size jumps!)
-      tipBaseScale = Math.max(startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4);
-      const { group: spray, baseQuat } = this.createSpeciesLeafSpray(
-        nodeId,
-        endFrame,
-        tipBaseScale,
-      );
-      tipObject = spray;
-      tipBaseQuat = baseQuat;
-    } else {
-      const richnessBoost = Math.min(1.9, 1.1 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.20);
-      tipBaseScale = Math.max(endFrame.radius * 6.4 * richnessBoost, startFrame.radius * 2.4, 1e-4);
-      const { group: puff, material, baseQuat } = this.createCanopyLeafPuff(
-        nodeId,
-        endFrame,
-        tipBaseScale,
-      );
-      tipObject = puff;
-      tipMaterial = material;
-      tipBaseQuat = baseQuat;
-    }
+    const tipPos = endFrame.pos
+      .clone()
+      .addScaledVector(endFrame.tangent, -tipBaseScale * (isLeaf ? 0.12 : 0.14));
+    const tipBaseQuat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
+    const twistAngle = hashFloat(this.seed, nodeId, 88) * Math.PI * 2;
+    const twistQuat = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, twistAngle);
+    tipBaseQuat.multiply(twistQuat);
 
-    tipObject.scale.setScalar(tipBaseScale * growProgress);
-    tipObject.visible = this.showFoliage;
-    this.group.add(tipObject);
+    const tipColor = isLeaf
+      ? this.computeLeafSprayColor(nodeId)
+      : this.computeCanopyPuffColor(nodeId);
 
-    const label = this.buildLabelForNode(nodeId, endFrame, isLeaf, !isLeaf);
-    if (label) {
-      this.group.add(label.sprite);
-    }
+    const labelMeta = this.buildLabelMetaForNode(nodeId, endFrame, isLeaf, !isLeaf);
 
     const rec: ActiveBranch = {
       id: nodeId,
@@ -1639,24 +1850,27 @@ export class FractalTreeEngine {
       curveParams,
       expanded: false,
       growProgress,
-      tipObject,
-      tipMaterial,
-      tipBaseScale,
+      tipPos,
       tipBaseQuat,
+      tipBaseScale,
+      tipColor,
       tipOpacity: 1.0,
-      label,
+      fadingMesh: null,
+      fadingMaterial: null,
+      labelMeta,
+      label: null,
     };
 
     this.active.set(nodeId, rec);
     return rec;
   }
 
-  private buildLabelForNode(
+  private buildLabelMetaForNode(
     nodeId: number,
     endFrame: BranchFrame,
     isLeaf: boolean,
     isBud: boolean,
-  ): FractalLabel | null {
+  ): FractalLabelMeta | null {
     const rawName = this.data.names[nodeId];
     const displayName = rawName || (isBud ? this.data.getDisplayName(nodeId) : '');
     if (!displayName) return null;
@@ -1671,15 +1885,41 @@ export class FractalTreeEngine {
       .addScaledVector(endFrame.tangent, offsetDist)
       .add(new THREE.Vector3(0, endFrame.radius * 0.7, 0));
 
-    return createFractalLabel(
+    // Fast aspect-ratio estimate for overlap decluttering before allocating a CanvasTexture
+    const approxChars = displayName.length + (subtext ? subtext.length * 0.72 + 0.8 : 0);
+    const approxAspect = THREE.MathUtils.clamp(approxChars * 0.33 + 0.9, 1.5, 14.0);
+
+    return {
       nodeId,
-      displayName,
+      text: displayName,
       subtext,
-      this.data.getColorHex(nodeId),
-      labelPos,
+      accentHex: this.data.getColorHex(nodeId),
+      worldPos: labelPos,
+      approxAspect,
       isLeaf,
       isBud,
-    );
+    };
+  }
+
+  private disposeBranchLabel(rec: ActiveBranch): void {
+    if (rec.label) {
+      this.group.remove(rec.label.sprite);
+      rec.label.texture.dispose();
+      rec.label.material.dispose();
+      rec.label = null;
+    }
+  }
+
+  private finalizeTreeMutation(): void {
+    this.foliageInstancesDirty = true;
+    this.rebuildFoliageInstances();
+    this.rebuildPickables();
+    this.refreshHighlights();
+    if (this.timeCutMa !== null) {
+      this.applyTimeCut();
+    }
+    this.labelVersion++;
+    this.shadowsDirty = true;
   }
 
   /**
@@ -1743,12 +1983,16 @@ export class FractalTreeEngine {
       added = true;
     }
     if (added) {
-      this.rebuildPickables();
-      this.refreshHighlights();
+      this.finalizeTreeMutation();
     }
   }
 
-  private expandNode(nodeId: number, animateGrow: boolean, force = false): void {
+  private expandNode(
+    nodeId: number,
+    animateGrow: boolean,
+    force = false,
+    deferFinalize = false,
+  ): void {
     const rec = this.active.get(nodeId);
     if (!rec || rec.expanded) return;
 
@@ -1771,23 +2015,19 @@ export class FractalTreeEngine {
 
     rec.expanded = true;
     // When expanding without animation (initial build / rebase), hide puff immediately;
-    // when blooming live, let the puff cross-fade & part smoothly in update()!
+    // when blooming live, create a temporary cross-fade mesh so it dissolves smoothly!
     if (!animateGrow) {
       rec.tipOpacity = 0.0;
-      if (rec.tipObject) rec.tipObject.visible = false;
+      this.disposeFadingPuffMesh(rec);
+    } else if (this.showFoliage && rec.tipOpacity > 0.02) {
+      this.ensureFadingPuffMesh(rec);
     }
 
-    // Refresh label to non-bud style (keep only real named internal clade signposts once expanded)
-    if (rec.label) {
-      this.group.remove(rec.label.sprite);
-      rec.label.texture.dispose();
-      rec.label.material.dispose();
-      rec.label = null;
-    }
-    if (this.data.names[nodeId]) {
-      rec.label = this.buildLabelForNode(nodeId, rec.endFrame, false, false);
-      if (rec.label) this.group.add(rec.label.sprite);
-    }
+    // Refresh label metadata to non-bud style (keep only real named internal clade signposts once expanded)
+    this.disposeBranchLabel(rec);
+    rec.labelMeta = this.data.names[nodeId]
+      ? this.buildLabelMetaForNode(nodeId, rec.endFrame, false, false)
+      : null;
 
     for (const childId of children) {
       const childStart = this.computeChildStartFrame(nodeId, childId, rec.endFrame);
@@ -1797,10 +2037,8 @@ export class FractalTreeEngine {
     if (animateGrow) {
       this.lodCooldownUntil.set(nodeId, this.lastElapsed + LOD_TOGGLE_COOLDOWN_SEC);
     }
-    this.rebuildPickables();
-    this.refreshHighlights();
-    if (this.timeCutMa !== null) {
-      this.applyTimeCut();
+    if (!deferFinalize) {
+      this.finalizeTreeMutation();
     }
   }
 
@@ -1814,28 +2052,15 @@ export class FractalTreeEngine {
     }
     rec.expanded = false;
     this.lodCooldownUntil.set(nodeId, this.lastElapsed + LOD_TOGGLE_COOLDOWN_SEC);
-    if (rec.tipObject && this.showFoliage) {
-      rec.tipObject.visible = true;
-      if (rec.tipMaterial) {
-        rec.tipMaterial.opacity = rec.tipOpacity;
-      }
+    if (this.showFoliage && rec.tipOpacity < 0.98) {
+      this.ensureFadingPuffMesh(rec);
     }
 
-    // Restore bud label
-    if (rec.label) {
-      this.group.remove(rec.label.sprite);
-      rec.label.texture.dispose();
-      rec.label.material.dispose();
-      rec.label = null;
-    }
-    rec.label = this.buildLabelForNode(nodeId, rec.endFrame, false, true);
-    if (rec.label) this.group.add(rec.label.sprite);
+    // Restore bud label metadata (sprite materialized lazily if visible)
+    this.disposeBranchLabel(rec);
+    rec.labelMeta = this.buildLabelMetaForNode(nodeId, rec.endFrame, false, true);
 
-    this.rebuildPickables();
-    this.refreshHighlights();
-    if (this.timeCutMa !== null) {
-      this.applyTimeCut();
-    }
+    this.finalizeTreeMutation();
   }
 
   private removeSubtree(nodeId: number): void {
@@ -1850,17 +2075,8 @@ export class FractalTreeEngine {
 
     this.group.remove(rec.mesh);
     rec.geometry.dispose();
-    if (rec.tipObject) {
-      this.group.remove(rec.tipObject);
-    }
-    if (rec.tipMaterial) {
-      rec.tipMaterial.dispose();
-    }
-    if (rec.label) {
-      this.group.remove(rec.label.sprite);
-      rec.label.texture.dispose();
-      rec.label.material.dispose();
-    }
+    this.disposeFadingPuffMesh(rec);
+    this.disposeBranchLabel(rec);
     this.active.delete(nodeId);
   }
 
@@ -1868,17 +2084,20 @@ export class FractalTreeEngine {
     for (const rec of this.active.values()) {
       this.group.remove(rec.mesh);
       rec.geometry.dispose();
-      if (rec.tipObject) this.group.remove(rec.tipObject);
-      if (rec.tipMaterial) rec.tipMaterial.dispose();
-      if (rec.label) {
-        this.group.remove(rec.label.sprite);
-        rec.label.texture.dispose();
-        rec.label.material.dispose();
-      }
+      this.disposeFadingPuffMesh(rec);
+      this.disposeBranchLabel(rec);
     }
     this.active.clear();
     this.lodCooldownUntil.clear();
+    this.puffInstancedMesh.count = 0;
+    this.puffInstancedMesh.visible = false;
+    this.sprayInstancedMesh.count = 0;
+    this.sprayInstancedMesh.visible = false;
+    this.puffInstanceNodeIds.length = 0;
+    this.sprayInstanceNodeIds.length = 0;
     this.clearAncestorStubs();
+    this.labelVersion++;
+    this.shadowsDirty = true;
   }
 
   private getLodBarkMaterialForNode(
@@ -1902,56 +2121,13 @@ export class FractalTreeEngine {
     return mat;
   }
 
-  private getLodCanopyMaterial(nodeId: number): THREE.MeshStandardMaterial {
-    const color = this.computeCanopyPuffColor(nodeId).multiplyScalar(0.86);
-    const key = color.getHexString();
-    let mat = this.lodCanopyMatPool.get(key);
-    if (!mat) {
-      mat = new THREE.MeshStandardMaterial({
-        map: getLeafClusterTexture(),
-        color,
-        fog: false,
-        transparent: false,
-        alphaTest: 0.28,
-        side: THREE.DoubleSide,
-        roughness: 0.88,
-        metalness: 0.0,
-      });
-      this.lodCanopyMatPool.set(key, mat);
-    }
-    return mat;
-  }
-
-  private addLodCanopyPuff(nodeId: number, endFrame: BranchFrame, puffScale: number): void {
-    const puff = new THREE.Group();
-    const leafGeo = getClusterGeometry();
-    const mat = this.getLodCanopyMaterial(nodeId);
-
-    const up = new THREE.Vector3(0, 1, 0);
-    puff.position.copy(endFrame.pos).addScaledVector(endFrame.tangent, -puffScale * 0.10);
-    puff.quaternion.setFromUnitVectors(up, endFrame.tangent);
-    puff.scale.setScalar(puffScale);
-
-    // Lightweight 3-tuft low-detail canopy silhouette (no shadow casting)
-    for (let i = 0; i < 3; i++) {
-      const az = (i / 3) * Math.PI * 2 + hashFloat(this.seed, nodeId, 80 + i) * 0.6;
-      const tuft = new THREE.Mesh(leafGeo, mat);
-      tuft.rotation.set(Math.cos(az) * 0.68, az, Math.sin(az) * 0.68);
-      tuft.scale.setScalar(1.12);
-      tuft.position.set(Math.cos(az) * 0.24, 0.10, Math.sin(az) * 0.24);
-      puff.add(tuft);
-    }
-    this.lodCanopyGroup.add(puff);
-  }
-
   private clearAncestorStubs(): void {
     this.ancestorLodMeshes.clear();
-    while (this.lodCanopyGroup.children.length > 0) {
-      this.lodCanopyGroup.remove(this.lodCanopyGroup.children[0]);
-    }
+    this.lodCanopyInstancedMesh.count = 0;
+    this.lodCanopyInstancedMesh.visible = false;
     for (let i = this.ancestorStubs.children.length - 1; i >= 0; i--) {
       const obj = this.ancestorStubs.children[i];
-      if (obj === this.lodCanopyGroup) continue;
+      if (obj === this.lodCanopyInstancedMesh) continue;
       this.ancestorStubs.remove(obj);
       if (obj instanceof THREE.Mesh && obj.userData.ownsGeometry) {
         obj.geometry.dispose();
@@ -1964,19 +2140,25 @@ export class FractalTreeEngine {
    * around and behind `focusRoot` whenever zoomed/dived deep into the fractal:
    * - Full ancestor trunk chain extending back toward the base (seamless at the immediate parent)
    * - Low-poly sibling & cousin boughs branching off those ancestors (richness-prioritized)
-   * - Lightweight canopy foliage clouds at unexpanded LOD tips
+   * - Lightweight GPU-instanced canopy foliage clouds at unexpanded LOD tips
    * Everything uses exact cumulative rebase transforms so joints align seamlessly while staying
    * well within the camera far plane and a tight polygon budget!
    */
   private buildAncestorStubs(): void {
     this.clearAncestorStubs();
-    this.lodCanopyGroup.visible = this.showFoliage;
     if (this.rebaseStack.length === 0) return;
 
     const MAX_ANCESTOR_LEVELS = 14;
-    const MAX_LOD_BRANCHES = 120;
+    const MAX_LOD_BRANCHES = this.maxLodBranches;
     const MAX_LOD_DISTANCE = 4800;
     const MAX_LOD_RADIUS = 1200;
+
+    const lodCanopySpecs: Array<{
+      pos: THREE.Vector3;
+      quat: THREE.Quaternion;
+      scale: number;
+      color: THREE.Color;
+    }> = [];
 
     interface LodTask {
       nodeId: number;
@@ -2136,12 +2318,41 @@ export class FractalTreeEngine {
           });
         }
       } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
-        // Cap terminal or unexpanded LOD boughs with a scale-invariant low-detail foliage puff
+        // Cap terminal or unexpanded LOD boughs with a scale-invariant low-detail instanced foliage puff
         const puffScale = isLeaf
           ? Math.max(task.startFrame.radius * 2.2, endFrame.radius * 8.5, 1e-4)
           : Math.max(endFrame.radius * 3.8, task.startFrame.radius * 1.8, 1e-4);
-        this.addLodCanopyPuff(task.nodeId, endFrame, puffScale);
+        const pos = endFrame.pos.clone().addScaledVector(endFrame.tangent, -puffScale * 0.1);
+        const quat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
+        const twist = new THREE.Quaternion().setFromAxisAngle(
+          WORLD_UP,
+          hashFloat(this.seed, task.nodeId, 82) * Math.PI * 2,
+        );
+        quat.multiply(twist);
+        lodCanopySpecs.push({
+          pos,
+          quat,
+          scale: puffScale,
+          color: this.computeCanopyPuffColor(task.nodeId).multiplyScalar(0.86),
+        });
       }
+    }
+
+    if (lodCanopySpecs.length > 0) {
+      const lodMesh = this.ensureInstancedCapacity('lod', lodCanopySpecs.length);
+      for (let i = 0; i < lodCanopySpecs.length; i++) {
+        const sp = lodCanopySpecs[i];
+        this.instDummyScale.setScalar(sp.scale);
+        this.instDummyMat.compose(sp.pos, sp.quat, this.instDummyScale);
+        lodMesh.setMatrixAt(i, this.instDummyMat);
+        lodMesh.setColorAt(i, sp.color);
+      }
+      lodMesh.count = lodCanopySpecs.length;
+      lodMesh.visible = this.showFoliage;
+      lodMesh.instanceMatrix.needsUpdate = true;
+      if (lodMesh.instanceColor) lodMesh.instanceColor.needsUpdate = true;
+      lodMesh.boundingBox = null;
+      lodMesh.computeBoundingSphere();
     }
   }
 
@@ -2204,17 +2415,13 @@ export class FractalTreeEngine {
       const limit = isAntLineage || isPreserved ? maxBranches : autoBudget;
       if (!isAntLineage && this.active.size + children.length > limit) continue;
 
-      this.expandNode(cur.id, false, isAntLineage);
+      this.expandNode(cur.id, false, isAntLineage, true);
       for (const ch of children) {
         queue.push({ id: ch, depth: cur.depth + 1, leaves: this.data.leafCounts[ch] });
       }
     }
 
-    this.rebuildPickables();
-    this.refreshHighlights();
-    if (this.timeCutMa !== null) {
-      this.applyTimeCut();
-    }
+    this.finalizeTreeMutation();
   }
 
   private rebuildPickables(): void {
@@ -2222,14 +2429,14 @@ export class FractalTreeEngine {
     for (const rec of this.ancestorLodMeshes.values()) {
       this.pickables.push(rec.mesh);
     }
+    if (this.showFoliage) {
+      if (this.puffInstancedMesh.count > 0) this.pickables.push(this.puffInstancedMesh);
+      if (this.sprayInstancedMesh.count > 0) this.pickables.push(this.sprayInstancedMesh);
+    }
     for (const rec of this.active.values()) {
       this.pickables.push(rec.mesh);
-      if (rec.tipObject && rec.tipObject.visible) {
-        if (rec.tipObject instanceof THREE.Group) {
-          for (const ch of rec.tipObject.children) this.pickables.push(ch);
-        } else {
-          this.pickables.push(rec.tipObject);
-        }
+      if (rec.fadingMesh && rec.fadingMesh.visible) {
+        this.pickables.push(rec.fadingMesh);
       }
       if (rec.label) this.pickables.push(rec.label.sprite);
     }
@@ -2444,56 +2651,59 @@ export class FractalTreeEngine {
     skipAutoRebase = false,
   ): void {
     this.lastElapsed = elapsed;
+    this.windTimeUniform.value = elapsed;
     if (this.rebaseCooldown > 0) this.rebaseCooldown = Math.max(0, this.rebaseCooldown - dt);
 
-    // 1. Animate sprouting branches, wind-swaying foliage, and smooth parting cross-fade on canopy puffs
-    const swayAxis = new THREE.Vector3(1, 0, 0.5).normalize();
-    const swayQuat = new THREE.Quaternion();
+    // 1. Animate sprouting branches & temporary parting cross-fade on actively blooming/collapsing puffs
+    // (Steady-state canopy puffs & species sprays sway purely in GPU vertex shaders!)
+    let anyGrowing = false;
+    let pickablesNeedSync = false;
     for (const rec of this.active.values()) {
       if (!rec.mesh.visible) continue;
       if (this.timeCutMa === null && rec.growProgress < 1.0) {
         rec.growProgress = Math.min(1.0, rec.growProgress + dt * 3.0);
         const eased = 1 - Math.pow(1 - rec.growProgress, 3);
         rec.mesh.scale.setScalar(eased);
+        anyGrowing = true;
       }
 
-      if (rec.tipObject) {
-        const isLeaf = this.data.isLeaf(rec.id);
-        if (isLeaf) {
-          if (rec.tipObject.visible) {
-            const angle = Math.sin(elapsed * 1.55 + rec.id * 0.9) * 0.08;
-            swayQuat.setFromAxisAngle(swayAxis, angle);
-            rec.tipObject.quaternion.copy(rec.tipBaseQuat).multiply(swayQuat);
-            rec.tipObject.scale.setScalar(rec.tipBaseScale * rec.growProgress);
+      if (rec.fadingMesh && rec.fadingMaterial) {
+        const targetOpacity = rec.expanded || !this.showFoliage ? 0.0 : 1.0;
+        if (Math.abs(rec.tipOpacity - targetOpacity) > 0.005) {
+          const fadeSpeed = targetOpacity === 0 ? 2.8 : 3.2;
+          rec.tipOpacity = THREE.MathUtils.lerp(
+            rec.tipOpacity,
+            targetOpacity,
+            Math.min(1, dt * fadeSpeed * 2.2),
+          );
+          if (Math.abs(rec.tipOpacity - targetOpacity) < 0.02) {
+            rec.tipOpacity = targetOpacity;
           }
-        } else if (rec.tipMaterial) {
-          const targetOpacity = rec.expanded || !this.showFoliage ? 0.0 : 1.0;
-          if (Math.abs(rec.tipOpacity - targetOpacity) > 0.005) {
-            const fadeSpeed = targetOpacity === 0 ? 2.8 : 3.2;
-            rec.tipOpacity = THREE.MathUtils.lerp(
-              rec.tipOpacity,
-              targetOpacity,
-              Math.min(1, dt * fadeSpeed * 2.2),
-            );
-            if (Math.abs(rec.tipOpacity - targetOpacity) < 0.02) {
-              rec.tipOpacity = targetOpacity;
-            }
-            rec.tipMaterial.opacity = rec.tipOpacity;
-            rec.tipMaterial.alphaTest = THREE.MathUtils.lerp(0.05, 0.25, rec.tipOpacity);
-            rec.tipMaterial.depthWrite = rec.tipOpacity > 0.85;
-            rec.tipObject.visible = rec.tipOpacity > 0.02 && this.showFoliage;
-          }
+          rec.fadingMaterial.opacity = rec.tipOpacity;
+          rec.fadingMaterial.alphaTest = THREE.MathUtils.lerp(0.05, 0.25, rec.tipOpacity);
+          rec.fadingMaterial.depthWrite = rec.tipOpacity > 0.85;
+          rec.fadingMesh.visible = rec.tipOpacity > 0.02 && this.showFoliage;
+          const partScale = 1.0 + (1.0 - rec.tipOpacity) * 0.38;
+          rec.fadingMesh.scale.setScalar(rec.tipBaseScale * rec.growProgress * partScale);
+        }
 
-          if (rec.tipObject.visible) {
-            const angle = Math.sin(elapsed * 1.25 + rec.id * 0.7) * 0.06;
-            swayQuat.setFromAxisAngle(swayAxis, angle);
-            rec.tipObject.quaternion.copy(rec.tipBaseQuat).multiply(swayQuat);
-            // Gently expands outward like parting foliage as it dissolves away
-            const partScale = 1.0 + (1.0 - rec.tipOpacity) * 0.38;
-            rec.tipObject.scale.setScalar(rec.tipBaseScale * rec.growProgress * partScale);
-          }
+        if (Math.abs(rec.tipOpacity - targetOpacity) <= 0.005) {
+          this.disposeFadingPuffMesh(rec);
+          this.foliageInstancesDirty = true;
+          pickablesNeedSync = true;
         }
       }
+    }
+
+    if (anyGrowing) {
+      this.foliageInstancesDirty = true;
+      this.shadowsDirty = true;
+    }
+    if (this.foliageInstancesDirty) {
+      this.rebuildFoliageInstances();
+    }
+    if (pickablesNeedSync) {
+      this.rebuildPickables();
     }
 
     // 2. Advance animated Dive-to-Species tunnel or Victory Zoom-Out if active
@@ -2503,55 +2713,58 @@ export class FractalTreeEngine {
       this.updateDive(dt, camera, orbitTarget);
     }
 
-    // 3. Screen-space bud blooming & distant twig folding
+    // 3. Screen-space bud blooming & distant twig folding (throttled when camera is stationary)
     if (!skipAutoRebase) {
       this.antActiveBranchId = null;
     }
 
-    const protectedForLod = new Set<number>([this.focusRootId]);
-    if (this.diveTargetId !== null) {
-      for (const a of this.data.getAncestors(this.diveTargetId)) protectedForLod.add(a);
-    }
-    if (this.victoryPathTargetId !== null) {
-      for (const a of this.data.getAncestors(this.victoryPathTargetId)) protectedForLod.add(a);
-    }
-    if (this.antActiveBranchId !== null) {
-      for (const a of this.data.getAncestors(this.antActiveBranchId)) protectedForLod.add(a);
-    }
-
     const camPos = camera.position;
-    let expandCandidate: { id: number; score: number } | null = null;
-    let collapseCandidate: { id: number; score: number } | null = null;
-    let lowestExpanded: { id: number; score: number } | null = null;
+    const camMovedForLod = camPos.distanceToSquared(this.lastLodCamPos) > 0.04;
+    if (!this.zoomOutActive && (camMovedForLod || elapsed - this.lastLodScanTime >= 0.18)) {
+      this.lastLodScanTime = elapsed;
+      this.lastLodCamPos.copy(camPos);
 
-    for (const rec of this.active.values()) {
-      if (this.data.isLeaf(rec.id)) continue;
-      const inCooldown = (this.lodCooldownUntil.get(rec.id) ?? 0) > elapsed;
-      if (inCooldown) continue;
+      const protectedForLod = new Set<number>([this.focusRootId]);
+      if (this.diveTargetId !== null) {
+        for (const a of this.data.getAncestors(this.diveTargetId)) protectedForLod.add(a);
+      }
+      if (this.victoryPathTargetId !== null) {
+        for (const a of this.data.getAncestors(this.victoryPathTargetId)) protectedForLod.add(a);
+      }
+      if (this.antActiveBranchId !== null) {
+        for (const a of this.data.getAncestors(this.antActiveBranchId)) protectedForLod.add(a);
+      }
 
-      const dist = Math.max(0.5, camPos.distanceTo(rec.endFrame.pos));
-      const screenRatio = (rec.endFrame.radius * 2.0) / dist;
+      let expandCandidate: { id: number; score: number } | null = null;
+      let collapseCandidate: { id: number; score: number } | null = null;
+      let lowestExpanded: { id: number; score: number } | null = null;
 
-      if (!rec.expanded) {
-        if (screenRatio > EXPAND_SCREEN_RATIO) {
-          if (!expandCandidate || screenRatio > expandCandidate.score) {
-            expandCandidate = { id: rec.id, score: screenRatio };
+      for (const rec of this.active.values()) {
+        if (this.data.isLeaf(rec.id)) continue;
+        const inCooldown = (this.lodCooldownUntil.get(rec.id) ?? 0) > elapsed;
+        if (inCooldown) continue;
+
+        const dist = Math.max(0.5, camPos.distanceTo(rec.endFrame.pos));
+        const screenRatio = (rec.endFrame.radius * 2.0) / dist;
+
+        if (!rec.expanded) {
+          if (screenRatio > EXPAND_SCREEN_RATIO) {
+            if (!expandCandidate || screenRatio > expandCandidate.score) {
+              expandCandidate = { id: rec.id, score: screenRatio };
+            }
           }
-        }
-      } else if (!protectedForLod.has(rec.id)) {
-        if (!lowestExpanded || screenRatio < lowestExpanded.score) {
-          lowestExpanded = { id: rec.id, score: screenRatio };
-        }
-        if (screenRatio < COLLAPSE_SCREEN_RATIO) {
-          if (!collapseCandidate || screenRatio < collapseCandidate.score) {
-            collapseCandidate = { id: rec.id, score: screenRatio };
+        } else if (!protectedForLod.has(rec.id)) {
+          if (!lowestExpanded || screenRatio < lowestExpanded.score) {
+            lowestExpanded = { id: rec.id, score: screenRatio };
+          }
+          if (screenRatio < COLLAPSE_SCREEN_RATIO) {
+            if (!collapseCandidate || screenRatio < collapseCandidate.score) {
+              collapseCandidate = { id: rec.id, score: screenRatio };
+            }
           }
         }
       }
-    }
 
-    // Skip screen-space blooming while actively zooming out
-    if (!this.zoomOutActive) {
       if (collapseCandidate) {
         this.collapseNode(collapseCandidate.id);
       }
@@ -2583,7 +2796,7 @@ export class FractalTreeEngine {
       this.checkAutoRebase(camPos, orbitTarget);
     }
 
-    // 5. Screen-space decluttered 3D labels
+    // 5. Screen-space decluttered 3D labels (cached when camera & state are stationary)
     this.updateLabels(camera, viewW, viewH, labelMode, priorityIds, occupiedBoxes);
   }
 
@@ -2727,9 +2940,7 @@ export class FractalTreeEngine {
 
     for (const rec of this.active.values()) {
       const pt = rec.endFrame.pos;
-      const distAlong = ray.direction.dot(
-        new THREE.Vector3().subVectors(pt, ray.origin),
-      );
+      const distAlong = ray.direction.dot(this.tmpRayDelta.subVectors(pt, ray.origin));
       if (distAlong <= 1) continue;
 
       ray.closestPointToPoint(pt, closestOnRay);
@@ -2824,6 +3035,40 @@ export class FractalTreeEngine {
     priorityIds: Set<number>,
     occupiedBoxes: ScreenBox[],
   ): void {
+    let priorityKey = '';
+    for (const id of priorityIds) priorityKey += `${id},`;
+
+    const camPos = camera.position;
+    const camQuat = camera.quaternion;
+    const posUnchanged = camPos.distanceToSquared(this.lastLabelCamPos) < 1e-6;
+    const quatUnchanged =
+      Math.abs(camQuat.x - this.lastLabelCamQuat.x) < 1e-5 &&
+      Math.abs(camQuat.y - this.lastLabelCamQuat.y) < 1e-5 &&
+      Math.abs(camQuat.z - this.lastLabelCamQuat.z) < 1e-5 &&
+      Math.abs(camQuat.w - this.lastLabelCamQuat.w) < 1e-5;
+
+    if (
+      posUnchanged &&
+      quatUnchanged &&
+      camera.fov === this.lastLabelFov &&
+      viewW === this.lastLabelViewW &&
+      viewH === this.lastLabelViewH &&
+      mode === this.lastLabelMode &&
+      priorityKey === this.lastLabelPriorityKey &&
+      this.labelVersion === this.lastLabelVersion
+    ) {
+      return;
+    }
+
+    this.lastLabelCamPos.copy(camPos);
+    this.lastLabelCamQuat.copy(camQuat);
+    this.lastLabelFov = camera.fov;
+    this.lastLabelViewW = viewW;
+    this.lastLabelViewH = viewH;
+    this.lastLabelMode = mode;
+    this.lastLabelPriorityKey = priorityKey;
+    this.lastLabelVersion = this.labelVersion;
+
     if (mode === 'off') {
       for (const rec of this.active.values()) {
         if (rec.label) rec.label.sprite.visible = false;
@@ -2833,7 +3078,8 @@ export class FractalTreeEngine {
 
     const halfFovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     interface Cand {
-      label: FractalLabel;
+      rec: ActiveBranch;
+      meta: FractalLabelMeta;
       dist: number;
       priority: number;
       sx: number;
@@ -2844,15 +3090,18 @@ export class FractalTreeEngine {
     const candidates: Cand[] = [];
 
     for (const rec of this.active.values()) {
-      const l = rec.label;
-      if (!l) continue;
+      const meta = rec.labelMeta;
+      if (!meta) {
+        if (rec.label) rec.label.sprite.visible = false;
+        continue;
+      }
       if (!rec.mesh.visible) {
-        l.sprite.visible = false;
+        if (rec.label) rec.label.sprite.visible = false;
         continue;
       }
 
-      const dist = camera.position.distanceTo(l.worldPos);
-      this.tmpProj.copy(l.worldPos).project(camera);
+      const dist = camPos.distanceTo(meta.worldPos);
+      this.tmpProj.copy(meta.worldPos).project(camera);
 
       if (
         this.tmpProj.z < -1 ||
@@ -2860,36 +3109,36 @@ export class FractalTreeEngine {
         Math.abs(this.tmpProj.x) > 1.05 ||
         Math.abs(this.tmpProj.y) > 1.05
       ) {
-        l.sprite.visible = false;
+        if (rec.label) rec.label.sprite.visible = false;
         continue;
       }
 
-      const isPriority = priorityIds.has(l.nodeId);
+      const isPriority = priorityIds.has(meta.nodeId);
       let alpha = 1.0;
       if (mode === 'lod' && !isPriority) {
         alpha = 1 - THREE.MathUtils.smoothstep(dist, 340, 720);
         if (alpha < 0.08) {
-          l.sprite.visible = false;
+          if (rec.label) rec.label.sprite.visible = false;
           continue;
         }
       }
 
       const distT = THREE.MathUtils.clamp((dist - 20) / 240, 0, 1);
-      const targetPx = l.isLeaf
+      const targetPx = meta.isLeaf
         ? THREE.MathUtils.lerp(22, 16, distT)
         : THREE.MathUtils.lerp(25, 18, distT);
 
       const sx = (this.tmpProj.x * 0.5 + 0.5) * viewW;
       const sy = (-this.tmpProj.y * 0.5 + 0.5) * viewH;
-      const priority = isPriority ? 0 : l.isBud ? 1 : 2;
-      candidates.push({ label: l, dist, priority, sx, sy, targetPx, alpha });
+      const priority = isPriority ? 0 : meta.isBud ? 1 : 2;
+      candidates.push({ rec, meta, dist, priority, sx, sy, targetPx, alpha });
     }
 
     // Prioritize selected/MRCA -> richest canopy buds -> nearest labels
     candidates.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
       if (a.priority === 1) {
-        const diff = this.data.leafCounts[b.label.nodeId] - this.data.leafCounts[a.label.nodeId];
+        const diff = this.data.leafCounts[b.meta.nodeId] - this.data.leafCounts[a.meta.nodeId];
         if (diff !== 0) return diff;
       }
       return a.dist - b.dist;
@@ -2899,8 +3148,10 @@ export class FractalTreeEngine {
     const padY = 6;
 
     for (const c of candidates) {
-      const l = c.label;
-      const hw = c.targetPx * l.aspect * 0.5 + padX;
+      const rec = c.rec;
+      const meta = c.meta;
+      const aspect = rec.label ? rec.label.aspect : meta.approxAspect;
+      const hw = c.targetPx * aspect * 0.5 + padX;
       const hh = c.targetPx * 0.5 + padY;
       const box: ScreenBox = {
         minX: c.sx - hw,
@@ -2924,12 +3175,33 @@ export class FractalTreeEngine {
           }
         }
         if (overlaps) {
-          l.sprite.visible = false;
+          if (rec.label) rec.label.sprite.visible = false;
           continue;
         }
       }
 
+      // Lazily materialize CanvasTexture & Sprite ONLY when this label actually appears on screen!
+      let l = rec.label;
+      if (!l) {
+        l = createFractalLabel(
+          meta.nodeId,
+          meta.text,
+          meta.subtext,
+          meta.accentHex,
+          meta.worldPos,
+          meta.isLeaf,
+          meta.isBud,
+        );
+        rec.label = l;
+        this.group.add(l.sprite);
+        this.pickables.push(l.sprite);
+      }
+
+      const finalHw = c.targetPx * l.aspect * 0.5 + padX;
+      box.minX = c.sx - finalHw;
+      box.maxX = c.sx + finalHw;
       occupiedBoxes.push(box);
+
       const visibleWorldH = 2 * c.dist * halfFovTan;
       const worldH = (c.targetPx / Math.max(1, viewH)) * visibleWorldH;
       l.sprite.scale.set(worldH * l.aspect, worldH, 1);
@@ -2941,13 +3213,18 @@ export class FractalTreeEngine {
 
   public dispose(): void {
     this.clearAllActive();
+    this.group.remove(this.puffInstancedMesh);
+    this.group.remove(this.sprayInstancedMesh);
+    this.ancestorStubs.remove(this.lodCanopyInstancedMesh);
+    this.puffInstancedMesh.dispose();
+    this.sprayInstancedMesh.dispose();
+    this.lodCanopyInstancedMesh.dispose();
+    this.puffInstancedMaterial.dispose();
+    this.sprayInstancedMaterial.dispose();
+    this.lodCanopyInstancedMaterial.dispose();
     for (const m of this.tintedBarkPool.values()) m.dispose();
     for (const m of this.lodBarkMatPool.values()) m.dispose();
-    for (const m of this.leafMatPool.values()) m.dispose();
-    for (const m of this.lodCanopyMatPool.values()) m.dispose();
     this.tintedBarkPool.clear();
     this.lodBarkMatPool.clear();
-    this.leafMatPool.clear();
-    this.lodCanopyMatPool.clear();
   }
 }

@@ -57,8 +57,10 @@ export interface ScreenBox {
 
 export interface LabelEntry {
   cladeId: number;
-  sprite: THREE.Sprite;
-  material: THREE.SpriteMaterial;
+  clade: Clade;
+  text: string;
+  sprite: THREE.Sprite | null;
+  material: THREE.SpriteMaterial | null;
   kind: 'leaf' | 'clade';
   worldPos: THREE.Vector3;
   aspect: number;
@@ -105,14 +107,13 @@ function confidenceToHex(confidence: number | null): string {
   return '#ef4444'; // weak support red
 }
 
-function createLabelSprite(
-  text: string,
-  position: THREE.Vector3,
-  clade: Clade,
-  kind: 'leaf' | 'clade',
+function materializeLabelSprite(
+  entry: LabelEntry,
   texturesToDispose: THREE.Texture[],
   materialsToDispose: THREE.Material[],
-): LabelEntry {
+): THREE.Sprite {
+  if (entry.sprite) return entry.sprite;
+  const { text, clade, kind, worldPos } = entry;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
 
@@ -176,18 +177,33 @@ function createLabelSprite(
   materialsToDispose.push(material);
 
   const sprite = new THREE.Sprite(material);
-  sprite.position.copy(position);
+  sprite.position.copy(worldPos);
   const aspect = canvas.width / canvas.height;
   sprite.scale.set(2.0 * aspect, 2.0, 1);
   sprite.userData = { clade, isLeafLabel: kind === 'leaf', isCladeLabel: kind === 'clade' };
 
+  entry.sprite = sprite;
+  entry.material = material;
+  entry.aspect = aspect;
+  return sprite;
+}
+
+function createLazyLabelEntry(
+  text: string,
+  position: THREE.Vector3,
+  clade: Clade,
+  kind: 'leaf' | 'clade',
+): LabelEntry {
+  const approxAspect = THREE.MathUtils.clamp(text.length * 0.34 + 0.85, 1.4, 14.0);
   return {
     cladeId: clade.id,
-    sprite,
-    material,
+    clade,
+    text,
+    sprite: null,
+    material: null,
     kind,
     worldPos: position.clone(),
-    aspect,
+    aspect: approxAspect,
   };
 }
 
@@ -606,16 +622,7 @@ export function buildFractalTree(
         const labelPos = endFrame.pos
           .clone()
           .add(new THREE.Vector3(0, endFrame.radius + 3.2, 0));
-        const entry = createLabelSprite(
-          clade.name,
-          labelPos,
-          clade,
-          'clade',
-          texturesToDispose,
-          materialsToDispose,
-        );
-        group.add(entry.sprite);
-        pickables.push(entry.sprite);
+        const entry = createLazyLabelEntry(clade.name, labelPos, clade, 'clade');
         labels.push(entry);
       }
 
@@ -649,16 +656,7 @@ export function buildFractalTree(
           .clone()
           .addScaledVector(endFrame.tangent, foliageScale * 3.8 + 2.2)
           .add(new THREE.Vector3(0, 1.8, 0));
-        const entry = createLabelSprite(
-          clade.name,
-          labelPos,
-          clade,
-          'leaf',
-          texturesToDispose,
-          materialsToDispose,
-        );
-        group.add(entry.sprite);
-        pickables.push(entry.sprite);
+        const entry = createLazyLabelEntry(clade.name, labelPos, clade, 'leaf');
         labels.push(entry);
       }
     }
@@ -759,7 +757,9 @@ export function buildFractalTree(
       occupiedBoxes: ScreenBox[],
     ) => {
       if (mode === 'off') {
-        for (const l of labels) l.sprite.visible = false;
+        for (const l of labels) {
+          if (l.sprite) l.sprite.visible = false;
+        }
         return;
       }
 
@@ -778,7 +778,7 @@ export function buildFractalTree(
           Math.abs(tmpProjected.x) > 1.08 ||
           Math.abs(tmpProjected.y) > 1.08
         ) {
-          l.sprite.visible = false;
+          if (l.sprite) l.sprite.visible = false;
           continue;
         }
 
@@ -794,7 +794,7 @@ export function buildFractalTree(
             alpha = nearFade * farFade;
           }
           if (alpha < 0.08) {
-            l.sprite.visible = false;
+            if (l.sprite) l.sprite.visible = false;
             continue;
           }
         }
@@ -847,20 +847,30 @@ export function buildFractalTree(
             }
           }
           if (overlaps) {
-            l.sprite.visible = false;
+            if (l.sprite) l.sprite.visible = false;
             continue;
           }
         }
 
+        // Lazily materialize CanvasTexture & Sprite only when actually shown on screen
+        if (!l.sprite) {
+          const sp = materializeLabelSprite(l, texturesToDispose, materialsToDispose);
+          group.add(sp);
+          pickables.push(sp);
+        }
+
+        const finalHw = c.targetPx * l.aspect * 0.5 + padX;
+        box.minX = c.sx - finalHw;
+        box.maxX = c.sx + finalHw;
         occupiedBoxes.push(box);
 
         // Convert exact screen pixel height to world sprite scale at `dist`
         const visibleWorldH = 2 * c.dist * halfFovTan;
         const worldH = (c.targetPx / Math.max(1, viewH)) * visibleWorldH;
-        l.sprite.scale.set(worldH * l.aspect, worldH, 1);
-        l.material.opacity = c.alpha;
-        l.sprite.renderOrder = c.priority === 0 ? 1500 : 1000 - Math.min(900, Math.round(c.dist));
-        l.sprite.visible = true;
+        l.sprite!.scale.set(worldH * l.aspect, worldH, 1);
+        l.material!.opacity = c.alpha;
+        l.sprite!.renderOrder = c.priority === 0 ? 1500 : 1000 - Math.min(900, Math.round(c.dist));
+        l.sprite!.visible = true;
       }
     },
     dispose: () => {

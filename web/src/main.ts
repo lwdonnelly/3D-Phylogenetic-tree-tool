@@ -309,6 +309,7 @@ const thicknessModeSelect = document.getElementById('thickness-mode') as HTMLSel
 const colorModeSelect = document.getElementById('color-mode') as HTMLSelectElement;
 const confidenceLegend = document.getElementById('confidence-legend') as HTMLDivElement;
 const labelModeSelect = document.getElementById('label-mode') as HTMLSelectElement;
+const qualityModeSelect = document.getElementById('quality-mode') as HTMLSelectElement;
 const foliageToggle = document.getElementById('foliage-toggle') as HTMLInputElement;
 const subtreeGlowToggle = document.getElementById('subtree-glow-toggle') as HTMLInputElement;
 const seedInput = document.getElementById('seed-input') as HTMLInputElement;
@@ -334,26 +335,36 @@ const setBBtn = document.getElementById('set-b-btn') as HTMLButtonElement;
 // Scene & Renderer
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 8500);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  stencil: false,
+  powerPreference: 'high-performance',
+});
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
+
+let shadowMapDirty = true;
+function markShadowsDirty(): void {
+  shadowMapDirty = true;
+}
 
 // Environment (Sky dome, rolling terrain, lighting, drifting particles)
 const environment = new EnvironmentController(scene);
 
 // Seamless PBR Bark & Highlight Materials
 const textureLoader = new THREE.TextureLoader();
-const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const hwMaxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 function loadTiledTexture(url: string, isColor: boolean): THREE.Texture {
   const tex = textureLoader.load(url);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAniso;
+  tex.anisotropy = hwMaxAniso;
   if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -361,6 +372,126 @@ function loadTiledTexture(url: string, isColor: boolean): THREE.Texture {
 const barkAlbedo = loadTiledTexture('/textures/bark_albedo.jpg', true);
 const barkNormal = loadTiledTexture('/textures/bark_normal.png', false);
 const barkRoughness = loadTiledTexture('/textures/bark_roughness.jpg', false);
+
+type QualitySetting = 'auto' | 'high' | 'balanced' | 'performance';
+type ResolvedQuality = 'high' | 'balanced' | 'performance';
+
+const QUALITY_STORAGE_KEY = 'phylotree-quality-mode';
+
+function detectInitialQuality(): ResolvedQuality {
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = dbg
+      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '')
+      : String(gl.getParameter(gl.RENDERER) ?? '');
+
+    // Software renderers & older integrated GPUs (e.g., Intel HD 4000/530/630, UHD 620/630)
+    if (
+      /llvmpipe|swiftshader|software|microsoft basic|gma|mesa dri intel|intel.*hd graphics|intel.*uhd graphics 6\d\d/i.test(
+        rendererStr,
+      )
+    ) {
+      return 'performance';
+    }
+    // Modern integrated GPUs & mobile GPUs
+    if (/intel|iris|radeon\(tm\) graphics|vega|mali|adreno|apple gpu/i.test(rendererStr)) {
+      return 'balanced';
+    }
+  } catch {
+    // Ignore WebGL debug info restrictions
+  }
+
+  const cores = navigator.hardwareConcurrency ?? 4;
+  if (cores <= 4) return 'balanced';
+  return 'high';
+}
+
+function loadSavedQualitySetting(): QualitySetting {
+  try {
+    const raw = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    if (raw === 'auto' || raw === 'high' || raw === 'balanced' || raw === 'performance') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'auto';
+}
+
+let qualitySetting: QualitySetting = loadSavedQualitySetting();
+let resolvedQuality: ResolvedQuality =
+  qualitySetting === 'auto' ? detectInitialQuality() : qualitySetting;
+
+function computeSmartPixelRatio(tier: ResolvedQuality): number {
+  const dpr = window.devicePixelRatio || 1;
+  const cssPixels = Math.max(1, window.innerWidth * window.innerHeight);
+  const maxDpr = tier === 'high' ? 2 : tier === 'balanced' ? 1.25 : 1.0;
+  const maxBackingPixels =
+    tier === 'high' ? 3_000_000 : tier === 'balanced' ? 2_100_000 : 1_450_000;
+  const pixelBudgetDpr = Math.sqrt(maxBackingPixels / cssPixels);
+  return Math.max(0.65, Math.min(dpr, maxDpr, pixelBudgetDpr));
+}
+
+function getFractalPerfProfile(tier: ResolvedQuality): {
+  maxLodBranches: number;
+  foliageCastShadow: boolean;
+} {
+  return {
+    maxLodBranches: tier === 'performance' ? 55 : tier === 'balanced' ? 85 : 120,
+    foliageCastShadow: false,
+  };
+}
+
+function applyResolvedQuality(tier: ResolvedQuality): void {
+  resolvedQuality = tier;
+
+  // 1. Resolution scaling (protects 4K living-room TVs & high-DPI iGPUs from fillrate bottlenecks)
+  renderer.setPixelRatio(computeSmartPixelRatio(tier));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  // 2. Shadow map tier & shader recompilation only when toggling shadow usage
+  const wantShadows = tier !== 'performance';
+  const shadowSize = tier === 'high' ? 2048 : 1024;
+  const prevShadows = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = wantShadows;
+  renderer.shadowMap.type = tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+
+  environment.setQuality({
+    castShadow: wantShadows,
+    shadowMapSize: shadowSize,
+    particleRatio: tier === 'high' ? 1.0 : tier === 'balanced' ? 0.6 : 0.35,
+  });
+
+  // 3. Texture anisotropy
+  const targetAniso = tier === 'high' ? hwMaxAniso : tier === 'balanced' ? Math.min(4, hwMaxAniso) : 1;
+  for (const tex of [barkAlbedo, barkNormal, barkRoughness]) {
+    if (tex.anisotropy !== targetAniso) {
+      tex.anisotropy = targetAniso;
+      tex.needsUpdate = true;
+    }
+  }
+
+  // 4. Lighter CSS HUD compositor (removes expensive backdrop-filter blur over WebGL on iGPUs)
+  document.body.classList.toggle('perf-low', tier === 'performance');
+  document.body.classList.toggle('perf-balanced', tier === 'balanced');
+
+  // 5. Fractal engine LOD profile
+  fractalEngine?.setPerformanceProfile(getFractalPerfProfile(tier));
+
+  if (prevShadows !== wantShadows) {
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m.needsUpdate = true;
+      }
+    });
+  }
+
+  if (wantShadows) {
+    markShadowsDirty();
+  }
+}
 
 function makeBarkHighlightMaterial(
   colorHex: number,
@@ -464,6 +595,7 @@ lengthModeSelect.value = lengthMode;
 thicknessModeSelect.value = thicknessMode;
 colorModeSelect.value = colorMode;
 labelModeSelect.value = labelMode;
+qualityModeSelect.value = qualitySetting;
 foliageToggle.checked = showFoliage;
 subtreeGlowToggle.checked = highlightSubtree;
 confidenceLegend.classList.toggle('hidden', colorMode !== 'confidence');
@@ -507,6 +639,8 @@ let antPreviewBranchId: number | null = null;
 let fractalMrcaA: number | null = null;
 let fractalMrcaB: number | null = null;
 let activeFractalMrca: FractalMrcaResult | null = null;
+
+applyResolvedQuality(resolvedQuality);
 
 let wikiAbort: AbortController | null = null;
 let toastTimer: number | null = null;
@@ -670,14 +804,36 @@ function setViewDimension(dim: '3d' | '2d'): void {
   }
 }
 
-// Raycasting (supports both Classic and Fractal modes)
+// Raycasting (supports both Classic and Fractal modes, including GPU-instanced foliage)
 const raycaster = new THREE.Raycaster();
+let cachedClassicPickables: THREE.Object3D[] | null = null;
+let cachedClassicPickableCount = -1;
+
+function invalidateClassicPickables(): void {
+  cachedClassicPickables = null;
+  cachedClassicPickableCount = -1;
+}
 
 function raycastClassic(ndc: THREE.Vector2): Clade | null {
-  const allPickables = trees.flatMap((t) => t.pickables);
-  if (allPickables.length === 0) return null;
+  if (trees.length === 0) return null;
+  let targets: THREE.Object3D[];
+  if (trees.length === 1) {
+    targets = trees[0].pickables;
+  } else {
+    let totalLen = 0;
+    for (const t of trees) totalLen += t.pickables.length;
+    if (!cachedClassicPickables || cachedClassicPickableCount !== totalLen) {
+      cachedClassicPickables = [];
+      for (const t of trees) {
+        for (const p of t.pickables) cachedClassicPickables.push(p);
+      }
+      cachedClassicPickableCount = totalLen;
+    }
+    targets = cachedClassicPickables;
+  }
+  if (targets.length === 0) return null;
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects(allPickables, false);
+  const hits = raycaster.intersectObjects(targets, false);
   for (const hit of hits) {
     if (!hit.object.visible) continue;
     const clade = hit.object.userData.clade as Clade | undefined;
@@ -692,9 +848,18 @@ function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vecto
   const hits = raycaster.intersectObjects(fractalEngine.pickables, false);
   for (const hit of hits) {
     if (!hit.object.visible) continue;
-    const id = hit.object.userData.fractalNodeId as number | undefined;
-    if (typeof id === 'number') {
-      return { id, point: hit.point.clone() };
+    const directId = hit.object.userData.fractalNodeId as number | undefined;
+    if (typeof directId === 'number') {
+      return { id: directId, point: hit.point.clone() };
+    }
+    const getInstId = hit.object.userData.getInstanceNodeId as
+      | ((instanceId: number) => number | undefined)
+      | undefined;
+    if (getInstId && typeof hit.instanceId === 'number') {
+      const instNodeId = getInstId(hit.instanceId);
+      if (typeof instNodeId === 'number') {
+        return { id: instNodeId, point: hit.point.clone() };
+      }
     }
   }
   return null;
@@ -2573,6 +2738,8 @@ function clearClassicTrees(): void {
     t.dispose();
   }
   trees = [];
+  invalidateClassicPickables();
+  markShadowsDirty();
   mrcaBeaconGroup.visible = false;
   selectionRingGroup.visible = false;
 }
@@ -2610,6 +2777,8 @@ function rebuildPrimaryTree(): void {
   );
   scene.add(tree.group);
   trees.push(tree);
+  invalidateClassicPickables();
+  markShadowsDirty();
   refreshClassicHighlights();
   updateClassicStats();
   syncAntAdapter();
@@ -2639,6 +2808,8 @@ function plantSubtree(): void {
   );
   scene.add(tree.group);
   trees.push(tree);
+  invalidateClassicPickables();
+  markShadowsDirty();
   showToast(`Planted ${root.name || 'subtree'} in the meadow`);
 }
 
@@ -2746,8 +2917,10 @@ function loadFractalDatasetData(data: FractalTreeData): void {
       },
       onRequestStreamExpand: handleStreamExpand,
     },
+    getFractalPerfProfile(resolvedQuality),
   );
   fractalEngine.setHighlightSubtree(highlightSubtree);
+  markShadowsDirty();
   depth3dValEl.textContent = String(fractalEngine.getDisplayDepth());
 
   if (colorMode === 'confidence' && !fractalData.hasConfidences()) {
@@ -3859,6 +4032,7 @@ todSlider.addEventListener('input', () => {
   const h = Number.parseFloat(todSlider.value);
   environment.setTimeOfDay(h);
   todReadout.textContent = formatTimeOfDay(h);
+  markShadowsDirty();
   syncUrl();
 });
 
@@ -3918,10 +4092,32 @@ labelModeSelect.addEventListener('change', () => {
   syncUrl();
 });
 
+qualityModeSelect.addEventListener('change', () => {
+  const next = qualityModeSelect.value as QualitySetting;
+  qualitySetting = next;
+  try {
+    window.localStorage.setItem(QUALITY_STORAGE_KEY, next);
+  } catch {
+    // Ignore storage errors
+  }
+  const targetTier: ResolvedQuality = next === 'auto' ? detectInitialQuality() : next;
+  applyResolvedQuality(targetTier);
+  const label =
+    next === 'auto'
+      ? `Auto (${targetTier})`
+      : next === 'performance'
+        ? 'Performance (iGPU / TV)'
+        : next === 'balanced'
+          ? 'Balanced'
+          : 'High';
+  showToast(`Graphics Quality: ${label}`);
+});
+
 foliageToggle.addEventListener('change', () => {
   showFoliage = foliageToggle.checked;
   for (const t of trees) t.foliage.setVisible(showFoliage);
   fractalEngine?.setShowFoliage(showFoliage);
+  markShadowsDirty();
   syncUrl();
 });
 
@@ -4216,6 +4412,7 @@ document.addEventListener('click', (e) => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(computeSmartPixelRatio(resolvedQuality));
   renderer.setSize(window.innerWidth, window.innerHeight);
   tree2d.resize();
   syncMobileBackdrop();
@@ -4233,15 +4430,68 @@ if (topBarEl && typeof ResizeObserver !== 'undefined') {
 
 // Animation Loop
 const clock = new THREE.Clock();
+let lastLiveBranchCount = -1;
+let lastQuestTimerText = '';
+let lastGhostStatusText = '';
+let antShadowThrottle = 0;
+
+// Adaptive quality monitor (only active when qualitySetting === 'auto')
+let perfWindowFrames = 0;
+let perfWindowMs = 0;
+let slowWindowStreak = 0;
+let lastFramePerfNow = performance.now();
+
+// Stationary-camera cache for classic tree label decluttering
+const classicLabelCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+const classicLabelCamQuat = new THREE.Quaternion(0, 0, 0, 0);
+let classicLabelFov = -1;
+let classicLabelViewW = -1;
+let classicLabelViewH = -1;
+let classicLabelMode: LabelMode | null = null;
+let classicLabelPriorityKey = '';
+let classicLabelTreeCount = -1;
 
 function animate(): void {
   requestAnimationFrame(animate);
+
+  // Skip rendering & simulation work while browser tab is hidden
+  if (document.hidden) {
+    lastFramePerfNow = performance.now();
+    return;
+  }
+
+  const nowMs = performance.now();
+  const rawFrameMs = nowMs - lastFramePerfNow;
+  lastFramePerfNow = nowMs;
+
   const dt = Math.min(clock.getDelta(), 0.1);
   const elapsed = clock.elapsedTime;
 
   if (tree2d.isActive()) {
     tree2d.renderIfNeeded();
     return;
+  }
+
+  // Adaptive step-down in Auto mode if sustained frame times stay below ~28 FPS
+  if (qualitySetting === 'auto' && resolvedQuality !== 'performance' && rawFrameMs > 2 && rawFrameMs < 250) {
+    perfWindowFrames++;
+    perfWindowMs += rawFrameMs;
+    if (perfWindowFrames >= 45) {
+      const avgMs = perfWindowMs / perfWindowFrames;
+      perfWindowFrames = 0;
+      perfWindowMs = 0;
+      if (avgMs > 36) {
+        slowWindowStreak++;
+        if (slowWindowStreak >= 2) {
+          slowWindowStreak = 0;
+          const nextTier: ResolvedQuality =
+            resolvedQuality === 'high' ? 'balanced' : 'performance';
+          applyResolvedQuality(nextTier);
+        }
+      } else {
+        slowWindowStreak = 0;
+      }
+    }
   }
 
   cameraRig.update(dt);
@@ -4281,7 +4531,11 @@ function animate(): void {
       occupiedLabelBoxes,
       antController.isActive(),
     );
-    fractalLiveBadge.textContent = `${fractalEngine.getActiveBranchCount()} live branches`;
+    const liveCount = fractalEngine.getActiveBranchCount();
+    if (liveCount !== lastLiveBranchCount) {
+      lastLiveBranchCount = liveCount;
+      fractalLiveBadge.textContent = `${liveCount} live branches`;
+    }
   } else {
     const priorityIds = new Set<number>();
     if (selectedClade) priorityIds.add(selectedClade.id);
@@ -4293,7 +4547,37 @@ function animate(): void {
 
     for (const t of trees) {
       t.foliage.updateWind(elapsed);
-      t.updateLabelLod(camera, viewW, viewH, labelMode, priorityIds, occupiedLabelBoxes);
+    }
+
+    let priorityKey = '';
+    for (const id of priorityIds) priorityKey += `${id},`;
+    const camPos = camera.position;
+    const camQuat = camera.quaternion;
+    const classicLabelsDirty =
+      camPos.distanceToSquared(classicLabelCamPos) >= 1e-6 ||
+      Math.abs(camQuat.x - classicLabelCamQuat.x) >= 1e-5 ||
+      Math.abs(camQuat.y - classicLabelCamQuat.y) >= 1e-5 ||
+      Math.abs(camQuat.z - classicLabelCamQuat.z) >= 1e-5 ||
+      Math.abs(camQuat.w - classicLabelCamQuat.w) >= 1e-5 ||
+      camera.fov !== classicLabelFov ||
+      viewW !== classicLabelViewW ||
+      viewH !== classicLabelViewH ||
+      labelMode !== classicLabelMode ||
+      priorityKey !== classicLabelPriorityKey ||
+      trees.length !== classicLabelTreeCount;
+
+    if (classicLabelsDirty) {
+      classicLabelCamPos.copy(camPos);
+      classicLabelCamQuat.copy(camQuat);
+      classicLabelFov = camera.fov;
+      classicLabelViewW = viewW;
+      classicLabelViewH = viewH;
+      classicLabelMode = labelMode;
+      classicLabelPriorityKey = priorityKey;
+      classicLabelTreeCount = trees.length;
+      for (const t of trees) {
+        t.updateLabelLod(camera, viewW, viewH, labelMode, priorityIds, occupiedLabelBoxes);
+      }
     }
   }
 
@@ -4312,7 +4596,11 @@ function animate(): void {
 
   if (questGame.active) {
     if (!questGame.won) {
-      questTimerEl.textContent = formatTimer(questGame.getElapsedSeconds());
+      const nextTimerText = formatTimer(questGame.getElapsedSeconds());
+      if (nextTimerText !== lastQuestTimerText) {
+        lastQuestTimerText = nextTimerText;
+        questTimerEl.textContent = nextTimerText;
+      }
       if (questGame.playMode === 'ant' && antController.isActive()) {
         const pose = antController.getCurrentPoseState();
         questGame.sampleGhostFrame(pose.branchId, pose.t, pose.theta);
@@ -4334,11 +4622,16 @@ function animate(): void {
           lastGhostExpandedBranch = ghostState.branchId;
           fractalEngine.ensurePathExpanded(ghostState.branchId, 2);
         }
+        let nextGhostText = '';
         if (ghostState.finished && !questGame.won) {
-          questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} (finished!)`;
+          nextGhostText = `${formatTimer(activeGhostPayload.e)} (finished!)`;
         } else if (!questGame.won && fractalData) {
           const ghostClade = fractalData.getCommonName(ghostState.branchId) ?? fractalData.getDisplayName(ghostState.branchId);
-          questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} · on ${ghostClade}`;
+          nextGhostText = `${formatTimer(activeGhostPayload.e)} · on ${ghostClade}`;
+        }
+        if (nextGhostText && nextGhostText !== lastGhostStatusText) {
+          lastGhostStatusText = nextGhostText;
+          questGhostTimeEl.textContent = nextGhostText;
         }
       }
     }
@@ -4362,6 +4655,26 @@ function animate(): void {
       timePlayBtn.textContent = '▶ Play';
       updateTimeTravelReadout(0);
     }
+  }
+
+  // On-demand shadow map refresh: 0 shadow passes per frame when orbiting or idle!
+  if (renderer.shadowMap.enabled) {
+    const fractalChanged = fractalEngine?.consumeShadowsDirty() ?? false;
+    let antShadowDue = false;
+    if (antController.isActive()) {
+      antShadowThrottle += dt;
+      if (antShadowThrottle >= 0.06) {
+        antShadowThrottle = 0;
+        antShadowDue = true;
+      }
+    }
+    if (shadowMapDirty || fractalChanged || antShadowDue) {
+      shadowMapDirty = false;
+      renderer.shadowMap.needsUpdate = true;
+    }
+  } else {
+    shadowMapDirty = false;
+    fractalEngine?.consumeShadowsDirty();
   }
 
   renderer.render(scene, camera);

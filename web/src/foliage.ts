@@ -13,11 +13,197 @@ export interface FoliageSystem {
   updateWind: (elapsed: number) => void;
   setColorByClade: (useCladeColor: boolean) => void;
   setVisible: (visible: boolean) => void;
+  setCastShadow: (enabled: boolean) => void;
   dispose: () => void;
 }
 
 let sharedLeafTexture: THREE.CanvasTexture | null = null;
 let sharedClusterGeometry: THREE.BufferGeometry | null = null;
+let sharedCanopyPuffGeometry: THREE.BufferGeometry | null = null;
+let sharedSpeciesSprayGeometry: THREE.BufferGeometry | null = null;
+let sharedLodCanopyPuffGeometry: THREE.BufferGeometry | null = null;
+
+/**
+ * Injects lightweight GPU vertex-shader wind sway into a leaf material so
+ * foliage sways smoothly in the breeze with zero per-frame CPU matrix work
+ * or GPU buffer uploads.
+ */
+export function attachLeafWindShader(
+  material: THREE.MeshStandardMaterial,
+  timeUniform: { value: number },
+  speed = 1.45,
+  amplitude = 0.09,
+): void {
+  material.customProgramCacheKey = () => `leaf-wind-v1-${speed.toFixed(2)}-${amplitude.toFixed(3)}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = timeUniform;
+    shader.uniforms.uWindSpeed = { value: speed };
+    shader.uniforms.uWindAmp = { value: amplitude };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uWindTime;
+uniform float uWindSpeed;
+uniform float uWindAmp;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vec3 windOrigin = instanceMatrix[3].xyz;
+#else
+  vec3 windOrigin = modelMatrix[3].xyz;
+#endif
+float windPhase = dot(windOrigin, vec3(0.07, 0.05, 0.09));
+float tipW = max(0.0, transformed.y + 0.15);
+transformed.x += sin(uWindTime * uWindSpeed + windPhase) * uWindAmp * tipW;
+transformed.z += cos(uWindTime * (uWindSpeed * 0.77) + windPhase * 1.31) * (uWindAmp * 0.65) * tipW;`,
+      );
+  };
+}
+
+interface SubTuftTransform {
+  pos: [number, number, number];
+  rot: [number, number, number];
+  scale: number;
+}
+
+function mergeClusterTransforms(transforms: SubTuftTransform[]): THREE.BufferGeometry {
+  const base = getClusterGeometry();
+  const basePos = base.attributes.position as THREE.BufferAttribute;
+  const baseNorm = base.attributes.normal as THREE.BufferAttribute;
+  const baseUv = base.attributes.uv as THREE.BufferAttribute;
+  const baseIndex = base.index!;
+
+  const vertCount = basePos.count;
+  const totalVerts = vertCount * transforms.length;
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const indices: number[] = [];
+
+  const mat = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const posVec = new THREE.Vector3();
+  const scaleVec = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  let vOffset = 0;
+  for (const t of transforms) {
+    euler.set(t.rot[0], t.rot[1], t.rot[2]);
+    quat.setFromEuler(euler);
+    posVec.set(t.pos[0], t.pos[1], t.pos[2]);
+    scaleVec.setScalar(t.scale);
+    mat.compose(posVec, quat, scaleVec);
+    normalMat.getNormalMatrix(mat);
+
+    for (let i = 0; i < vertCount; i++) {
+      v.fromBufferAttribute(basePos, i).applyMatrix4(mat);
+      n.fromBufferAttribute(baseNorm, i).applyMatrix3(normalMat).normalize();
+      const dst3 = (vOffset + i) * 3;
+      positions[dst3] = v.x;
+      positions[dst3 + 1] = v.y;
+      positions[dst3 + 2] = v.z;
+      normals[dst3] = n.x;
+      normals[dst3 + 1] = n.y;
+      normals[dst3 + 2] = n.z;
+
+      const dst2 = (vOffset + i) * 2;
+      uvs[dst2] = baseUv.getX(i);
+      uvs[dst2 + 1] = baseUv.getY(i);
+    }
+
+    for (let i = 0; i < baseIndex.count; i++) {
+      indices.push(baseIndex.getX(i) + vOffset);
+    }
+    vOffset += vertCount;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Baked 7-tuft botanical canopy puff geometry (6 fanned ring tufts + 1 crown tuft)
+ * merged into a single BufferGeometry so an entire canopy puff renders in 1 draw call
+ * (or all puffs together in 1 InstancedMesh draw call).
+ */
+export function getCanopyPuffGeometry(): THREE.BufferGeometry {
+  if (sharedCanopyPuffGeometry) return sharedCanopyPuffGeometry;
+
+  const transforms: SubTuftTransform[] = [];
+  const ringCount = 6;
+  const ringTilts = [0.64, 0.80, 0.68, 0.84, 0.62, 0.76];
+  const ringScales = [1.05, 1.18, 0.98, 1.22, 1.02, 1.14];
+  const ringAzJitter = [0.12, -0.15, 0.20, -0.10, 0.18, -0.14];
+
+  for (let i = 0; i < ringCount; i++) {
+    const az = (i / ringCount) * Math.PI * 2 + ringAzJitter[i];
+    const tilt = ringTilts[i];
+    transforms.push({
+      pos: [Math.cos(az) * 0.28, 0.08, Math.sin(az) * 0.28],
+      rot: [Math.cos(az) * tilt, az, Math.sin(az) * tilt],
+      scale: ringScales[i],
+    });
+  }
+  transforms.push({
+    pos: [0, 0.26, 0],
+    rot: [0.06, 0.85, -0.05],
+    scale: 1.18,
+  });
+
+  sharedCanopyPuffGeometry = mergeClusterTransforms(transforms);
+  return sharedCanopyPuffGeometry;
+}
+
+/**
+ * Baked 4-tuft terminal species leaf spray geometry merged into 1 BufferGeometry.
+ */
+export function getSpeciesSprayGeometry(): THREE.BufferGeometry {
+  if (sharedSpeciesSprayGeometry) return sharedSpeciesSprayGeometry;
+
+  const angles = [0, 1.57, 3.14, 4.71];
+  const tilts = [0.15, 0.58, 0.68, 0.54];
+  const scales = [1.02, 0.94, 1.12, 0.98];
+  const azJitter = [0.22, 0.41, 0.17, 0.35];
+
+  const transforms: SubTuftTransform[] = angles.map((az, i) => ({
+    pos: [Math.cos(az) * 0.12, i === 0 ? 0.18 : 0.04, Math.sin(az) * 0.12],
+    rot: [Math.cos(az) * tilts[i], az + azJitter[i], Math.sin(az) * tilts[i]],
+    scale: scales[i],
+  }));
+
+  sharedSpeciesSprayGeometry = mergeClusterTransforms(transforms);
+  return sharedSpeciesSprayGeometry;
+}
+
+/**
+ * Baked 3-tuft low-detail distant canopy silhouette geometry merged into 1 BufferGeometry.
+ */
+export function getLodCanopyPuffGeometry(): THREE.BufferGeometry {
+  if (sharedLodCanopyPuffGeometry) return sharedLodCanopyPuffGeometry;
+
+  const transforms: SubTuftTransform[] = [0, 1, 2].map((i) => {
+    const az = (i / 3) * Math.PI * 2 + 0.25 * i;
+    return {
+      pos: [Math.cos(az) * 0.24, 0.10, Math.sin(az) * 0.24],
+      rot: [Math.cos(az) * 0.68, az, Math.sin(az) * 0.68],
+      scale: 1.12,
+    };
+  });
+
+  sharedLodCanopyPuffGeometry = mergeClusterTransforms(transforms);
+  return sharedLodCanopyPuffGeometry;
+}
 
 export function getLeafClusterTexture(): THREE.CanvasTexture {
   if (sharedLeafTexture) return sharedLeafTexture;
@@ -130,11 +316,7 @@ export function getClusterGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-interface LeafInstanceData {
-  pos: THREE.Vector3;
-  baseQuat: THREE.Quaternion;
-  scale: number;
-  phase: number;
+interface LeafColorPair {
   naturalColor: THREE.Color;
   cladeColor: THREE.Color;
 }
@@ -147,6 +329,7 @@ export function createFoliageSystem(
   const tuftsPerTip = 8;
   const totalInstances = Math.max(1, tips.length * tuftsPerTip);
 
+  const windTimeUniform = { value: 0 };
   const material = new THREE.MeshStandardMaterial({
     map: getLeafClusterTexture(),
     alphaTest: 0.35,
@@ -154,12 +337,13 @@ export function createFoliageSystem(
     roughness: 0.78,
     metalness: 0.0,
   });
+  attachLeafWindShader(material, windTimeUniform, 1.45, 0.085);
 
   const mesh = new THREE.InstancedMesh(getClusterGeometry(), material, totalInstances);
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   mesh.receiveShadow = true;
 
-  const instances: LeafInstanceData[] = [];
+  const colors: LeafColorPair[] = [];
   const dummy = new THREE.Object3D();
   const up = new THREE.Vector3(0, 1, 0);
   const baseGreenA = new THREE.Color(0x3f8f46);
@@ -197,15 +381,10 @@ export function createFoliageSystem(
         .multiplyScalar(rng.range(0.86, 1.14));
 
       const cladeColor = tintedCladeCol.clone().multiplyScalar(rng.range(0.86, 1.14));
+      // Keep RNG consumption identical to preserve deterministic layout seeds
+      rng.range(0, Math.PI * 2);
 
-      instances.push({
-        pos,
-        baseQuat,
-        scale,
-        phase: rng.range(0, Math.PI * 2),
-        naturalColor,
-        cladeColor,
-      });
+      colors.push({ naturalColor, cladeColor });
 
       dummy.position.copy(pos);
       dummy.quaternion.copy(baseQuat);
@@ -220,35 +399,25 @@ export function createFoliageSystem(
   mesh.count = idx;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-
-  const swayQuat = new THREE.Quaternion();
-  const swayAxis = new THREE.Vector3(1, 0, 0.5).normalize();
+  mesh.computeBoundingSphere();
 
   return {
     mesh,
     updateWind: (elapsed: number) => {
       if (!mesh.visible) return;
-      for (let i = 0; i < instances.length; i++) {
-        const inst = instances[i];
-        const angle = Math.sin(elapsed * 1.45 + inst.phase + inst.pos.x * 0.04) * 0.09;
-        swayQuat.setFromAxisAngle(swayAxis, angle);
-
-        dummy.position.copy(inst.pos);
-        dummy.quaternion.copy(inst.baseQuat).multiply(swayQuat);
-        dummy.scale.setScalar(inst.scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
+      windTimeUniform.value = elapsed;
     },
     setColorByClade: (useCladeColor: boolean) => {
-      for (let i = 0; i < instances.length; i++) {
-        mesh.setColorAt(i, useCladeColor ? instances[i].cladeColor : instances[i].naturalColor);
+      for (let i = 0; i < colors.length; i++) {
+        mesh.setColorAt(i, useCladeColor ? colors[i].cladeColor : colors[i].naturalColor);
       }
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
     setVisible: (visible: boolean) => {
       mesh.visible = visible;
+    },
+    setCastShadow: (enabled: boolean) => {
+      mesh.castShadow = enabled;
     },
     dispose: () => {
       material.dispose();

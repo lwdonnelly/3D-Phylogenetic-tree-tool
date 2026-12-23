@@ -174,9 +174,9 @@ export class EnvironmentController {
   };
 
   private readonly particles: THREE.Points;
-  private readonly particleBasePos: Float32Array;
-  private readonly particlePhases: Float32Array;
+  private readonly particleTimeUniform = { value: 0 };
   private readonly particleMaterial: THREE.PointsMaterial;
+  private readonly totalParticles = 420;
 
   private timeOfDay = 14.5;
 
@@ -224,8 +224,8 @@ export class EnvironmentController {
     this.sunLight.shadow.camera.bottom = -extent;
     scene.add(this.sunLight);
 
-    // Undulating terrain
-    const terrainGeo = new THREE.PlaneGeometry(5200, 5200, 128, 128);
+    // Undulating terrain (64x64 is visually identical for smooth hills with 4x fewer vertices)
+    const terrainGeo = new THREE.PlaneGeometry(5200, 5200, 64, 64);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
@@ -266,11 +266,10 @@ export class EnvironmentController {
     this.terrain.receiveShadow = true;
     scene.add(this.terrain);
 
-    // Drifting pollen / firefly particles
-    const count = 420;
+    // Drifting pollen / firefly particles (animated purely in GPU vertex shader: 0 CPU work/frame!)
+    const count = this.totalParticles;
     const pPositions = new Float32Array(count * 3);
-    this.particleBasePos = new Float32Array(count * 3);
-    this.particlePhases = new Float32Array(count);
+    const pPhases = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
       const r = 20 + Math.sqrt(Math.random()) * 360;
@@ -282,15 +281,12 @@ export class EnvironmentController {
       pPositions[i * 3] = x;
       pPositions[i * 3 + 1] = y;
       pPositions[i * 3 + 2] = z;
-
-      this.particleBasePos[i * 3] = x;
-      this.particleBasePos[i * 3 + 1] = y;
-      this.particleBasePos[i * 3 + 2] = z;
-      this.particlePhases[i] = Math.random() * Math.PI * 2;
+      pPhases[i] = Math.random() * Math.PI * 2;
     }
 
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+    pGeo.setAttribute('aPhase', new THREE.BufferAttribute(pPhases, 1));
 
     this.particleMaterial = new THREE.PointsMaterial({
       map: createSoftParticleTexture(),
@@ -301,6 +297,24 @@ export class EnvironmentController {
       blending: THREE.AdditiveBlending,
       color: 0xfff6cc,
     });
+    this.particleMaterial.customProgramCacheKey = () => 'pollen-drift-v1';
+    this.particleMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uDriftTime = this.particleTimeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute float aPhase;
+uniform float uDriftTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+transformed.x += sin(uDriftTime * 0.35 + aPhase) * 6.5;
+transformed.y += sin(uDriftTime * 0.50 + aPhase * 1.7) * 4.0;
+transformed.z += cos(uDriftTime * 0.30 + aPhase * 1.3) * 6.5;`,
+        );
+    };
 
     this.particles = new THREE.Points(pGeo, this.particleMaterial);
     scene.add(this.particles);
@@ -380,22 +394,31 @@ export class EnvironmentController {
     }
   }
 
-  public update(elapsed: number): void {
-    const pos = this.particles.geometry.attributes.position as THREE.BufferAttribute;
-    const count = this.particlePhases.length;
-    for (let i = 0; i < count; i++) {
-      const ph = this.particlePhases[i];
-      const bx = this.particleBasePos[i * 3];
-      const by = this.particleBasePos[i * 3 + 1];
-      const bz = this.particleBasePos[i * 3 + 2];
-
-      pos.setXYZ(
-        i,
-        bx + Math.sin(elapsed * 0.35 + ph) * 6.5,
-        by + Math.sin(elapsed * 0.5 + ph * 1.7) * 4.0,
-        bz + Math.cos(elapsed * 0.3 + ph * 1.3) * 6.5,
-      );
+  public setQuality(opts: {
+    castShadow: boolean;
+    shadowMapSize: number;
+    particleRatio: number;
+  }): void {
+    this.sunLight.castShadow = opts.castShadow;
+    this.terrain.receiveShadow = opts.castShadow;
+    if (
+      opts.castShadow &&
+      (this.sunLight.shadow.mapSize.width !== opts.shadowMapSize ||
+        this.sunLight.shadow.mapSize.height !== opts.shadowMapSize)
+    ) {
+      this.sunLight.shadow.mapSize.set(opts.shadowMapSize, opts.shadowMapSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
     }
-    pos.needsUpdate = true;
+    const drawCount = Math.max(0, Math.round(this.totalParticles * opts.particleRatio));
+    this.particles.geometry.setDrawRange(0, drawCount);
+    this.particles.visible = drawCount > 0;
+  }
+
+  public update(elapsed: number): void {
+    if (!this.particles.visible) return;
+    this.particleTimeUniform.value = elapsed;
   }
 }

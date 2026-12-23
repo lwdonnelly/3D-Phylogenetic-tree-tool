@@ -54,6 +54,11 @@ export class CameraRig {
   private readonly centerNdc = new THREE.Vector2(0, 0);
   private readonly forwardVec = new THREE.Vector3();
   private readonly rightVec = new THREE.Vector3();
+  private cachedRect: DOMRect | null = null;
+  private pendingHover: { clientX: number; clientY: number } | null = null;
+  private hoverClearedForDrag = false;
+  private hoverThrottleAccum = 0;
+  private flyHoverThrottleAccum = 0;
 
   private readonly keys = {
     forward: false,
@@ -155,18 +160,32 @@ export class CameraRig {
 
     canvas.addEventListener('pointermove', (e) => {
       if (this.mode !== 'orbit' || e.pointerType === 'touch') return;
-      this.setNdcFromEvent(e);
-      this.actions.onHoverAtNdc(this.ndc, e.clientX, e.clientY);
+      if (e.buttons !== 0) {
+        this.pendingHover = null;
+        if (!this.hoverClearedForDrag) {
+          this.hoverClearedForDrag = true;
+          this.actions.onHoverAtNdc(null, 0, 0);
+        }
+        return;
+      }
+      this.hoverClearedForDrag = false;
+      this.pendingHover = { clientX: e.clientX, clientY: e.clientY };
     });
 
     canvas.addEventListener('pointerleave', () => {
+      this.pendingHover = null;
+      this.hoverClearedForDrag = false;
       if (this.mode === 'ant') {
-      return;
-    }
+        return;
+      }
 
-    if (this.mode === 'orbit') {
+      if (this.mode === 'orbit') {
         this.actions.onHoverAtNdc(null, 0, 0);
       }
+    });
+
+    window.addEventListener('resize', () => {
+      this.cachedRect = null;
     });
 
     canvas.addEventListener(
@@ -454,6 +473,16 @@ export class CameraRig {
         }
       }
       this.orbit.update();
+
+      // Coalesced hover picking at ~25 Hz (avoids raycasting on 125-1000 Hz pointermove events)
+      this.hoverThrottleAccum += dt;
+      if (this.pendingHover && this.hoverThrottleAccum >= 0.04) {
+        const { clientX, clientY } = this.pendingHover;
+        this.pendingHover = null;
+        this.hoverThrottleAccum = 0;
+        this.setNdcFromClient(clientX, clientY);
+        this.actions.onHoverAtNdc(this.ndc, clientX, clientY);
+      }
       return;
     }
 
@@ -474,17 +503,32 @@ export class CameraRig {
       // Keep camera slightly above ground
       if (this.camera.position.y < 2) this.camera.position.y = 2;
 
-      // Live crosshair hover picking
-      this.actions.onHoverAtNdc(this.centerNdc, window.innerWidth / 2, window.innerHeight / 2);
+      // Live crosshair hover picking (throttled to ~20 Hz)
+      this.flyHoverThrottleAccum += dt;
+      if (this.flyHoverThrottleAccum >= 0.05) {
+        this.flyHoverThrottleAccum = 0;
+        this.actions.onHoverAtNdc(this.centerNdc, window.innerWidth / 2, window.innerHeight / 2);
+      }
     }
   }
 
-  private setNdcFromEvent(e: MouseEvent): void {
-    const rect = this.canvas.getBoundingClientRect();
+  private getCanvasRect(): DOMRect {
+    if (!this.cachedRect || this.cachedRect.width === 0) {
+      this.cachedRect = this.canvas.getBoundingClientRect();
+    }
+    return this.cachedRect;
+  }
+
+  private setNdcFromClient(clientX: number, clientY: number): void {
+    const rect = this.getCanvasRect();
     this.ndc.set(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
     );
+  }
+
+  private setNdcFromEvent(e: MouseEvent): void {
+    this.setNdcFromClient(e.clientX, e.clientY);
   }
 
   private clearKeys(): void {

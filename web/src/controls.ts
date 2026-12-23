@@ -218,6 +218,21 @@ export class CameraRig {
     return this.mode;
   }
 
+  public getFlyInputState(): {
+    forward: number;
+    strafe: number;
+    vertical: number;
+    flying: boolean;
+  } {
+    const locked = this.mode === 'fly' && this.pointerLock.isLocked;
+    return {
+      forward: locked ? (this.keys.forward ? 1 : 0) - (this.keys.back ? 1 : 0) : 0,
+      strafe: locked ? (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0) : 0,
+      vertical: locked ? (this.keys.up ? 1 : 0) - (this.keys.down ? 1 : 0) : 0,
+      flying: locked,
+    };
+  }
+
   public get isPointerLocked(): boolean {
     return this.pointerLock.isLocked;
   }

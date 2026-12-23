@@ -38,6 +38,7 @@ import {
   OpenTreeStreamingClient,
 } from './openTreeApi';
 import { AntController, ForkOption, GhostAntRunner } from './antController';
+import { DragonflyAvatar } from './dragonflyAvatar';
 import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
 import {
   AntQuestGame,
@@ -961,6 +962,8 @@ function updateQuestProgressUi(branchId: number): void {
 const metazooaGame = new MetazooaGuessGame();
 const ghostAnt = new GhostAntRunner();
 scene.add(ghostAnt.group);
+const dragonflyAvatar = new DragonflyAvatar();
+scene.add(dragonflyAvatar.group);
 let activeGhostPayload: GhostRunPayload | null = null;
 let pendingGhostFromUrl: GhostRunPayload | null = null;
 let lastGhostExpandedBranch = -1;
@@ -1828,6 +1831,7 @@ const cameraRig = new CameraRig(camera, canvas, {
     antHintEl.classList.toggle('hidden', mode !== 'ant' || isTouchDevice());
     crosshairEl.classList.toggle('visible', mode === 'fly' && cameraRig.isPointerLocked);
     hoverTooltipEl.classList.toggle('crosshair-mode', mode === 'fly');
+    dragonflyAvatar.setActive(mode === 'fly');
 
     if (mode === 'ant') {
       clearHover();
@@ -4675,6 +4679,10 @@ function animate(): void {
   } else {
     shadowMapDirty = false;
     fractalEngine?.consumeShadowsDirty();
+  }
+
+  if (dragonflyAvatar.isActive()) {
+    dragonflyAvatar.update(dt, elapsed, camera, cameraRig.getFlyInputState());
   }
 
   renderer.render(scene, camera);

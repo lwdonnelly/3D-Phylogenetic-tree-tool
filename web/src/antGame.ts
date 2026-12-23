@@ -77,6 +77,8 @@ export interface GhostRunPayload {
   s: number; // score
   e: number; // elapsedSeconds (rounded 0.1s)
   f: GhostFrame[];
+  seed?: number; // tree layout seed
+  len?: 'organic' | 'branchLength';
 }
 
 const LEADERBOARD_STORAGE_KEY = 'phylotree_leaderboard_v1';
@@ -460,7 +462,7 @@ export function encodeGhostRun(payload: GhostRunPayload): string {
 
 export function decodeGhostRun(encoded: string): GhostRunPayload | null {
   try {
-    let b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    let b64 = encoded.trim().replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/');
     while (b64.length % 4 !== 0) b64 += '=';
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
@@ -474,11 +476,57 @@ export function decodeGhostRun(encoded: string): GhostRunPayload | null {
   }
 }
 
+export async function saveGhostRunRemote(payload: GhostRunPayload): Promise<string | null> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const resp = await fetch('/api/ghost', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) return null;
+    const ct = resp.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    const json = (await resp.json()) as { ok?: boolean; id?: string };
+    return json.ok && typeof json.id === 'string' ? json.id : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function fetchGhostRunRemote(id: string): Promise<GhostRunPayload | null> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const resp = await fetch(`/api/ghost?id=${encodeURIComponent(id)}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) return null;
+    const ct = resp.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    const json = (await resp.json()) as { ok?: boolean; payload?: GhostRunPayload };
+    if (!json.ok || !json.payload || json.payload.v !== 1 || !Array.isArray(json.payload.f)) {
+      return null;
+    }
+    return json.payload;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export class AntQuestGame {
   public active = false;
   public won = false;
   public difficulty: QuestDifficulty = 'daily';
-  public playMode: QuestPlayMode = 'ant';
+  public playMode: QuestPlayMode = 'guess';
   public target: QuestTarget | null = null;
 
   public startTimeMs = 0;
@@ -667,17 +715,12 @@ export class AntQuestGame {
     this.recordedGhostFrames = [];
   }
 
-  public sampleGhostFrame(branchId: number, t: number, theta: number): void {
-    if (!this.active || this.won || this.playMode !== 'ant') return;
+  public sampleGhostFrame(branchId: number, t: number, theta: number, force = false): void {
+    if (!this.active || (this.won && !force) || this.playMode !== 'ant') return;
     const elapsedMs = Math.max(0, Math.round(performance.now() - this.startTimeMs));
     const branchChanged = branchId !== this.lastGhostBranchId;
-    if (!branchChanged && elapsedMs - this.lastGhostSampleMs < 240) return;
-    // Keep URL payload compact (~180 frames max)
-    if (this.recordedGhostFrames.length >= 180) {
-      if (!branchChanged) return;
-      // Thin older intermediate samples while preserving branch transitions
-      if (this.recordedGhostFrames.length > 195) return;
-    }
+    if (!force && !branchChanged && elapsedMs - this.lastGhostSampleMs < 280) return;
+
     this.lastGhostSampleMs = elapsedMs;
     this.lastGhostBranchId = branchId;
     this.recordedGhostFrames.push([
@@ -686,6 +729,63 @@ export class AntQuestGame {
       Math.round(theta * 100),
       elapsedMs,
     ]);
+
+    // Never stop recording long runs — if buffer grows large, thin only intermediate same-branch samples
+    if (this.recordedGhostFrames.length > 260) {
+      const thinned: GhostFrame[] = [];
+      let prevBranch = -1;
+      for (let i = 0; i < this.recordedGhostFrames.length; i++) {
+        const f = this.recordedGhostFrames[i];
+        const isFirst = i === 0;
+        const isLast = i === this.recordedGhostFrames.length - 1;
+        const isTransition = f[0] !== prevBranch;
+        if (isFirst || isLast || isTransition || i % 2 === 0) {
+          thinned.push(f);
+        }
+        prevBranch = f[0];
+      }
+      this.recordedGhostFrames = thinned;
+    }
+  }
+
+  /**
+   * Returns a compact keyframe slice (preserving 100% of branch transitions + first/final frames)
+   * so inline `?ghost=` fallback URLs stay compact even for long runs.
+   */
+  public getCompactGhostFrames(maxFrames = 75): GhostFrame[] {
+    const src = this.recordedGhostFrames;
+    if (src.length <= maxFrames) return [...src];
+
+    // Always keep first, last, and every branch-change boundary
+    const mustKeep = new Set<number>([0, src.length - 1]);
+    for (let i = 1; i < src.length; i++) {
+      if (src[i][0] !== src[i - 1][0]) {
+        mustKeep.add(i - 1);
+        mustKeep.add(i);
+      }
+    }
+
+    const budget = Math.max(0, maxFrames - mustKeep.size);
+    if (budget > 0) {
+      const step = src.length / budget;
+      for (let k = 0; k < budget; k++) {
+        mustKeep.add(Math.min(src.length - 1, Math.floor(k * step)));
+      }
+    }
+
+    const indices = Array.from(mustKeep).sort((a, b) => a - b);
+    // If transitions alone exceeded maxFrames, uniformly sample them while keeping start & finish
+    if (indices.length > maxFrames) {
+      const out: GhostFrame[] = [src[0]];
+      const innerCount = maxFrames - 2;
+      for (let k = 1; k <= innerCount; k++) {
+        const idx = indices[Math.floor((k * (indices.length - 1)) / (innerCount + 1))];
+        out.push(src[idx]);
+      }
+      out.push(src[src.length - 1]);
+      return out;
+    }
+    return indices.map((i) => src[i]);
   }
 
   public getElapsedSeconds(): number {
@@ -858,9 +958,10 @@ export class AntQuestGame {
     const secs = Math.floor(stats.elapsedSeconds % 60);
     const timeStr = `${mins}:${String(secs).padStart(2, '0')}`;
     const modeIcon = this.playMode === 'guess' ? '🎯' : '🐜';
+    const modeName = this.playMode === 'guess' ? 'Rootle' : 'Ant Crawl';
     const header = this.target?.isDaily
-      ? `${modeIcon} PhyloTree Daily #${this.target.dailyNumber} (${this.target.dailyDateKey})`
-      : `${modeIcon} PhyloTree Hunt — ${datasetTitle}`;
+      ? `${modeIcon} ${modeName} Daily #${this.target.dailyNumber} (${this.target.dailyDateKey})`
+      : `${modeIcon} ${modeName} — ${datasetTitle}`;
 
     // Condense very long trails cleanly to <= 20 squares so shares look crisp
     const emojis = stats.stepEmojis.slice(0, 20).join('');

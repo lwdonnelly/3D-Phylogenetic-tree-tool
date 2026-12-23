@@ -43,6 +43,7 @@ import {
   AntQuestGame,
   decodeGhostRun,
   encodeGhostRun,
+  fetchGhostRunRemote,
   fetchGlobalLeaderboard,
   formatTimer,
   getDailyDateKey,
@@ -56,6 +57,7 @@ import {
   QuestPlayMode,
   QuestProgress,
   recordDailyCompletion,
+  saveGhostRunRemote,
   setSavedPlayerName,
   submitGlobalLeaderboardEntry,
 } from './antGame';
@@ -794,19 +796,35 @@ const metazooaGame = new MetazooaGuessGame();
 const ghostAnt = new GhostAntRunner();
 scene.add(ghostAnt.group);
 let activeGhostPayload: GhostRunPayload | null = null;
-let pendingGhostFromUrl: GhostRunPayload | null = (() => {
+let pendingGhostFromUrl: GhostRunPayload | null = null;
+let lastGhostExpandedBranch = -1;
+
+async function copyTextReliable(text: string): Promise<boolean> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fall through to textarea copy
+    }
+  }
   try {
-    const raw = new URLSearchParams(window.location.search).get('ghost');
-    return raw ? decodeGhostRun(raw) : null;
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.setAttribute('readonly', '');
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) return true;
   } catch {
-    return null;
+    // fall through
   }
-})();
-if (pendingGhostFromUrl && pendingGhostFromUrl.d) {
-  currentDatasetUrl = pendingGhostFromUrl.d;
-  if ([...datasetSelect.options].some((o) => o.value === currentDatasetUrl)) {
-    datasetSelect.value = currentDatasetUrl;
-  }
+  return false;
 }
 
 let fullSourceFractalData: FractalTreeData | null = null;
@@ -842,7 +860,7 @@ function renderLeaderboardRows(rows: LeaderboardEntry[], emptyMsg: string): void
 function renderVictoryLeaderboard(forceRefetch = false): void {
   const isDaily = Boolean(questGame.target?.isDaily);
   const dateKey = questGame.target?.dailyDateKey ?? getDailyDateKey();
-  const modeLabel = questGame.playMode === 'guess' ? 'Guess' : 'Ant';
+  const modeLabel = questGame.playMode === 'guess' ? 'Rootle' : 'Ant';
   const baseTitle = isDaily
     ? `Daily ${modeLabel} #${questGame.target?.dailyNumber ?? getDailyPuzzleNumber(dateKey)}`
     : `${modeLabel} High Scores`;
@@ -907,6 +925,10 @@ function renderVictoryLeaderboard(forceRefetch = false): void {
 
 function showQuestVictory(): void {
   if (!questGame.target) return;
+  if (questGame.playMode === 'ant' && antController.isActive()) {
+    const pose = antController.getCurrentPoseState();
+    questGame.sampleGhostFrame(pose.branchId, pose.t, pose.theta, true);
+  }
   ghostAnt.stop();
   fractalEngine?.setGuessHighlights([], null);
 
@@ -920,9 +942,12 @@ function showQuestVictory(): void {
     : `Streak ${stats.streak}`;
 
   const displayTitle = questTargetWiki?.title ?? questGame.target.scientificName;
+  const modeTitle = questGame.playMode === 'guess' ? 'ROOTLE' : 'ANT';
   victoryKickerEl.textContent = questGame.target.isDaily
-    ? `DAILY #${questGame.target.dailyNumber} SOLVED!`
-    : 'TARGET FOUND!';
+    ? `DAILY ${modeTitle} #${questGame.target.dailyNumber} SOLVED!`
+    : questGame.playMode === 'guess'
+      ? 'ROOTLE SOLVED!'
+      : 'TARGET FOUND!';
   victoryTitleEl.textContent = displayTitle;
   victorySciEl.textContent =
     displayTitle !== questGame.target.scientificName ? questGame.target.scientificName : '';
@@ -997,6 +1022,10 @@ let recentLiveQuestNames: string[] = [];
 let startingLiveQuest = false;
 
 function startSpeciesHunt(overrideTargetName?: string): void {
+  // Rootle requires a fractal dataset; gracefully switch to Ant Crawl on classic XML/Newick trees
+  if (!isFractalMode() && questGame.playMode === 'guess') {
+    applyQuestPlayModeUi('ant');
+  }
   if (fractalData?.isStreaming) {
     if (startingLiveQuest) return;
     const data = fractalData;
@@ -1236,8 +1265,10 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
   questCardEl.classList.remove('hidden');
   startQuestBtn.classList.add('active');
   questKickerEl.textContent = target.isDaily
-    ? `DAILY ${questGame.playMode === 'guess' ? 'GUESS' : 'ANT'} #${target.dailyNumber}`
-    : 'SPECIES HUNT';
+    ? `DAILY ${questGame.playMode === 'guess' ? 'ROOTLE' : 'ANT'} #${target.dailyNumber}`
+    : questGame.playMode === 'guess'
+      ? 'ROOTLE'
+      : 'ANT CRAWL';
 
   applyQuestPlayModeUi(questGame.playMode);
   questEmojiStripEl.textContent = '';
@@ -1309,10 +1340,12 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
       antController.spawnAtTreeBase();
     }
     if (activeGhostPayload && activeGhostPayload.t.toLowerCase() === target.scientificName.toLowerCase()) {
+      lastGhostExpandedBranch = -1;
       ghostAnt.start(activeGhostPayload.f);
       questGhostNameEl.textContent = activeGhostPayload.p;
       questGhostTimeEl.textContent = formatTimer(activeGhostPayload.e);
       questGhostBannerEl.classList.remove('hidden');
+      showToast(`👻 Ghost Race vs ${activeGhostPayload.p} (${formatTimer(activeGhostPayload.e)}) — GO!`);
     } else {
       ghostAnt.stop();
       questGhostBannerEl.classList.add('hidden');
@@ -3001,7 +3034,7 @@ questModeAntBtn.addEventListener('click', () => {
 });
 questModeGuessBtn.addEventListener('click', () => {
   if (!isFractalMode()) {
-    showToast('3D Guess mode is available on Fractal trees (Vertebrates, Mammals, Etymology, Languages, All Life)');
+    showToast('Rootle is available on Fractal trees (Vertebrates, Mammals, Etymology, Languages, All Life)');
     return;
   }
   if (questGame.playMode === 'guess') return;
@@ -3211,7 +3244,7 @@ victoryGhostBtn.addEventListener('click', () => {
   if (!questGame.target || questGame.recordedGhostFrames.length < 2) return;
   const player = setSavedPlayerName(victoryPlayerInput.value || getSavedPlayerName());
   const stats = questGame.getStats();
-  const payload: GhostRunPayload = {
+  const fullPayload: GhostRunPayload = {
     v: 1,
     d: currentDatasetUrl,
     t: questGame.target.scientificName,
@@ -3219,16 +3252,43 @@ victoryGhostBtn.addEventListener('click', () => {
     s: stats.score,
     e: Math.round(stats.elapsedSeconds * 10) / 10,
     f: questGame.recordedGhostFrames,
+    seed: currentSeed,
+    len: lengthMode,
   };
-  const encoded = encodeGhostRun(payload);
-  const url = new URL(window.location.href);
-  url.searchParams.set('ghost', encoded);
-  if (navigator.clipboard) {
-    void navigator.clipboard.writeText(url.toString()).then(
-      () => showToast('Copied Ghost Ant Race link! Send to a friend to race your crawl!'),
-      () => showToast('Could not copy Ghost Race link'),
-    );
-  }
+
+  victoryGhostBtn.disabled = true;
+  victoryGhostBtn.textContent = '👻 Creating…';
+
+  void (async () => {
+    try {
+      const baseUrl = new URL(window.location.pathname, window.location.origin);
+      const shortId = await saveGhostRunRemote(fullPayload);
+      if (shortId) {
+        baseUrl.searchParams.set('ghostId', shortId);
+      } else {
+        const compactPayload: GhostRunPayload = {
+          ...fullPayload,
+          f: questGame.getCompactGhostFrames(70),
+        };
+        baseUrl.searchParams.set('ghost', encodeGhostRun(compactPayload));
+      }
+
+      const shareUrl = baseUrl.toString();
+      const copied = await copyTextReliable(shareUrl);
+      if (copied) {
+        showToast(
+          shortId
+            ? 'Copied short Ghost Ant Race link! Send to a friend to race your crawl!'
+            : 'Copied Ghost Ant Race link! Send to a friend to race your crawl!',
+        );
+      } else {
+        window.prompt('Copy your Ghost Ant Race link:', shareUrl);
+      }
+    } finally {
+      victoryGhostBtn.disabled = false;
+      victoryGhostBtn.textContent = '👻 Race Link';
+    }
+  })();
 });
 
 victoryLbGlobalBtn.addEventListener('click', () => {
@@ -4174,8 +4234,24 @@ function animate(): void {
       const ghostState = ghostAnt.update(elapsed, (bid, t, theta) =>
         fractalEngine!.getBranchSurfacePoint(bid, t, theta),
       );
-      if (ghostState && ghostState.finished && !questGame.won && activeGhostPayload) {
-        questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} (finished!)`;
+      if (ghostState && activeGhostPayload) {
+        // Keep ghost branch expanded when nearby so the cyan ghost ant stays visible on the tree
+        if (
+          !ghostAnt.group.visible &&
+          ghostState.branchId !== lastGhostExpandedBranch &&
+          fractalData &&
+          ghostState.branchId >= 0 &&
+          ghostState.branchId < fractalData.nodeCount
+        ) {
+          lastGhostExpandedBranch = ghostState.branchId;
+          fractalEngine.ensurePathExpanded(ghostState.branchId, 2);
+        }
+        if (ghostState.finished && !questGame.won) {
+          questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} (finished!)`;
+        } else if (!questGame.won && fractalData) {
+          const ghostClade = fractalData.getCommonName(ghostState.branchId) ?? fractalData.getDisplayName(ghostState.branchId);
+          questGhostTimeEl.textContent = `${formatTimer(activeGhostPayload.e)} · on ${ghostClade}`;
+        }
       }
     }
     updateQuestBeacon();
@@ -4203,5 +4279,46 @@ function animate(): void {
   renderer.render(scene, camera);
 }
 
-void loadDatasetUrl(currentDatasetUrl);
+async function bootApp(): Promise<void> {
+  const params = new URLSearchParams(window.location.search);
+  const ghostIdParam = params.get('ghostId');
+  const ghostRawParam = params.get('ghost');
+
+  if (ghostIdParam) {
+    const remote = await fetchGhostRunRemote(ghostIdParam);
+    if (remote) {
+      pendingGhostFromUrl = remote;
+    } else {
+      showToast('Ghost Race link not found or expired');
+    }
+  } else if (ghostRawParam) {
+    const decoded = decodeGhostRun(ghostRawParam);
+    if (decoded) {
+      pendingGhostFromUrl = decoded;
+    } else {
+      showToast('Ghost Race link was invalid or truncated');
+    }
+  }
+
+  if (pendingGhostFromUrl) {
+    if (pendingGhostFromUrl.d) {
+      currentDatasetUrl = pendingGhostFromUrl.d;
+      if ([...datasetSelect.options].some((o) => o.value === currentDatasetUrl)) {
+        datasetSelect.value = currentDatasetUrl;
+      }
+    }
+    if (typeof pendingGhostFromUrl.seed === 'number' && Number.isFinite(pendingGhostFromUrl.seed)) {
+      currentSeed = pendingGhostFromUrl.seed;
+      seedInput.value = String(currentSeed);
+    }
+    if (pendingGhostFromUrl.len === 'organic' || pendingGhostFromUrl.len === 'branchLength') {
+      lengthMode = pendingGhostFromUrl.len;
+      lengthModeSelect.value = lengthMode;
+    }
+  }
+
+  await loadDatasetUrl(currentDatasetUrl);
+}
+
+void bootApp();
 animate();

@@ -1625,44 +1625,48 @@ export class GhostAntRunner {
     const ghostMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 0.75,
+      emissiveIntensity: 1.05,
       transparent: true,
-      opacity: 0.58,
-      roughness: 0.25,
+      opacity: 0.78,
+      roughness: 0.2,
       metalness: 0.1,
       depthWrite: false,
     });
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.materials.push(ghostMat, ringMat);
 
-    // Compact stylized holographic ant silhouette (gaster + thorax + head)
-    const gasterGeo = new THREE.SphereGeometry(0.42, 12, 10);
-    gasterGeo.scale(0.84, 0.78, 1.32);
-    const thoraxGeo = new THREE.SphereGeometry(0.28, 10, 8);
-    thoraxGeo.scale(0.76, 0.78, 1.35);
-    const headGeo = new THREE.SphereGeometry(0.27, 10, 8);
-    headGeo.scale(0.95, 0.85, 1.02);
-    const ringGeo = new THREE.RingGeometry(0.75, 0.98, 28);
-    this.geometries.push(gasterGeo, thoraxGeo, headGeo, ringGeo);
+    // Compact stylized holographic ant silhouette (gaster + thorax + head + floating beacon)
+    const gasterGeo = new THREE.SphereGeometry(0.46, 12, 10);
+    gasterGeo.scale(0.86, 0.8, 1.35);
+    const thoraxGeo = new THREE.SphereGeometry(0.32, 10, 8);
+    thoraxGeo.scale(0.78, 0.8, 1.35);
+    const headGeo = new THREE.SphereGeometry(0.3, 10, 8);
+    headGeo.scale(0.95, 0.85, 1.05);
+    const ringGeo = new THREE.RingGeometry(0.88, 1.18, 28);
+    const spireGeo = new THREE.OctahedronGeometry(0.28, 0);
+    this.geometries.push(gasterGeo, thoraxGeo, headGeo, ringGeo, spireGeo);
 
     const gaster = new THREE.Mesh(gasterGeo, ghostMat);
-    gaster.position.set(0, 0.42, -0.78);
+    gaster.position.set(0, 0.44, -0.82);
     const thorax = new THREE.Mesh(thoraxGeo, ghostMat);
-    thorax.position.set(0, 0.36, -0.02);
+    thorax.position.set(0, 0.38, -0.02);
     const head = new THREE.Mesh(headGeo, ghostMat);
-    head.position.set(0, 0.39, 0.58);
+    head.position.set(0, 0.41, 0.62);
 
     this.auraRing = new THREE.Mesh(ringGeo, ringMat);
     this.auraRing.rotation.x = -Math.PI / 2;
-    this.auraRing.position.set(0, 0.06, -0.05);
+    this.auraRing.position.set(0, 0.08, -0.05);
 
-    this.meshGroup.add(gaster, thorax, head, this.auraRing);
+    const spire = new THREE.Mesh(spireGeo, ringMat);
+    spire.position.set(0, 1.55, 0);
+
+    this.meshGroup.add(gaster, thorax, head, this.auraRing, spire);
     this.group.add(this.meshGroup);
   }
 
@@ -1732,7 +1736,7 @@ export class GhostAntRunner {
     }
 
     this.group.visible = true;
-    const scale = THREE.MathUtils.clamp(surf.radius * 0.28, 0.38, 3.6);
+    const scale = THREE.MathUtils.clamp(surf.radius * 0.42, 0.55, 4.5);
     const right = new THREE.Vector3().crossVectors(surf.normal, surf.tangent).normalize();
     const fwd = new THREE.Vector3().crossVectors(right, surf.normal).normalize();
     const mat = new THREE.Matrix4().makeBasis(right, surf.normal, fwd);

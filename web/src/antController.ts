@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import { CrawlBranch, CrawlSample, CrawlTreeAdapter } from './crawlAdapter';
+import {
+  AncestorAvatarId,
+  AncestorAvatarInfo,
+  AncestorAvatarVisual,
+  createAncestorAvatarVisual,
+  resolveAncestorAvatar,
+} from './ancestorAvatars';
+
+export type { AncestorAvatarId, AncestorAvatarInfo };
 
 export interface ForkOption {
   id: number;
@@ -15,23 +24,6 @@ export interface AntCallbacks {
   onReachLeaf: (branch: CrawlBranch) => void;
   onForkOptionsChange: (options: ForkOption[] | null) => void;
   onHighlightForkBranch?: (branchId: number | null) => void;
-}
-
-interface LegRig {
-  pivot: THREE.Group;
-  baseRotY: number;
-  baseRotZ: number;
-  tripod: 0 | 1;
-  side: -1 | 1;
-}
-
-interface AntVisual {
-  root: THREE.Group;
-  bodyGroup: THREE.Group;
-  legs: LegRig[];
-  antennaL: THREE.Group;
-  antennaR: THREE.Group;
-  dispose: () => void;
 }
 
 interface BoundaryBlend {
@@ -80,188 +72,22 @@ function closestSampleOnBranch(
   return { t: bestT, sample: bestSample, distSq: bestDistSq };
 }
 
-function createAntVisual(): AntVisual {
-  const root = new THREE.Group();
-  root.name = 'PlayerAnt';
-
-  const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
-
-  const geometries: THREE.BufferGeometry[] = [];
-  const materials: THREE.Material[] = [];
-
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    geometries.push(g);
-    return g;
-  };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
-    materials.push(m);
-    return m;
-  };
-
-  const chitinDark = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x5c1f14,
-      emissive: 0x260904,
-      emissiveIntensity: 0.25,
-      roughness: 0.28,
-      metalness: 0.18,
-    }),
-  );
-  const chitinWarm = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x8c331e,
-      emissive: 0x330d05,
-      emissiveIntensity: 0.22,
-      roughness: 0.26,
-      metalness: 0.16,
-    }),
-  );
-  const eyeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x090b10,
-      roughness: 0.08,
-      metalness: 0.5,
-    }),
-  );
-
-  // Gaster (abdomen)
-  const gasterGeo = trackGeo(new THREE.SphereGeometry(0.32, 16, 12));
-  gasterGeo.scale(0.86, 0.8, 1.38);
-  const gaster = new THREE.Mesh(gasterGeo, chitinDark);
-  gaster.position.set(0, 0.36, -0.62);
-  gaster.rotation.x = 0.14;
-  gaster.castShadow = true;
-  bodyGroup.add(gaster);
-
-  const bandGeo = trackGeo(new THREE.TorusGeometry(0.245, 0.035, 8, 18));
-  const band = new THREE.Mesh(bandGeo, chitinWarm);
-  band.position.set(0, 0.37, -0.58);
-  band.rotation.x = 0.14;
-  bodyGroup.add(band);
-
-  // Petiole
-  const petioleGeo = trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
-  const petiole = new THREE.Mesh(petioleGeo, chitinWarm);
-  petiole.position.set(0, 0.29, -0.22);
-  bodyGroup.add(petiole);
-
-  // Thorax
-  const thoraxGeo = trackGeo(new THREE.SphereGeometry(0.22, 14, 10));
-  thoraxGeo.scale(0.82, 0.85, 1.45);
-  const thorax = new THREE.Mesh(thoraxGeo, chitinWarm);
-  thorax.position.set(0, 0.34, 0.1);
-  thorax.castShadow = true;
-  bodyGroup.add(thorax);
-
-  // Head
-  const headGeo = trackGeo(new THREE.SphereGeometry(0.21, 14, 12));
-  headGeo.scale(1.02, 0.88, 1.08);
-  const head = new THREE.Mesh(headGeo, chitinDark);
-  head.position.set(0, 0.37, 0.52);
-  head.rotation.x = 0.24;
-  head.castShadow = true;
-  bodyGroup.add(head);
-
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.065, 10, 8));
-  for (const side of [-1, 1] as const) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(side * 0.16, 0.42, 0.57);
-    bodyGroup.add(eye);
-  }
-
-  const mandibleGeo = trackGeo(new THREE.ConeGeometry(0.045, 0.18, 6));
-  for (const side of [-1, 1] as const) {
-    const m = new THREE.Mesh(mandibleGeo, chitinWarm);
-    m.position.set(side * 0.08, 0.26, 0.72);
-    m.rotation.set(Math.PI * 0.58, 0, side * 0.38);
-    bodyGroup.add(m);
-  }
-
-  const scapeGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.28, 6));
-  scapeGeo.translate(0, 0.14, 0);
-  const flagGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.018, 0.32, 6));
-  flagGeo.translate(0, 0.16, 0);
-
-  function makeAntenna(side: -1 | 1): THREE.Group {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.09, 0.43, 0.65);
-
-    const scape = new THREE.Mesh(scapeGeo, chitinWarm);
-    scape.rotation.set(0.75, 0, -side * 0.55);
-    pivot.add(scape);
-
-    const elbow = new THREE.Group();
-    elbow.position.set(side * 0.12, 0.18, 0.18);
-    const flag = new THREE.Mesh(flagGeo, chitinDark);
-    flag.rotation.set(1.25, 0, -side * 0.18);
-    elbow.add(flag);
-    pivot.add(elbow);
-
-    bodyGroup.add(pivot);
-    return pivot;
-  }
-
-  const antennaL = makeAntenna(-1);
-  const antennaR = makeAntenna(1);
-
-  const femurGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.028, 0.34, 6));
-  femurGeo.translate(0, 0.17, 0);
-  const tibiaGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.022, 0.46, 6));
-  tibiaGeo.translate(0, -0.23, 0);
-
-  const legs: LegRig[] = [];
-  const legSpecs: Array<{ z: number; yaw: number; tripod: 0 | 1 }> = [
-    { z: 0.26, yaw: 0.48, tripod: 0 },
-    { z: 0.08, yaw: 0.0, tripod: 1 },
-    { z: -0.10, yaw: -0.52, tripod: 0 },
-  ];
-
-  for (const side of [-1, 1] as const) {
-    legSpecs.forEach((spec, idx) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * 0.14, 0.30, spec.z);
-
-      const femur = new THREE.Mesh(femurGeo, chitinDark);
-      femur.rotation.z = -side * 0.92;
-      femur.castShadow = true;
-      pivot.add(femur);
-
-      const knee = new THREE.Group();
-      knee.position.set(side * 0.27, 0.21, 0);
-      const tibia = new THREE.Mesh(tibiaGeo, chitinWarm);
-      tibia.rotation.z = side * 0.28;
-      tibia.castShadow = true;
-      knee.add(tibia);
-      pivot.add(knee);
-
-      const baseRotY = side * spec.yaw;
-      const baseRotZ = 0;
-      pivot.rotation.y = baseRotY;
-      bodyGroup.add(pivot);
-
-      const tripod: 0 | 1 = ((idx + (side === 1 ? 1 : 0)) % 2) as 0 | 1;
-      legs.push({ pivot, baseRotY, baseRotZ, tripod, side });
-    });
-  }
-
-  return {
-    root,
-    bodyGroup,
-    legs,
-    antennaL,
-    antennaR,
-    dispose: () => {
-      for (const g of geometries) g.dispose();
-      for (const m of materials) m.dispose();
-    },
-  };
-}
-
 export class AntController {
   public readonly group = new THREE.Group();
 
-  private readonly visual: AntVisual;
+  private readonly avatarHost = new THREE.Group();
+  private readonly avatarCache = new Map<AncestorAvatarId, AncestorAvatarVisual>();
+  private currentAvatar: AncestorAvatarVisual;
+  private currentAvatarInfo: AncestorAvatarInfo = {
+    id: 'ant',
+    emoji: '🐜',
+    label: 'Ant',
+    matchedClade: null,
+  };
+  private morphAnimProgress = 1.0;
+  private readonly morphRingGeo: THREE.RingGeometry;
+  private readonly morphRingMat: THREE.MeshBasicMaterial;
+  private readonly morphRing: THREE.Mesh;
   private adapter: CrawlTreeAdapter | null = null;
   private active = false;
 
@@ -315,8 +141,26 @@ export class AntController {
     canvas: HTMLCanvasElement,
     private readonly callbacks: AntCallbacks,
   ) {
-    this.visual = createAntVisual();
-    this.group.add(this.visual.root);
+    this.avatarHost.name = 'PlayerAncestorHost';
+    this.currentAvatar = this.getOrBuildAvatar('ant');
+    this.currentAvatar.root.visible = true;
+    this.avatarHost.add(this.currentAvatar.root);
+
+    this.morphRingGeo = new THREE.RingGeometry(0.45, 0.68, 28);
+    this.morphRingMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.morphRing = new THREE.Mesh(this.morphRingGeo, this.morphRingMat);
+    this.morphRing.rotation.x = -Math.PI * 0.5;
+    this.morphRing.position.set(0, 0.08, 0);
+    this.morphRing.visible = false;
+    this.avatarHost.add(this.morphRing);
+
+    this.group.add(this.avatarHost);
     this.group.visible = false;
 
     window.addEventListener('keydown', this.handleKeyDown);
@@ -463,6 +307,38 @@ export class AntController {
       this.callbacks.onEnterBranch(branch);
       this.updateForkHud(branch);
     }
+  }
+
+  /**
+   * Places the crawler directly onto `targetBranchId` (used when searching or clicking
+   * a clade while exploring freely in Ant mode).
+   */
+  public spawnOnBranch(targetBranchId: number): boolean {
+    if (!this.adapter) return false;
+    const branch = this.adapter.getBranch(targetBranchId);
+    if (!branch) return false;
+
+    this.branchId = targetBranchId;
+    this.minBranchT = 0.04;
+    this.t = 0.35;
+    this.theta = -Math.PI * 0.5;
+    this.heading = 0;
+    this.setHighlightedForkBranch(null);
+    this.lastExitedBranchId = null;
+    this.notifiedLeafId = null;
+    this.boundaryBlend = null;
+    this.boundaryCooldown = 0;
+    this.camYawOffset = 0;
+    this.camPitchOffset = 0.56;
+    this.camDist = 25;
+    this.camInitialized = false;
+
+    const s = branch.sampleAt(this.t);
+    this.updateAntPose(s);
+    this.snapCameraBehindAnt(s);
+    this.callbacks.onEnterBranch(branch);
+    this.updateForkHud(branch);
+    return true;
   }
 
   public applyFloatingOriginTransform(offset: THREE.Vector3, scale: number): void {
@@ -898,7 +774,7 @@ export class AntController {
     }
 
     const activeSample = branch.sampleAt(this.t);
-    this.animateAntLimbs(elapsed, Math.abs(travelDist) > 1e-4 || this.boundaryBlend !== null);
+    this.animateAntLimbs(dt, elapsed, Math.abs(travelDist) > 1e-4 || this.boundaryBlend !== null);
     this.updateChaseCamera(dt, activeSample, branch);
     this.updateForkHud(branch);
   }
@@ -1052,8 +928,8 @@ export class AntController {
         this.antWorldNormal,
         this.antWorldForward,
       );
-      this.visual.root.position.copy(this.antWorldPos);
-      this.visual.root.quaternion.setFromRotationMatrix(basisMat);
+      this.avatarHost.position.copy(this.antWorldPos);
+      this.avatarHost.quaternion.setFromRotationMatrix(basisMat);
     }
 
     return null;
@@ -1379,28 +1255,72 @@ export class AntController {
       this.antWorldForward,
     );
 
-    this.visual.root.position.copy(this.antWorldPos);
-    this.visual.root.quaternion.setFromRotationMatrix(basisMat);
-    this.visual.root.scale.setScalar(this.currentAntScale);
+    this.avatarHost.position.copy(this.antWorldPos);
+    this.avatarHost.quaternion.setFromRotationMatrix(basisMat);
+    this.avatarHost.scale.setScalar(this.currentAntScale);
   }
 
-  private animateAntLimbs(elapsed: number, isMoving: boolean): void {
-    const amp = isMoving ? 0.34 : 0.0;
-    const lift = isMoving ? 0.18 : 0.0;
+  private getOrBuildAvatar(id: AncestorAvatarId): AncestorAvatarVisual {
+    let vis = this.avatarCache.get(id);
+    if (!vis) {
+      vis = createAncestorAvatarVisual(id);
+      vis.root.visible = false;
+      this.avatarCache.set(id, vis);
+      this.avatarHost.add(vis.root);
+    }
+    return vis;
+  }
 
-    for (const leg of this.visual.legs) {
-      const phase = this.gaitPhase + (leg.tripod === 1 ? Math.PI : 0);
-      const swing = Math.sin(phase) * amp;
-      const stepLift = Math.max(0, Math.cos(phase)) * lift;
-      leg.pivot.rotation.y = leg.baseRotY + swing * leg.side;
-      leg.pivot.rotation.z = leg.baseRotZ + stepLift * leg.side;
+  /**
+   * Evolves the player's crawler avatar into the best common-ancestor creature
+   * for the clade they are currently standing on (e.g. Ursidae -> Bear).
+   */
+  public setAncestorAvatar(
+    lineageNames: string[],
+    isBiologicalTree = true,
+  ): { info: AncestorAvatarInfo; changed: boolean } {
+    const nextInfo = resolveAncestorAvatar(lineageNames, isBiologicalTree);
+    const changed = nextInfo.id !== this.currentAvatar.id;
+    this.currentAvatarInfo = nextInfo;
+
+    if (changed) {
+      this.currentAvatar.root.visible = false;
+      this.currentAvatar = this.getOrBuildAvatar(nextInfo.id);
+      this.currentAvatar.root.visible = true;
+      this.morphAnimProgress = 0.0;
+      this.morphRing.visible = true;
+      this.morphRing.scale.setScalar(0.5);
+      this.morphRingMat.opacity = 0.85;
     }
 
-    this.visual.bodyGroup.position.y = isMoving ? Math.abs(Math.sin(this.gaitPhase)) * 0.035 : 0;
-    const sniff = Math.sin(elapsed * 5.2) * 0.14;
-    const sniff2 = Math.cos(elapsed * 3.7) * 0.12;
-    this.visual.antennaL.rotation.set(sniff, sniff2 * 0.7, 0);
-    this.visual.antennaR.rotation.set(-sniff * 0.8, -sniff2, 0);
+    return { info: nextInfo, changed };
+  }
+
+  public getCurrentAvatarInfo(): AncestorAvatarInfo {
+    return this.currentAvatarInfo;
+  }
+
+  private animateAntLimbs(dt: number, elapsed: number, isMoving: boolean): void {
+    this.currentAvatar.animate(this.gaitPhase, elapsed, isMoving);
+
+    if (this.morphAnimProgress < 1.0) {
+      this.morphAnimProgress = Math.min(1.0, this.morphAnimProgress + dt / 0.38);
+      const t = this.morphAnimProgress;
+      // Elastic ease-out pop (0.48 -> 1.14 -> 1.0)
+      const elastic =
+        t < 0.65
+          ? THREE.MathUtils.lerp(0.48, 1.14, t / 0.65)
+          : THREE.MathUtils.lerp(1.14, 1.0, (t - 0.65) / 0.35);
+      this.currentAvatar.root.scale.setScalar(elastic);
+
+      this.morphRing.visible = true;
+      this.morphRing.scale.setScalar(0.5 + t * 2.1);
+      this.morphRingMat.opacity = (1 - t) * 0.8;
+      if (t >= 1.0) {
+        this.currentAvatar.root.scale.setScalar(1.0);
+        this.morphRing.visible = false;
+      }
+    }
   }
 
   private computeDesiredCamera(
@@ -1600,7 +1520,12 @@ export class AntController {
   };
 
   public dispose(): void {
-    this.visual.dispose();
+    for (const vis of this.avatarCache.values()) {
+      vis.dispose();
+    }
+    this.avatarCache.clear();
+    this.morphRingGeo.dispose();
+    this.morphRingMat.dispose();
   }
 }
 

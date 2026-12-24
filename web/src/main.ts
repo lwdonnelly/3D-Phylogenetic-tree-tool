@@ -84,6 +84,10 @@ const dropOverlayEl = document.getElementById('drop-overlay') as HTMLDivElement;
 const toastEl = document.getElementById('toast') as HTMLDivElement;
 const flyHintEl = document.getElementById('fly-hint') as HTMLDivElement;
 const antHintEl = document.getElementById('ant-hint') as HTMLDivElement;
+const antAvatarBadgeEl = document.getElementById('ant-avatar-badge') as HTMLDivElement;
+const antAvatarEmojiEl = document.getElementById('ant-avatar-emoji') as HTMLSpanElement;
+const antAvatarTextEl = document.getElementById('ant-avatar-text') as HTMLSpanElement;
+let antAvatarPulseTimer: number | null = null;
 const antForkBarEl = document.getElementById('ant-fork-bar') as HTMLDivElement;
 const antForkOptionsEl = document.getElementById('ant-fork-options') as HTMLDivElement;
 const statsBadge = document.getElementById('stats-badge') as HTMLSpanElement;
@@ -1755,8 +1759,58 @@ function renderForkOptions(options: ForkOption[] | null): void {
   antForkBarEl.classList.remove('hidden');
 }
 
+function isBiologicalDataset(): boolean {
+  if (fractalData) {
+    return fractalData.unitLabel !== 'words' && fractalData.unitLabel !== 'languages';
+  }
+  return !/etymology|language/i.test(currentDatasetUrl);
+}
+
+function getLineageNamesForBranch(branchId: number): string[] {
+  const names: string[] = [];
+  if (isFractalMode() && fractalData) {
+    const ancIds = fractalData.getAncestors(branchId);
+    for (let i = ancIds.length - 1; i >= 0; i--) {
+      const id = ancIds[i];
+      const sci = fractalData.names[id];
+      if (sci) names.push(sci);
+      const common = fractalData.getCommonName(id);
+      if (common) names.push(common);
+    }
+  } else if (trees[0]) {
+    let cur = trees[0].branches.get(branchId)?.clade ?? null;
+    while (cur) {
+      if (cur.name) names.push(cur.name);
+      cur = cur.parent;
+    }
+  }
+  return names;
+}
+
+function syncAntAncestorAvatar(branchId: number): void {
+  const lineage = getLineageNamesForBranch(branchId);
+  const { info, changed } = antController.setAncestorAvatar(lineage, isBiologicalDataset());
+  antAvatarEmojiEl.textContent = info.emoji;
+  if (info.matchedClade) {
+    antAvatarTextEl.innerHTML = `<strong>${escapeHtml(info.label)}</strong> · ${escapeHtml(info.matchedClade)} ancestor`;
+  } else {
+    antAvatarTextEl.textContent = info.label;
+  }
+  if (changed) {
+    antAvatarBadgeEl.classList.remove('evolved');
+    void antAvatarBadgeEl.offsetWidth;
+    antAvatarBadgeEl.classList.add('evolved');
+    if (antAvatarPulseTimer !== null) window.clearTimeout(antAvatarPulseTimer);
+    antAvatarPulseTimer = window.setTimeout(() => {
+      antAvatarBadgeEl.classList.remove('evolved');
+      antAvatarPulseTimer = null;
+    }, 650);
+  }
+}
+
 const antController = new AntController(camera, canvas, {
   onEnterBranch: (branch) => {
+    syncAntAncestorAvatar(branch.id);
     if (isFractalMode()) {
       if (fractalData?.isStreaming) {
         // Proactively stream full sibling sets for current branch and its children so forks are genuine!
@@ -1840,6 +1894,7 @@ const cameraRig = new CameraRig(camera, canvas, {
     mobileFlyControlsEl.classList.toggle('hidden', mode !== 'fly');
     flyHintEl.classList.toggle('hidden', mode !== 'fly' || cameraRig.isPointerLocked || isTouchDevice());
     antHintEl.classList.toggle('hidden', mode !== 'ant' || isTouchDevice());
+    antAvatarBadgeEl.classList.toggle('hidden', mode !== 'ant');
     crosshairEl.classList.toggle('visible', mode === 'fly' && cameraRig.isPointerLocked);
     hoverTooltipEl.classList.toggle('crosshair-mode', mode === 'fly');
     dragonflyAvatar.setActive(mode === 'fly');
@@ -1857,6 +1912,7 @@ const cameraRig = new CameraRig(camera, canvas, {
       }
       syncAntAdapter();
       antController.setActive(true);
+      syncAntAncestorAvatar(antController.getCurrentBranchId());
       showToast(
         isTouchDevice() || isMobileViewport()
           ? 'Ant Mode — Use D-Pad to crawl, drag screen to look, pinch to zoom'
@@ -4335,6 +4391,10 @@ function renderSearchResults(query: string): void {
         selectFractalNode(id);
         if (tree2d.isActive()) {
           tree2d.revealFractalNode(id, true);
+        } else if (antController.isActive() && !(questGame.active && questGame.playMode === 'ant')) {
+          fractalEngine?.jumpFocusToNode(id);
+          fractalEngine?.ensurePathExpanded(id, 3);
+          antController.spawnOnBranch(id);
         } else {
           fractalEngine?.startDiveToNode(id);
         }

@@ -225,6 +225,12 @@
         Ant Mode: W/S Crawl &middot; A/D Steer on bark &middot; Shift Sprint &middot; 1–5 Highlight Path &middot; Drag Look &middot; R Base
       </div>
 
+      <!-- Current Evolutionary Ancestor Avatar Badge (Ant Crawl Mode) -->
+      <div id="ant-avatar-badge" class="ant-avatar-badge hud-glass hidden" aria-live="polite">
+        <span id="ant-avatar-emoji" class="ant-avatar-emoji">🐜</span>
+        <span id="ant-avatar-text" class="ant-avatar-text">Ant</span>
+      </div>
+
       <!-- Species Hunt / PhyloWordle / 3D Guess Quest Card -->
       <aside id="quest-card" class="quest-card hud-glass hidden">
         <div class="quest-header">
@@ -274,6 +280,27 @@
 
         <!-- 3D Metazooa Guessing controls -->
         <div id="quest-guess-section" class="quest-guess-section hidden">
+          <details id="rootle-guide" class="rootle-guide">
+            <summary class="rootle-guide-summary">
+              <span>❓ How to Play Rootle</span>
+              <span class="rootle-guide-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="rootle-guide-body">
+              <p>
+                <strong>Rootle</strong> is a 3D evolutionary guessing game: find the hidden mystery species
+                (or word/language on etymology trees) in as few guesses as possible.
+              </p>
+              <ul>
+                <li><strong>Map shared ancestors:</strong> Type any animal, species, or word to illuminate its <em>Most Recent Common Ancestor (MRCA)</em> with the hidden target directly on the 3D tree.</li>
+                <li><strong class="guide-gold">Gold branch</strong> = shared ancestor &middot; <strong class="guide-green">Emerald path</strong> = shared lineage from the root &middot; <strong class="guide-coral">Coral path</strong> = your guess.</li>
+                <li><strong>Climb the clues:</strong> The mystery target always lives somewhere <em>above</em> the gold branch! Use closeness tags (🟩 Hot &rarr; 🟨 Warm &rarr; 🟦 Cool) to narrow down closer relatives.</li>
+                <li><strong>Inspect &amp; fly:</strong> Click any previous guess (or the top closeness pill) to fly straight to that ancestor and read its Wikipedia card, or tap <strong>Hint (H)</strong> to reveal the next deeper branch toward the target.</li>
+              </ul>
+              <p class="rootle-guide-note">
+                Play the shared <strong>Daily Puzzle</strong> or switch to <strong>Iconic</strong> / <strong>All</strong> above, then share your emoji grid and post to the Global Leaderboard.
+              </p>
+            </div>
+          </details>
           <div id="guess-best-pill" class="quest-trail on-track">Type any species or word to locate the hidden target on the 3D tree!</div>
           <div class="guess-input-wrap">
             <input

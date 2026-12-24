@@ -455,7 +455,16 @@ export class FractalTreeEngine {
   private readonly ancestorStubs = new THREE.Group();
   private readonly ancestorLodMeshes = new Map<
     number,
-    { mesh: THREE.Mesh; baseMaterial: THREE.MeshStandardMaterial; ancestorDist: number }
+    {
+      mesh: THREE.Mesh;
+      baseMaterial: THREE.MeshStandardMaterial;
+      ancestorDist: number;
+      startPos: THREE.Vector3;
+      midPos: THREE.Vector3;
+      endPos: THREE.Vector3;
+      radius: number;
+      isSiblingLod: boolean;
+    }
   >();
   private readonly tintedBarkPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly lodBarkMatPool = new Map<string, THREE.MeshStandardMaterial>();
@@ -2209,7 +2218,7 @@ export class FractalTreeEngine {
       // deeper ancestors use coarse low-poly LOD tubes!
       const radSegs = ancestorDist === 0 ? 10 : 7;
       const steps = ancestorDist === 0 ? 6 : 4;
-      const { geometry, endFrame } = buildCurvedTube(
+      const { geometry, endFrame, midPos } = buildCurvedTube(
         ancStartFrame,
         targetDir,
         segLength,
@@ -2232,7 +2241,16 @@ export class FractalTreeEngine {
       mesh.receiveShadow = ancestorDist === 0;
       mesh.userData = { fractalNodeId: rec.parentId, isBranch: true, ownsGeometry: true };
       this.ancestorStubs.add(mesh);
-      this.ancestorLodMeshes.set(rec.parentId, { mesh, baseMaterial: baseMat, ancestorDist });
+      this.ancestorLodMeshes.set(rec.parentId, {
+        mesh,
+        baseMaterial: baseMat,
+        ancestorDist,
+        startPos: ancStartFrame.pos.clone(),
+        midPos,
+        endPos: endFrame.pos.clone(),
+        radius: ancRadius,
+        isSiblingLod: false,
+      });
       builtCount++;
 
       // Enqueue all sibling limbs branching off this ancestor (excluding the path we're diving along!)
@@ -2271,7 +2289,7 @@ export class FractalTreeEngine {
       const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
         this.computeBranchTransform(task.nodeId, task.startFrame, false);
 
-      const { geometry, endFrame } = buildCurvedTube(
+      const { geometry, endFrame, midPos } = buildCurvedTube(
         task.startFrame,
         targetDir,
         segLength,
@@ -2294,6 +2312,11 @@ export class FractalTreeEngine {
         mesh,
         baseMaterial: baseMat,
         ancestorDist: task.ancestorDist + 1,
+        startPos: task.startFrame.pos.clone(),
+        midPos,
+        endPos: endFrame.pos.clone(),
+        radius: task.startFrame.radius,
+        isSiblingLod: true,
       });
       builtCount++;
 
@@ -2544,7 +2567,7 @@ export class FractalTreeEngine {
    * to the new focusRoot at (0,0,0) with radius BASE_RADIUS, scaling & translating
    * the camera identically so not a single pixel jumps on screen!
    */
-  private rebaseDown(childId: number): void {
+  private rebaseDown(childId: number, cooldownSec = 0.45, expandAheadTargetId: number | null = null): void {
     const childRec = this.active.get(childId);
     if (!childRec || this.data.isLeaf(childId)) return;
 
@@ -2583,21 +2606,31 @@ export class FractalTreeEngine {
     this.callbacks.onCameraTransform(childStartPos.clone().negate(), scaleFactor);
 
     this.rebuildFromFocusRoot(preserved, 3);
-    this.rebaseCooldown = 0.45;
+    if (expandAheadTargetId !== null) {
+      this.ensurePathExpanded(expandAheadTargetId, 4);
+      if (!this.data.isLeaf(expandAheadTargetId)) {
+        this.expandNode(expandAheadTargetId, true, true);
+      }
+    }
+    this.rebaseCooldown = cooldownSec;
     this.syncRebaseCamPos = true;
     this.emitStatus();
   }
 
   /**
    * Seamless Zoom-Out Rebase: restores previous focusRoot from `rebaseStack`.
+   * When `dropOldSubtree` is true (e.g. flying away to a new part of the tree in Dragonfly mode),
+   * sheds the old deep subtree immediately so the branch budget floods into the new area ahead!
    */
-  private rebaseUp(): void {
+  private rebaseUp(dropOldSubtree = false, cooldownSec = 0.45): void {
     const top = this.rebaseStack.pop();
     if (!top) return;
 
     const preserved = new Set<number>([top.parentId]);
-    for (const r of this.active.values()) {
-      if (r.expanded) preserved.add(r.id);
+    if (!dropOldSubtree) {
+      for (const r of this.active.values()) {
+        if (r.expanded) preserved.add(r.id);
+      }
     }
 
     const invScale = 1 / top.scaleFactor;
@@ -2613,8 +2646,8 @@ export class FractalTreeEngine {
     this.focusRootFrame = top.parentFrame;
     this.zoomScale = Math.max(1.0, this.zoomScale * invScale);
 
-    this.rebuildFromFocusRoot(preserved, 3);
-    this.rebaseCooldown = 0.45;
+    this.rebuildFromFocusRoot(preserved, dropOldSubtree ? 4 : 3);
+    this.rebaseCooldown = cooldownSec;
     this.syncRebaseCamPos = true;
     this.emitStatus();
   }
@@ -2650,6 +2683,7 @@ export class FractalTreeEngine {
     priorityIds: Set<number>,
     occupiedBoxes: ScreenBox[],
     skipAutoRebase = false,
+    isFlyMode = false,
   ): void {
     this.lastElapsed = elapsed;
     this.windTimeUniform.value = elapsed;
@@ -2720,8 +2754,12 @@ export class FractalTreeEngine {
     }
 
     const camPos = camera.position;
+    const camFwd = new THREE.Vector3();
+    camera.getWorldDirection(camFwd);
+
     const camMovedForLod = camPos.distanceToSquared(this.lastLodCamPos) > 0.04;
-    if (!this.zoomOutActive && (camMovedForLod || elapsed - this.lastLodScanTime >= 0.18)) {
+    const scanInterval = isFlyMode ? 0.08 : 0.18;
+    if (!this.zoomOutActive && (camMovedForLod || elapsed - this.lastLodScanTime >= scanInterval)) {
       this.lastLodScanTime = elapsed;
       this.lastLodCamPos.copy(camPos);
 
@@ -2736,57 +2774,88 @@ export class FractalTreeEngine {
         for (const a of this.data.getAncestors(this.antActiveBranchId)) protectedForLod.add(a);
       }
 
-      let expandCandidate: { id: number; score: number } | null = null;
-      let collapseCandidate: { id: number; score: number } | null = null;
-      let lowestExpanded: { id: number; score: number } | null = null;
+      const expandCands: Array<{ id: number; score: number }> = [];
+      const collapseCands: Array<{ id: number; score: number }> = [];
+      const evictCands: Array<{ id: number; score: number }> = [];
+      const toNode = new THREE.Vector3();
+
+      const expandThresh = isFlyMode ? EXPAND_SCREEN_RATIO * 0.80 : EXPAND_SCREEN_RATIO;
+      const collapseThresh = isFlyMode ? COLLAPSE_SCREEN_RATIO * 2.2 : COLLAPSE_SCREEN_RATIO;
 
       for (const rec of this.active.values()) {
         if (this.data.isLeaf(rec.id)) continue;
-        const inCooldown = (this.lodCooldownUntil.get(rec.id) ?? 0) > elapsed;
-        if (inCooldown) continue;
+        const cooldownUntil = this.lodCooldownUntil.get(rec.id) ?? 0;
+        const effectiveCooldownUntil = isFlyMode
+          ? cooldownUntil - (LOD_TOGGLE_COOLDOWN_SEC - 0.75)
+          : cooldownUntil;
+        if (effectiveCooldownUntil > elapsed) continue;
 
-        const dist = Math.max(0.5, camPos.distanceTo(rec.endFrame.pos));
-        const screenRatio = (rec.endFrame.radius * 2.0) / dist;
+        toNode.subVectors(rec.endFrame.pos, camPos);
+        const dist = Math.max(0.5, toNode.length());
+        const baseRatio = (rec.endFrame.radius * 2.0) / dist;
+
+        // In Dragonfly mode, strongly prioritize blooming buds ahead of your nose and
+        // unloading branches behind you so old parts clear out without flying far away!
+        let dirWeight = 1.0;
+        let facing = 0;
+        if (isFlyMode) {
+          facing = toNode.dot(camFwd) / dist;
+          const t = THREE.MathUtils.clamp((facing + 0.35) / 0.9, 0, 1);
+          dirWeight = THREE.MathUtils.lerp(0.18, 1.75, t);
+        }
+        const score = baseRatio * dirWeight;
 
         if (!rec.expanded) {
-          if (screenRatio > EXPAND_SCREEN_RATIO) {
-            if (!expandCandidate || screenRatio > expandCandidate.score) {
-              expandCandidate = { id: rec.id, score: screenRatio };
-            }
+          if (score > expandThresh) {
+            expandCands.push({ id: rec.id, score });
           }
         } else if (!protectedForLod.has(rec.id)) {
-          if (!lowestExpanded || screenRatio < lowestExpanded.score) {
-            lowestExpanded = { id: rec.id, score: screenRatio };
-          }
-          if (screenRatio < COLLAPSE_SCREEN_RATIO) {
-            if (!collapseCandidate || screenRatio < collapseCandidate.score) {
-              collapseCandidate = { id: rec.id, score: screenRatio };
-            }
+          evictCands.push({ id: rec.id, score });
+          const behindAndPassed =
+            isFlyMode && facing < -0.25 && dist > Math.max(42, rec.startFrame.radius * 7.5);
+          if (score < collapseThresh || behindAndPassed) {
+            collapseCands.push({ id: rec.id, score });
           }
         }
       }
 
-      if (collapseCandidate) {
-        this.collapseNode(collapseCandidate.id);
+      collapseCands.sort((a, b) => a.score - b.score);
+      expandCands.sort((a, b) => b.score - a.score);
+      evictCands.sort((a, b) => a.score - b.score);
+
+      const maxOps = isFlyMode ? 5 : 1;
+      for (let i = 0; i < Math.min(maxOps, collapseCands.length); i++) {
+        this.collapseNode(collapseCands[i].id);
       }
-      if (expandCandidate) {
-        if (this.data.needsStreaming(expandCandidate.id)) {
-          this.callbacks.onRequestStreamExpand?.(expandCandidate.id);
+
+      let evictIdx = 0;
+      const evictFactor = isFlyMode ? 0.78 : 0.30;
+      for (let i = 0; i < Math.min(maxOps, expandCands.length); i++) {
+        const cand = expandCands[i];
+        if (!this.active.has(cand.id) || this.active.get(cand.id)?.expanded) continue;
+        if (this.data.needsStreaming(cand.id)) {
+          this.callbacks.onRequestStreamExpand?.(cand.id);
         }
-        const needed = this.data.getChildren(expandCandidate.id).length;
+        const needed = this.data.getChildren(cand.id).length;
         const maxBranches = this.getMaxActiveBranches();
-        if (needed > 0) {
-          if (this.active.size + needed <= maxBranches) {
-            this.expandNode(expandCandidate.id, true);
-          } else if (
-            lowestExpanded &&
-            lowestExpanded.score < expandCandidate.score * 0.30
+        if (needed <= 0) continue;
+
+        if (this.active.size + needed <= maxBranches) {
+          this.expandNode(cand.id, true);
+        } else {
+          // Evict distant / behind-the-dragonfly expanded branches so new areas ahead bloom smoothly!
+          while (
+            this.active.size + needed > maxBranches &&
+            evictIdx < evictCands.length &&
+            evictCands[evictIdx].score < cand.score * evictFactor
           ) {
-            // Evict only a dramatically smaller/farther sibling (3.3x hysteresis prevents pop thrashing!)
-            this.collapseNode(lowestExpanded.id);
-            if (this.active.size + needed <= maxBranches) {
-              this.expandNode(expandCandidate.id, true);
+            const victimId = evictCands[evictIdx++].id;
+            if (victimId !== cand.id && this.active.get(victimId)?.expanded) {
+              this.collapseNode(victimId);
             }
+          }
+          if (this.active.size + needed <= maxBranches) {
+            this.expandNode(cand.id, true);
           }
         }
       }
@@ -2794,7 +2863,7 @@ export class FractalTreeEngine {
 
     // 4. Seamless floating-origin scale rebasing (automatic on manual zoom/fly; Ant mode & victory zoom-out drive their own)
     if (!skipAutoRebase && this.rebaseCooldown <= 0 && this.diveQueue === null && !this.zoomOutActive) {
-      this.checkAutoRebase(camPos, orbitTarget);
+      this.checkAutoRebase(camPos, orbitTarget, camFwd, isFlyMode);
     }
 
     // 5. Screen-space decluttered 3D labels (cached when camera & state are stationary)
@@ -2958,7 +3027,12 @@ export class FractalTreeEngine {
     return bestId !== null && bestPoint ? { nodeId: bestId, point: bestPoint } : null;
   }
 
-  private checkAutoRebase(camPos: THREE.Vector3, orbitTarget: THREE.Vector3): void {
+  private checkAutoRebase(
+    camPos: THREE.Vector3,
+    orbitTarget: THREE.Vector3,
+    camFwd: THREE.Vector3,
+    isFlyMode: boolean,
+  ): void {
     // Sync baseline after any rebase so transforming camera coordinates never self-triggers another rebase
     if (this.syncRebaseCamPos) {
       this.lastRebaseCheckCamPos.copy(camPos);
@@ -2973,40 +3047,144 @@ export class FractalTreeEngine {
     const focusRec = this.active.get(this.focusRootId);
     if (!focusRec) return;
 
-    // 1. Zoom-Out Rebase: user pulled back far from current focusRoot
-    const distFromOrigin = camPos.distanceTo(focusRec.midPos);
-    if (this.rebaseStack.length > 0 && distFromOrigin > 245) {
-      this.rebaseUp();
-      return;
+    // In Dragonfly mode, focus around a live point right in front of the dragonfly (NOT stale orbitTarget!)
+    const lookAhead = isFlyMode
+      ? camPos.clone().addScaledVector(camFwd, 22)
+      : orbitTarget;
+
+    // Measure proximity to the closest active branch in the current loaded subtree
+    let minActiveDist = Infinity;
+    for (const rec of this.active.values()) {
+      const d = Math.min(camPos.distanceTo(rec.midPos), camPos.distanceTo(rec.endFrame.pos));
+      if (d < minActiveDist) minActiveDist = d;
     }
 
-    // 2. Zoom-In Rebase: whenever user zooms close to ANY deeper active branch
-    //    (whether via scroll-wheel toward a bud or flying forward), promote the
-    //    direct child of focusRoot leading toward that branch!
+    // 1. Zoom-Out / Area-Switch Rebase:
+    //    - If the player flew over to a neighboring unloaded LOD branch (e.g. from Mammals -> Birds),
+    //      or backed out past focusRoot's base down the parent trunk, immediately rebaseUp() and
+    //      shed the old subtree so the new part blooms right away!
+    //    - Otherwise only rebaseUp() when actually pulling away OUTSIDE the active subtree
+    //      (NEVER while flying deeper inside the active canopy!).
+    const distFromOrigin = camPos.distanceTo(focusRec.midPos);
+    if (this.rebaseStack.length > 0) {
+      if (isFlyMode) {
+        const segVec = new THREE.Vector3();
+        const relPt = new THREE.Vector3();
+        const closestPt = new THREE.Vector3();
+        const distToSegSurface = (
+          pt: THREE.Vector3,
+          a: THREE.Vector3,
+          b: THREE.Vector3,
+          r: number,
+        ): number => {
+          segVec.subVectors(b, a);
+          const lenSq = segVec.lengthSq();
+          const t = lenSq > 1e-6 ? THREE.MathUtils.clamp(relPt.subVectors(pt, a).dot(segVec) / lenSq, 0, 1) : 0;
+          closestPt.copy(a).addScaledVector(segVec, t);
+          return Math.max(0, pt.distanceTo(closestPt) - r);
+        };
+
+        let minSiblingLodDist = Infinity;
+        let closestLodRadius = 10;
+        let headingTowardNeighborLod = false;
+        for (const lod of this.ancestorLodMeshes.values()) {
+          if (!lod.isSiblingLod) continue;
+          const dCamSeg = distToSegSurface(camPos, lod.startPos, lod.endPos, lod.radius);
+          const dLookSeg = distToSegSurface(lookAhead, lod.startPos, lod.endPos, lod.radius);
+          const d = Math.min(dCamSeg, dLookSeg);
+          if (d < minSiblingLodDist) {
+            minSiblingLodDist = d;
+            closestLodRadius = lod.radius;
+          }
+          if (
+            dLookSeg < dCamSeg - 4 &&
+            dCamSeg < Math.max(145, lod.radius * 5.2) &&
+            minActiveDist > 36
+          ) {
+            headingTowardNeighborLod = true;
+          }
+        }
+
+        const alongRoot = camPos.dot(this.focusRootFrame.tangent);
+        const flewBackDownParent =
+          alongRoot < -18 && camFwd.dot(this.focusRootFrame.tangent) < -0.10;
+        const flewToNeighborLod =
+          headingTowardNeighborLod ||
+          (minSiblingLodDist < Math.max(115, closestLodRadius * 4.5) &&
+            minSiblingLodDist < minActiveDist * 0.95);
+        const flewAwayFromSubtree = distFromOrigin > 125 && minActiveDist > 52;
+
+        if (flewToNeighborLod || flewBackDownParent || flewAwayFromSubtree) {
+          this.rebaseUp(true, 0.14);
+          return;
+        }
+      } else if (distFromOrigin > 245 && minActiveDist > 90) {
+        this.rebaseUp(false, 0.45);
+        return;
+      }
+    }
+
+    // 2. Endless "Bowser Stairs" Zoom-In Rebase:
+    //    Whenever the player flies or zooms close to ANY deeper active branch, seamlessly
+    //    promote the direct child of focusRoot leading toward it — scaling the tree up
+    //    around the dragonfly infinitely all the way down to individual species leaves!
     const directChildren = this.data.getChildren(this.focusRootId);
     if (directChildren.length === 0) return;
 
     let bestTargetNode: ActiveBranch | null = null;
     let bestScore = Infinity;
+    const toRec = new THREE.Vector3();
 
     for (const rec of this.active.values()) {
-      if (rec.id === this.focusRootId || rec.parentId === this.focusRootId) continue;
+      if (rec.id === this.focusRootId) continue;
+      const isDirectChild = rec.parentId === this.focusRootId;
+      if (isDirectChild && (!isFlyMode || this.data.isLeaf(rec.id))) continue;
+
       const dCam = camPos.distanceTo(rec.endFrame.pos);
-      const dTarget = orbitTarget.distanceTo(rec.endFrame.pos);
-      const score = Math.min(dCam, dTarget * 1.1);
-      if (score < bestScore) {
-        bestScore = score;
-        bestTargetNode = rec;
+      const dMid = camPos.distanceTo(rec.midPos);
+      const dNear = isDirectChild ? dCam : Math.min(dCam, dMid);
+      if (isFlyMode) {
+        // Favor branches ahead of the dragonfly's nose
+        toRec.subVectors(rec.endFrame.pos, camPos);
+        const len = Math.max(0.001, toRec.length());
+        const facing = toRec.dot(camFwd) / len;
+        if (isDirectChild) {
+          // Only promote a direct child when flying straight toward its outer end (not lingering near its base)
+          const segLen = rec.startFrame.pos.distanceTo(rec.endFrame.pos);
+          const directLimit = Math.min(Math.max(46, rec.startFrame.radius * 9.5), segLen * 0.95 + 22);
+          if (facing < 0.22 || dCam > directLimit) continue;
+        } else if (facing < -0.25 && dNear > 22) {
+          continue;
+        }
+        const dLook = lookAhead.distanceTo(rec.endFrame.pos);
+        const score = Math.min(dNear, dLook * 0.92) * (facing > 0.25 ? 0.78 : 1.0);
+        if (score < bestScore) {
+          bestScore = score;
+          bestTargetNode = rec;
+        }
+      } else {
+        const dTarget = orbitTarget.distanceTo(rec.endFrame.pos);
+        const score = Math.min(dCam, dTarget * 1.1);
+        if (score < bestScore) {
+          bestScore = score;
+          bestTargetNode = rec;
+        }
       }
     }
 
     if (!bestTargetNode) return;
 
-    const camToTarget = camPos.distanceTo(orbitTarget);
-    const camToNode = camPos.distanceTo(bestTargetNode.endFrame.pos);
-    const zoomedClose =
-      camToTarget < 52 ||
-      camToNode < Math.max(34, bestTargetNode.startFrame.radius * 11.5);
+    const isDirectTarget = bestTargetNode.parentId === this.focusRootId;
+    const camToNode = isDirectTarget
+      ? camPos.distanceTo(bestTargetNode.endFrame.pos)
+      : Math.min(
+          camPos.distanceTo(bestTargetNode.endFrame.pos),
+          camPos.distanceTo(bestTargetNode.midPos),
+        );
+    const zoomedClose = isFlyMode
+      ? camToNode < Math.max(54, bestTargetNode.startFrame.radius * 16)
+      : camPos.distanceTo(orbitTarget) < 52 ||
+        camToNode < Math.max(34, bestTargetNode.startFrame.radius * 11.5);
 
     if (!zoomedClose) return;
 
@@ -3018,13 +3196,18 @@ export class FractalTreeEngine {
     if (cur >= 0 && cur !== this.focusRootId && !this.data.isLeaf(cur)) {
       const childRec = this.active.get(cur);
       if (!childRec) return;
-      // Hysteresis check: only rebase down if the post-rebase distance from the new
-      // focusRoot stays comfortably inside 155 (well below the 245 zoom-out threshold),
-      // making rebaseDown <-> rebaseUp ping-pong oscillation impossible!
       const scaleFactor = BASE_RADIUS / Math.max(0.001, childRec.startFrame.radius);
-      const postRebaseDist = camPos.distanceTo(childRec.midPos) * scaleFactor;
-      if (postRebaseDist >= 155) return;
-      this.rebaseDown(cur);
+      // Measure post-rebase distance to the TARGET branch (NOT the old child midpoint we already flew past!),
+      // so flying deeper never hits an invisible wall and keeps scaling seamlessly like SM64 Bowser stairs!
+      const postRebaseToTarget = camToNode * scaleFactor;
+      const postRebaseToChild = camPos.distanceTo(childRec.midPos) * scaleFactor;
+      if (isFlyMode) {
+        if (postRebaseToTarget >= 210 && postRebaseToChild >= 165) return;
+        this.rebaseDown(cur, 0.14, bestTargetNode.id);
+      } else {
+        if (postRebaseToTarget >= 155 && postRebaseToChild >= 155) return;
+        this.rebaseDown(cur, 0.45, null);
+      }
     }
   }
 

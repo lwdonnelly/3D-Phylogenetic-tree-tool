@@ -1921,7 +1921,7 @@ const cameraRig = new CameraRig(camera, canvas, {
   getFlySpeedScale: () => {
     if (!isFractalMode() || !fractalEngine) return 1.0;
     const nearest = fractalEngine.getNearestDistance(camera.position);
-    return THREE.MathUtils.clamp(nearest / 75, 0.22, 1.35);
+    return THREE.MathUtils.clamp(nearest / 70, 0.30, 1.55);
   },
   onHoverAtNdc: (ndc, clientX, clientY) => {
     if (!ndc) {
@@ -4588,6 +4588,7 @@ function animate(): void {
       priorityIds,
       occupiedLabelBoxes,
       antController.isActive(),
+      cameraRig.getMode() === 'fly',
     );
     const liveCount = fractalEngine.getActiveBranchCount();
     if (liveCount !== lastLiveBranchCount) {

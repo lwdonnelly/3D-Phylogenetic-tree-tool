@@ -4,6 +4,7 @@ import { ColorMode, LabelMode, LengthMode, ScreenBox } from './treeBuilder';
 import {
   attachLeafWindShader,
   getCanopyPuffGeometry,
+  getFrontierTwigGeometry,
   getLeafClusterTexture,
   getLodCanopyPuffGeometry,
   getSpeciesSprayGeometry,
@@ -483,13 +484,17 @@ export class FractalTreeEngine {
   private readonly lodBarkMatPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly rebaseStack: RebaseRecord[] = [];
 
-  // Shared GPU-instanced foliage systems (replaces thousands of individual leaf meshes!)
+  // Shared GPU-instanced foliage & decorative frontier twig systems (4 draw calls total!)
   private readonly windTimeUniform = { value: 0 };
+  private readonly accentCamPosUniform = { value: new THREE.Vector3() };
   private readonly puffInstancedMaterial: THREE.MeshStandardMaterial;
   private readonly sprayInstancedMaterial: THREE.MeshStandardMaterial;
+  private readonly accentFoliageMaterial: THREE.MeshStandardMaterial;
   private readonly lodCanopyInstancedMaterial: THREE.MeshStandardMaterial;
   private puffInstancedMesh: THREE.InstancedMesh;
   private sprayInstancedMesh: THREE.InstancedMesh;
+  private accentFoliageInstancedMesh: THREE.InstancedMesh;
+  private frontierTwigInstancedMesh: THREE.InstancedMesh;
   private lodCanopyInstancedMesh: THREE.InstancedMesh;
   private puffInstanceNodeIds: number[] = [];
   private sprayInstanceNodeIds: number[] = [];
@@ -587,35 +592,58 @@ export class FractalTreeEngine {
 
     this.puffInstancedMaterial = new THREE.MeshStandardMaterial({
       map: getLeafClusterTexture(),
-      alphaTest: 0.32,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.0,
-    });
-    attachLeafWindShader(this.puffInstancedMaterial, this.windTimeUniform, 1.25, 0.06);
-
-    this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
-      map: getLeafClusterTexture(),
-      alphaTest: 0.35,
+      alphaTest: 0.30,
       side: THREE.DoubleSide,
       roughness: 0.72,
       metalness: 0.0,
     });
-    attachLeafWindShader(this.sprayInstancedMaterial, this.windTimeUniform, 1.55, 0.08);
+    attachLeafWindShader(this.puffInstancedMaterial, this.windTimeUniform, 1.25, 0.06, {
+      sunlitShading: true,
+    });
+
+    this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      alphaTest: 0.34,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+      metalness: 0.0,
+    });
+    attachLeafWindShader(this.sprayInstancedMaterial, this.windTimeUniform, 1.55, 0.08, {
+      sunlitShading: true,
+    });
+
+    // Airy decorative leaf clusters along mid/outer boughs that smoothly melt away near the camera
+    // so they enrich the oak silhouette from afar while NEVER blocking Ant or Dragonfly sightlines!
+    this.accentFoliageMaterial = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      alphaTest: 0.34,
+      side: THREE.DoubleSide,
+      roughness: 0.74,
+      metalness: 0.0,
+    });
+    attachLeafWindShader(this.accentFoliageMaterial, this.windTimeUniform, 1.4, 0.065, {
+      sunlitShading: true,
+      camPosUniform: this.accentCamPosUniform,
+      fadeNear: 24.0,
+      fadeFar: 58.0,
+    });
 
     this.lodCanopyInstancedMaterial = new THREE.MeshStandardMaterial({
       map: getLeafClusterTexture(),
       fog: false,
       alphaTest: 0.28,
       side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: 0.82,
       metalness: 0.0,
+    });
+    attachLeafWindShader(this.lodCanopyInstancedMaterial, this.windTimeUniform, 0.9, 0.03, {
+      sunlitShading: true,
     });
 
     this.puffInstancedMesh = this.createInstancedMeshPool(
       getCanopyPuffGeometry(),
       this.puffInstancedMaterial,
-      1024,
+      2048,
       { isBud: true, getInstanceNodeId: (idx: number) => this.puffInstanceNodeIds[idx] },
       this.foliageCastShadow,
       true,
@@ -628,10 +656,26 @@ export class FractalTreeEngine {
       this.foliageCastShadow,
       true,
     );
+    this.accentFoliageInstancedMesh = this.createInstancedMeshPool(
+      getCanopyPuffGeometry(),
+      this.accentFoliageMaterial,
+      1024,
+      { isAccentFoliage: true },
+      false,
+      true,
+    );
+    this.frontierTwigInstancedMesh = this.createInstancedMeshPool(
+      getFrontierTwigGeometry(),
+      this.materials.baseBark,
+      512,
+      { isFrontierTwig: true },
+      false,
+      true,
+    );
     this.lodCanopyInstancedMesh = this.createInstancedMeshPool(
       getLodCanopyPuffGeometry(),
       this.lodCanopyInstancedMaterial,
-      256,
+      512,
       { isLodCanopy: true },
       false,
       false,
@@ -639,8 +683,10 @@ export class FractalTreeEngine {
 
     this.ancestorStubs.add(this.lodCanopyInstancedMesh);
     this.group.add(this.ancestorStubs);
+    this.group.add(this.frontierTwigInstancedMesh);
     this.group.add(this.puffInstancedMesh);
     this.group.add(this.sprayInstancedMesh);
+    this.group.add(this.accentFoliageInstancedMesh);
 
     this.focusRootFrame = this.makeDefaultRootFrame();
     this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
@@ -697,7 +743,7 @@ export class FractalTreeEngine {
 
   private getInitialBranchBudget(): number {
     // Uncapped depth: scales smoothly with displayDepth so increasing depth opens full balanced shells
-    return Math.round(Math.max(60, 55 + Math.pow(this.displayDepth, 1.55) * 5.2));
+    return Math.round(Math.max(80, 75 + Math.pow(this.displayDepth, 1.55) * 6.2));
   }
 
   private getMaxActiveBranches(): number {
@@ -858,6 +904,8 @@ export class FractalTreeEngine {
     this.lodCanopyInstancedMesh.visible = show && this.lodCanopyInstancedMesh.count > 0;
     this.puffInstancedMesh.visible = show && this.puffInstancedMesh.count > 0;
     this.sprayInstancedMesh.visible = show && this.sprayInstancedMesh.count > 0;
+    this.accentFoliageInstancedMesh.visible = show && this.accentFoliageInstancedMesh.count > 0;
+    this.frontierTwigInstancedMesh.visible = show && this.frontierTwigInstancedMesh.count > 0;
     for (const b of this.active.values()) {
       if (b.fadingMesh) {
         b.fadingMesh.visible = show && b.tipOpacity > 0.02;
@@ -1321,7 +1369,7 @@ export class FractalTreeEngine {
   }
 
   private ensureInstancedCapacity(
-    kind: 'puff' | 'spray' | 'lod',
+    kind: 'puff' | 'spray' | 'accent' | 'twig' | 'lod',
     needed: number,
   ): THREE.InstancedMesh {
     const current =
@@ -1329,7 +1377,11 @@ export class FractalTreeEngine {
         ? this.puffInstancedMesh
         : kind === 'spray'
           ? this.sprayInstancedMesh
-          : this.lodCanopyInstancedMesh;
+          : kind === 'accent'
+            ? this.accentFoliageInstancedMesh
+            : kind === 'twig'
+              ? this.frontierTwigInstancedMesh
+              : this.lodCanopyInstancedMesh;
     if (needed <= current.instanceMatrix.count) return current;
 
     const newCap = Math.max(needed + 256, current.instanceMatrix.count * 2);
@@ -1348,38 +1400,73 @@ export class FractalTreeEngine {
     parent.add(replacement);
     if (kind === 'puff') this.puffInstancedMesh = replacement;
     else if (kind === 'spray') this.sprayInstancedMesh = replacement;
+    else if (kind === 'accent') this.accentFoliageInstancedMesh = replacement;
+    else if (kind === 'twig') this.frontierTwigInstancedMesh = replacement;
     else this.lodCanopyInstancedMesh = replacement;
     return replacement;
   }
 
   /**
-   * Packs all steady-state visible canopy puffs & species leaf sprays into 2 GPU
-   * InstancedMeshes (2 draw calls total instead of thousands of individual leaf meshes!).
+   * Packs all steady-state foliage & decorative frontier twigs into 4 GPU InstancedMeshes:
+   * 1. Multi-cloud billowing canopy crowns (3–6 overlapping natural-sized clouds per frontier clade)
+   * 2. Terminal species leaf sprays
+   * 3. Fine forked frontier twig lacework inside unexpanded crowns
+   * 4. Airy close-up-fading accent tufts hugging outer/mid-canopy boughs
    */
   private rebuildFoliageInstances(): void {
     this.foliageInstancesDirty = false;
+    const focusDepth = this.data.depths[this.focusRootId];
+
+    const getLobeCount = (leafCount: number): number => {
+      if (leafCount >= 1000) return 7;
+      if (leafCount >= 60) return 6;
+      if (leafCount >= 6) return 5;
+      return 4;
+    };
+
     let puffCount = 0;
     let sprayCount = 0;
+    let twigCount = 0;
+    let accentCount = 0;
 
-    // Count first to grow capacity if needed
     for (const rec of this.active.values()) {
       if (!rec.mesh.visible) continue;
       if (this.timeCutMa !== null && rec.mesh.scale.x < 0.999) continue;
       if (this.data.isLeaf(rec.id)) {
         sprayCount++;
       } else if (!rec.fadingMesh && !rec.expanded && rec.tipOpacity >= 0.98) {
-        puffCount++;
+        puffCount += getLobeCount(this.data.leafCounts[rec.id]);
+        twigCount++;
+      } else if (
+        rec.expanded &&
+        this.data.depths[rec.id] - focusDepth >= 2 &&
+        rec.startFrame.radius < BASE_RADIUS * 0.62
+      ) {
+        accentCount += rec.startFrame.radius < BASE_RADIUS * 0.34 ? 4 : 3;
       }
     }
 
     const puffMesh = this.ensureInstancedCapacity('puff', Math.max(1, puffCount));
     const sprayMesh = this.ensureInstancedCapacity('spray', Math.max(1, sprayCount));
+    const twigMesh = this.ensureInstancedCapacity('twig', Math.max(1, twigCount));
+    const accentMesh = this.ensureInstancedCapacity('accent', Math.max(1, accentCount));
 
     this.puffInstanceNodeIds.length = puffCount;
     this.sprayInstanceNodeIds.length = sprayCount;
 
+    const lobePos = new THREE.Vector3();
+    const lobeQuat = new THREE.Quaternion();
+    const tiltQuat = new THREE.Quaternion();
+    const lobeColor = new THREE.Color();
+    const radialVec = new THREE.Vector3();
+    const localUp = new THREE.Vector3();
+    const twigScale = new THREE.Vector3();
+
     let pIdx = 0;
     let sIdx = 0;
+    let tIdx = 0;
+    let aIdx = 0;
+
     for (const rec of this.active.values()) {
       if (!rec.mesh.visible) continue;
       if (this.timeCutMa !== null && rec.mesh.scale.x < 0.999) continue;
@@ -1394,13 +1481,96 @@ export class FractalTreeEngine {
         this.sprayInstanceNodeIds[sIdx] = rec.id;
         sIdx++;
       } else if (!rec.fadingMesh && !rec.expanded && rec.tipOpacity >= 0.98) {
-        const s = rec.tipBaseScale * rec.growProgress;
-        this.instDummyScale.setScalar(s);
-        this.instDummyMat.compose(rec.tipPos, rec.tipBaseQuat, this.instDummyScale);
-        puffMesh.setMatrixAt(pIdx, this.instDummyMat);
-        puffMesh.setColorAt(pIdx, rec.tipColor);
-        this.puffInstanceNodeIds[pIdx] = rec.id;
-        pIdx++;
+        const crownS = rec.tipBaseScale * rec.growProgress * 1.55;
+        const lobes = getLobeCount(this.data.leafCounts[rec.id]);
+        const ef = rec.endFrame;
+        const baseAz = hashFloat(this.seed, rec.id, 91) * Math.PI * 2;
+
+        // 1. Fine forked frontier twig lacework reaching out into the billowing crown clouds
+        twigScale.setScalar(crownS * 0.92);
+        this.instDummyMat.compose(ef.pos, rec.tipBaseQuat, twigScale);
+        twigMesh.setMatrixAt(tIdx, this.instDummyMat);
+        twigMesh.setColorAt(tIdx, new THREE.Color(0xffffff));
+        tIdx++;
+
+        // 2. Multi-cloud billowing oak canopy crown (1 sunlit top dome + N-1 broad surrounding clouds)
+        for (let l = 0; l < lobes; l++) {
+          if (l === 0) {
+            lobePos.copy(rec.tipPos).addScaledVector(ef.tangent, crownS * 0.34);
+            lobeQuat.copy(rec.tipBaseQuat);
+            this.instDummyScale.setScalar(crownS * 0.98);
+            lobeColor.copy(rec.tipColor).multiplyScalar(1.16);
+          } else {
+            const ringIdx = l - 1;
+            const ringTotal = Math.max(1, lobes - 1);
+            const az = baseAz + (ringIdx / ringTotal) * Math.PI * 2 + (hashFloat(this.seed, rec.id, 100 + l) - 0.5) * 0.45;
+            radialVec
+              .set(0, 0, 0)
+              .addScaledVector(ef.uAxis, Math.cos(az))
+              .addScaledVector(ef.vAxis, Math.sin(az));
+            const outDist = crownS * (0.58 + hashFloat(this.seed, rec.id, 110 + l) * 0.34);
+            const alongDist = crownS * (-0.12 + hashFloat(this.seed, rec.id, 120 + l) * 0.44);
+            lobePos
+              .copy(rec.tipPos)
+              .addScaledVector(radialVec, outDist)
+              .addScaledVector(ef.tangent, alongDist);
+
+            localUp
+              .copy(ef.tangent)
+              .addScaledVector(radialVec, 0.45)
+              .addScaledVector(WORLD_UP, 0.28)
+              .normalize();
+            lobeQuat.setFromUnitVectors(WORLD_UP, localUp);
+            tiltQuat.setFromAxisAngle(WORLD_UP, az * 1.7);
+            lobeQuat.multiply(tiltQuat);
+
+            const lScale = crownS * (0.76 + hashFloat(this.seed, rec.id, 130 + l) * 0.28);
+            this.instDummyScale.setScalar(lScale);
+            const shadeMul = 0.82 + hashFloat(this.seed, rec.id, 140 + l) * 0.30;
+            lobeColor.copy(rec.tipColor).multiplyScalar(shadeMul);
+          }
+
+          this.instDummyMat.compose(lobePos, lobeQuat, this.instDummyScale);
+          puffMesh.setMatrixAt(pIdx, this.instDummyMat);
+          puffMesh.setColorAt(pIdx, lobeColor);
+          this.puffInstanceNodeIds[pIdx] = rec.id;
+          pIdx++;
+        }
+      } else if (
+        rec.expanded &&
+        this.data.depths[rec.id] - focusDepth >= 2 &&
+        rec.startFrame.radius < BASE_RADIUS * 0.62
+      ) {
+        // 3. Airy close-up-fading canopy clouds hugging outer/mid-canopy boughs
+        const tufts = rec.startFrame.radius < BASE_RADIUS * 0.34 ? 4 : 3;
+        const segLen = rec.startFrame.pos.distanceTo(rec.endFrame.pos);
+        const az0 = hashFloat(this.seed, rec.id, 151) * Math.PI * 2;
+        for (let k = 0; k < tufts; k++) {
+          const tSample = tufts === 4 ? 0.34 + k * 0.19 : 0.42 + k * 0.24;
+          const samp = sampleBranchCurve(rec.curveParams, tSample);
+          const az = az0 + k * GOLDEN_ANGLE;
+          radialVec
+            .set(0, 0, 0)
+            .addScaledVector(samp.uAxis, Math.cos(az))
+            .addScaledVector(samp.vAxis, Math.sin(az));
+          // Favor upward/sunward sides of boughs for lush natural oak foliage volume
+          localUp.copy(radialVec).addScaledVector(WORLD_UP, 0.62).normalize();
+          const accentScale =
+            Math.max(Math.min(samp.radius * 3.8, segLen * 0.44), samp.radius * 2.15) *
+            rec.growProgress *
+            (0.84 + hashFloat(this.seed, rec.id, 160 + k) * 0.32);
+          lobePos.copy(samp.pos).addScaledVector(localUp, samp.radius * 1.15);
+          lobeQuat.setFromUnitVectors(WORLD_UP, localUp);
+          tiltQuat.setFromAxisAngle(WORLD_UP, az);
+          lobeQuat.multiply(tiltQuat);
+
+          this.instDummyScale.setScalar(accentScale);
+          this.instDummyMat.compose(lobePos, lobeQuat, this.instDummyScale);
+          accentMesh.setMatrixAt(aIdx, this.instDummyMat);
+          lobeColor.copy(rec.tipColor).multiplyScalar(0.86 + hashFloat(this.seed, rec.id, 170 + k) * 0.24);
+          accentMesh.setColorAt(aIdx, lobeColor);
+          aIdx++;
+        }
       }
     }
 
@@ -1420,6 +1590,24 @@ export class FractalTreeEngine {
       if (sprayMesh.instanceColor) sprayMesh.instanceColor.needsUpdate = true;
       sprayMesh.boundingBox = null;
       sprayMesh.computeBoundingSphere();
+    }
+
+    twigMesh.count = tIdx;
+    twigMesh.visible = this.showFoliage && tIdx > 0;
+    if (tIdx > 0) {
+      twigMesh.instanceMatrix.needsUpdate = true;
+      if (twigMesh.instanceColor) twigMesh.instanceColor.needsUpdate = true;
+      twigMesh.boundingBox = null;
+      twigMesh.computeBoundingSphere();
+    }
+
+    accentMesh.count = aIdx;
+    accentMesh.visible = this.showFoliage && aIdx > 0;
+    if (aIdx > 0) {
+      accentMesh.instanceMatrix.needsUpdate = true;
+      if (accentMesh.instanceColor) accentMesh.instanceColor.needsUpdate = true;
+      accentMesh.boundingBox = null;
+      accentMesh.computeBoundingSphere();
     }
   }
 
@@ -2313,6 +2501,10 @@ export class FractalTreeEngine {
     this.puffInstancedMesh.visible = false;
     this.sprayInstancedMesh.count = 0;
     this.sprayInstancedMesh.visible = false;
+    this.accentFoliageInstancedMesh.count = 0;
+    this.accentFoliageInstancedMesh.visible = false;
+    this.frontierTwigInstancedMesh.count = 0;
+    this.frontierTwigInstancedMesh.visible = false;
     this.puffInstanceNodeIds.length = 0;
     this.sprayInstanceNodeIds.length = 0;
     this.clearAncestorStubs();
@@ -2555,23 +2747,33 @@ export class FractalTreeEngine {
           });
         }
       } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
-        // Cap terminal or unexpanded LOD boughs with a scale-invariant low-detail instanced foliage puff
+        // Cap terminal or unexpanded LOD boughs with a lush 2-cloud scale-invariant low-detail canopy
         const puffScale = isLeaf
-          ? Math.max(task.startFrame.radius * 2.0, endFrame.radius * 7.5, 1e-4)
-          : Math.max(Math.min(endFrame.radius * 3.0, segLength * 0.62), task.startFrame.radius * 1.5, 1e-4);
-        const pos = endFrame.pos.clone().addScaledVector(endFrame.tangent, -puffScale * 0.1);
+          ? Math.max(task.startFrame.radius * 2.2, endFrame.radius * 8.0, 1e-4)
+          : Math.max(Math.min(endFrame.radius * 3.8, segLength * 0.78), task.startFrame.radius * 1.9, 1e-4);
+        const basePos = endFrame.pos.clone().addScaledVector(endFrame.tangent, -puffScale * 0.08);
         const quat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
-        const twist = new THREE.Quaternion().setFromAxisAngle(
-          WORLD_UP,
-          hashFloat(this.seed, task.nodeId, 82) * Math.PI * 2,
-        );
+        const az = hashFloat(this.seed, task.nodeId, 82) * Math.PI * 2;
+        const twist = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, az);
         quat.multiply(twist);
+        const col = this.computeCanopyPuffColor(task.nodeId);
         lodCanopySpecs.push({
-          pos,
+          pos: basePos,
           quat,
           scale: puffScale,
-          color: this.computeCanopyPuffColor(task.nodeId).multiplyScalar(0.86),
+          color: col.clone().multiplyScalar(0.95),
         });
+        if (!isLeaf) {
+          const offsetDir = new THREE.Vector3()
+            .addScaledVector(endFrame.uAxis, Math.cos(az))
+            .addScaledVector(endFrame.vAxis, Math.sin(az));
+          lodCanopySpecs.push({
+            pos: basePos.clone().addScaledVector(offsetDir, puffScale * 0.42).addScaledVector(endFrame.tangent, puffScale * 0.16),
+            quat: quat.clone(),
+            scale: puffScale * 0.78,
+            color: col.clone().multiplyScalar(0.84),
+          });
+        }
       }
     }
 
@@ -2907,6 +3109,7 @@ export class FractalTreeEngine {
   ): void {
     this.lastElapsed = elapsed;
     this.windTimeUniform.value = elapsed;
+    this.accentCamPosUniform.value.copy(camera.position);
     if (this.rebaseCooldown > 0) this.rebaseCooldown = Math.max(0, this.rebaseCooldown - dt);
 
     // 1. Animate sprouting branches & temporary parting cross-fade on actively blooming/collapsing puffs
@@ -3635,12 +3838,17 @@ export class FractalTreeEngine {
     this.clearAllActive();
     this.group.remove(this.puffInstancedMesh);
     this.group.remove(this.sprayInstancedMesh);
+    this.group.remove(this.accentFoliageInstancedMesh);
+    this.group.remove(this.frontierTwigInstancedMesh);
     this.ancestorStubs.remove(this.lodCanopyInstancedMesh);
     this.puffInstancedMesh.dispose();
     this.sprayInstancedMesh.dispose();
+    this.accentFoliageInstancedMesh.dispose();
+    this.frontierTwigInstancedMesh.dispose();
     this.lodCanopyInstancedMesh.dispose();
     this.puffInstancedMaterial.dispose();
     this.sprayInstancedMaterial.dispose();
+    this.accentFoliageMaterial.dispose();
     this.lodCanopyInstancedMaterial.dispose();
     for (const m of this.tintedBarkPool.values()) m.dispose();
     for (const m of this.lodBarkMatPool.values()) m.dispose();

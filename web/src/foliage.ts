@@ -22,30 +22,56 @@ let sharedClusterGeometry: THREE.BufferGeometry | null = null;
 let sharedCanopyPuffGeometry: THREE.BufferGeometry | null = null;
 let sharedSpeciesSprayGeometry: THREE.BufferGeometry | null = null;
 let sharedLodCanopyPuffGeometry: THREE.BufferGeometry | null = null;
+let sharedFrontierTwigGeometry: THREE.BufferGeometry | null = null;
+
+export interface LeafShaderOptions {
+  /** Adds warm sunlit top-crown shading and deeper shaded forest undersides (default true). */
+  sunlitShading?: boolean;
+  /** Optional live camera position uniform to smoothly melt decorative mid-bough leaves up close. */
+  camPosUniform?: { value: THREE.Vector3 };
+  fadeNear?: number;
+  fadeFar?: number;
+}
 
 /**
- * Injects lightweight GPU vertex-shader wind sway into a leaf material so
- * foliage sways smoothly in the breeze with zero per-frame CPU matrix work
- * or GPU buffer uploads.
+ * Injects lightweight GPU vertex-shader wind sway + sunlit volumetric canopy shading
+ * (and optional smooth close-up camera fade for decorative mid-bough tufts) into a leaf
+ * material with zero per-frame CPU matrix work or GPU buffer uploads.
  */
 export function attachLeafWindShader(
   material: THREE.MeshStandardMaterial,
   timeUniform: { value: number },
   speed = 1.45,
   amplitude = 0.09,
+  options: LeafShaderOptions = {},
 ): void {
-  material.customProgramCacheKey = () => `leaf-wind-v1-${speed.toFixed(2)}-${amplitude.toFixed(3)}`;
+  const sunlit = options.sunlitShading !== false;
+  const hasCloseFade = Boolean(options.camPosUniform);
+  const fadeNear = options.fadeNear ?? 24.0;
+  const fadeFar = options.fadeFar ?? 56.0;
+
+  material.customProgramCacheKey = () =>
+    `leaf-wind-v2-${speed.toFixed(2)}-${amplitude.toFixed(3)}-${sunlit ? 's1' : 's0'}-${hasCloseFade ? 'f1' : 'f0'}`;
+
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = timeUniform;
     shader.uniforms.uWindSpeed = { value: speed };
     shader.uniforms.uWindAmp = { value: amplitude };
+    if (options.camPosUniform) {
+      shader.uniforms.uLeafCamPos = options.camPosUniform;
+      shader.uniforms.uLeafFadeNear = { value: fadeNear };
+      shader.uniforms.uLeafFadeFar = { value: fadeFar };
+    }
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uWindTime;
 uniform float uWindSpeed;
-uniform float uWindAmp;`,
+uniform float uWindAmp;
+varying float vCanopySun;
+${hasCloseFade ? 'varying float vLeafCamDist;\nuniform vec3 uLeafCamPos;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -58,7 +84,41 @@ uniform float uWindAmp;`,
 float windPhase = dot(windOrigin, vec3(0.07, 0.05, 0.09));
 float tipW = max(0.0, transformed.y + 0.15);
 transformed.x += sin(uWindTime * uWindSpeed + windPhase) * uWindAmp * tipW;
-transformed.z += cos(uWindTime * (uWindSpeed * 0.77) + windPhase * 1.31) * (uWindAmp * 0.65) * tipW;`,
+transformed.z += cos(uWindTime * (uWindSpeed * 0.77) + windPhase * 1.31) * (uWindAmp * 0.65) * tipW;
+#ifdef USE_INSTANCING
+  vec3 leafWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vec3 instCenter = (modelMatrix * instanceMatrix * vec4(0.0, 0.25, 0.0, 1.0)).xyz;
+#else
+  vec3 leafWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vec3 instCenter = (modelMatrix * vec4(0.0, 0.25, 0.0, 1.0)).xyz;
+#endif
+vec3 relUp = normalize(leafWorldPos - instCenter + vec3(0.0, 0.001, 0.0));
+vCanopySun = clamp(relUp.y * 0.55 + clamp(transformed.y, 0.0, 1.2) * 0.35 + 0.32, 0.0, 1.0);
+${hasCloseFade ? 'vLeafCamDist = distance(leafWorldPos, uLeafCamPos);' : ''}`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vCanopySun;
+${hasCloseFade ? 'varying float vLeafCamDist;\nuniform float uLeafFadeNear;\nuniform float uLeafFadeFar;' : ''}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+${
+  sunlit
+    ? `vec3 shadeTint = mix(vec3(0.54, 0.68, 0.58), vec3(1.22, 1.18, 0.86), vCanopySun);
+diffuseColor.rgb *= shadeTint;`
+    : ''
+}
+${
+  hasCloseFade
+    ? `float closeFade = smoothstep(uLeafFadeNear, uLeafFadeFar, vLeafCamDist);
+diffuseColor.a *= closeFade;`
+    : ''
+}`,
       );
   };
 }
@@ -133,36 +193,137 @@ function mergeClusterTransforms(transforms: SubTuftTransform[]): THREE.BufferGeo
 }
 
 /**
- * Baked 7-tuft botanical canopy puff geometry (6 fanned ring tufts + 1 crown tuft)
- * merged into a single BufferGeometry so an entire canopy puff renders in 1 draw call
- * (or all puffs together in 1 InstancedMesh draw call).
+ * Baked 10-tuft billowing botanical canopy puff geometry (6 wide outer ring tufts +
+ * 3 mid-dome tufts + 1 sunlit crown tuft) merged into a single BufferGeometry so
+ * every canopy cloud has lush, rounded oak volume in 1 InstancedMesh draw call.
  */
 export function getCanopyPuffGeometry(): THREE.BufferGeometry {
   if (sharedCanopyPuffGeometry) return sharedCanopyPuffGeometry;
 
   const transforms: SubTuftTransform[] = [];
   const ringCount = 6;
-  const ringTilts = [0.64, 0.80, 0.68, 0.84, 0.62, 0.76];
-  const ringScales = [1.05, 1.18, 0.98, 1.22, 1.02, 1.14];
-  const ringAzJitter = [0.12, -0.15, 0.20, -0.10, 0.18, -0.14];
+  const ringTilts = [0.68, 0.84, 0.72, 0.88, 0.66, 0.8];
+  const ringScales = [1.14, 1.26, 1.08, 1.28, 1.12, 1.22];
+  const ringAzJitter = [0.12, -0.15, 0.2, -0.1, 0.18, -0.14];
 
   for (let i = 0; i < ringCount; i++) {
     const az = (i / ringCount) * Math.PI * 2 + ringAzJitter[i];
     const tilt = ringTilts[i];
     transforms.push({
-      pos: [Math.cos(az) * 0.28, 0.08, Math.sin(az) * 0.28],
+      pos: [Math.cos(az) * 0.36, 0.04, Math.sin(az) * 0.36],
       rot: [Math.cos(az) * tilt, az, Math.sin(az) * tilt],
       scale: ringScales[i],
     });
   }
+  for (let i = 0; i < 3; i++) {
+    const az = (i / 3) * Math.PI * 2 + 0.52;
+    transforms.push({
+      pos: [Math.cos(az) * 0.2, 0.24, Math.sin(az) * 0.2],
+      rot: [Math.cos(az) * 0.42, az, Math.sin(az) * 0.42],
+      scale: 1.18,
+    });
+  }
   transforms.push({
-    pos: [0, 0.26, 0],
+    pos: [0, 0.36, 0],
     rot: [0.06, 0.85, -0.05],
-    scale: 1.18,
+    scale: 1.26,
   });
 
   sharedCanopyPuffGeometry = mergeClusterTransforms(transforms);
   return sharedCanopyPuffGeometry;
+}
+
+/**
+ * Baked 3-way forked fine twiglet lacework (9 tapered cylinders merged into 1
+ * BufferGeometry) instanced inside unexpanded frontier clade crowns so thick branches
+ * taper delicately into billowing leaf clouds instead of ending bluntly.
+ */
+export function getFrontierTwigGeometry(): THREE.BufferGeometry {
+  if (sharedFrontierTwigGeometry) return sharedFrontierTwigGeometry;
+
+  interface TwigSpec {
+    start: [number, number, number];
+    end: [number, number, number];
+    r0: number;
+    r1: number;
+  }
+
+  const specs: TwigSpec[] = [];
+  const primaryCount = 3;
+  for (let i = 0; i < primaryCount; i++) {
+    const az = (i / primaryCount) * Math.PI * 2 + 0.35;
+    const mid: [number, number, number] = [Math.cos(az) * 0.46, 0.42 + (i % 2) * 0.08, Math.sin(az) * 0.46];
+    specs.push({ start: [0, -0.08, 0], end: mid, r0: 0.14, r1: 0.055 });
+
+    // Two delicate sub-forks fanning from each primary twiglet into the outer leaf clouds
+    for (const s of [-1, 1] as const) {
+      const subAz = az + s * 0.55;
+      const tip: [number, number, number] = [
+        mid[0] + Math.cos(subAz) * 0.44,
+        mid[1] + 0.34 + (s > 0 ? 0.08 : -0.02),
+        mid[2] + Math.sin(subAz) * 0.44,
+      ];
+      specs.push({ start: mid, end: tip, r0: 0.055, r1: 0.018 });
+    }
+  }
+
+  const segs = 5;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const mat = new THREE.Matrix4();
+  const nMat = new THREE.Matrix3();
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  let vOffset = 0;
+  for (const sp of specs) {
+    vA.set(sp.start[0], sp.start[1], sp.start[2]);
+    vB.set(sp.end[0], sp.end[1], sp.end[2]);
+    dir.subVectors(vB, vA);
+    const len = dir.length();
+    if (len < 1e-4) continue;
+    dir.divideScalar(len);
+
+    const cyl = new THREE.CylinderGeometry(sp.r1, sp.r0, len, segs, 1, false);
+    cyl.translate(0, len * 0.5, 0);
+    quat.setFromUnitVectors(up, dir);
+    mat.compose(vA, quat, new THREE.Vector3(1, 1, 1));
+    nMat.getNormalMatrix(mat);
+
+    const posAttr = cyl.attributes.position as THREE.BufferAttribute;
+    const normAttr = cyl.attributes.normal as THREE.BufferAttribute;
+    const uvAttr = cyl.attributes.uv as THREE.BufferAttribute;
+    const idxAttr = cyl.index!;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      p.fromBufferAttribute(posAttr, i).applyMatrix4(mat);
+      n.fromBufferAttribute(normAttr, i).applyMatrix3(nMat).normalize();
+      positions.push(p.x, p.y, p.z);
+      normals.push(n.x, n.y, n.z);
+      uvs.push(uvAttr.getX(i), uvAttr.getY(i));
+    }
+    for (let i = 0; i < idxAttr.count; i++) {
+      indices.push(idxAttr.getX(i) + vOffset);
+    }
+    vOffset += posAttr.count;
+    cyl.dispose();
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  sharedFrontierTwigGeometry = geo;
+  return geo;
 }
 
 /**
@@ -252,16 +413,30 @@ export function getLeafClusterTexture(): THREE.CanvasTexture {
     ctx.restore();
   }
 
-  // Draw a natural spray of 7 overlapping leaves radiating from the stem
+  // Draw a lush, dense 18-leaf overlapping broadleaf oak spray (deep shaded inner leaves -> bright sunlit outer crown)
   const cx = size * 0.5;
-  const cy = size * 0.82;
-  drawSingleLeaf(cx, cy, 118, 36, -0.78, 0.82);
-  drawSingleLeaf(cx, cy, 122, 38, 0.78, 0.84);
-  drawSingleLeaf(cx, cy - 12, 138, 40, -0.44, 0.92);
-  drawSingleLeaf(cx, cy - 12, 140, 40, 0.44, 0.95);
-  drawSingleLeaf(cx, cy - 22, 152, 42, -0.18, 0.98);
-  drawSingleLeaf(cx, cy - 22, 150, 42, 0.18, 1.0);
-  drawSingleLeaf(cx, cy - 28, 160, 44, 0.0, 1.05);
+  const cy = size * 0.86;
+  // Back shaded fuller layer
+  drawSingleLeaf(cx - 8, cy - 6, 126, 46, -1.02, 0.68);
+  drawSingleLeaf(cx + 8, cy - 6, 128, 46, 1.02, 0.70);
+  drawSingleLeaf(cx - 12, cy - 16, 144, 50, -0.74, 0.74);
+  drawSingleLeaf(cx + 12, cy - 16, 146, 50, 0.74, 0.76);
+  drawSingleLeaf(cx - 6, cy - 28, 158, 52, -0.46, 0.80);
+  drawSingleLeaf(cx + 6, cy - 28, 158, 52, 0.46, 0.82);
+  // Mid overlapping botanical cluster
+  drawSingleLeaf(cx - 22, cy - 42, 118, 44, -0.88, 0.86);
+  drawSingleLeaf(cx + 22, cy - 42, 118, 44, 0.88, 0.88);
+  drawSingleLeaf(cx - 16, cy - 48, 134, 46, -0.54, 0.90);
+  drawSingleLeaf(cx + 16, cy - 48, 134, 46, 0.54, 0.92);
+  drawSingleLeaf(cx - 8, cy - 52, 142, 48, -0.24, 0.95);
+  drawSingleLeaf(cx + 8, cy - 52, 142, 48, 0.24, 0.96);
+  // Bright sunlit top/front crown leaves
+  drawSingleLeaf(cx - 32, cy - 72, 102, 40, -0.66, 0.98);
+  drawSingleLeaf(cx + 32, cy - 72, 102, 40, 0.66, 1.00);
+  drawSingleLeaf(cx - 14, cy - 78, 112, 42, -0.32, 1.04);
+  drawSingleLeaf(cx + 14, cy - 78, 112, 42, 0.32, 1.05);
+  drawSingleLeaf(cx, cy - 58, 148, 50, -0.05, 1.06);
+  drawSingleLeaf(cx, cy - 74, 126, 46, 0.06, 1.10);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

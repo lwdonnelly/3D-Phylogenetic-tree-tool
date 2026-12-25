@@ -729,7 +729,16 @@ export class AntController {
             const grandParent =
               parentBranch.parentId !== null ? this.adapter.getBranch(parentBranch.parentId) : null;
             const parentMinT = this.computeEmergenceT(grandParent, parentBranch);
-            this.transitionToBranch(parentBranch, 0.985, parentMinT, false);
+            // For Botanical Spiral Shoot children that attach midway along the parent limb,
+            // land right at the actual bark junction instead of jumping to the tip (0.985)!
+            const { t: closestParentT } = closestSampleOnBranch(parentBranch, this.antWorldPos);
+            const landT = THREE.MathUtils.clamp(closestParentT, parentMinT, 0.985);
+            if (landT < 0.93) {
+              const pen = this.sampleBranchPenetration(parentBranch, this.antWorldPos);
+              this.adoptBranchInPlace(parentBranch, landT, parentMinT, pen.outNormal);
+            } else {
+              this.transitionToBranch(parentBranch, landT, parentMinT, false);
+            }
             branch = parentBranch;
           }
         } else {
@@ -792,18 +801,27 @@ export class AntController {
     dArc: number,
     movingDownward: boolean,
   ): CrawlBranch | null {
-    if (!this.adapter || currentBranch.parentId === null) return null;
+    if (!this.adapter) return null;
 
-    const parentBranch = this.adapter.getBranch(currentBranch.parentId);
     const neighbors: CrawlBranch[] = [];
-    if (parentBranch) {
-      neighbors.push(parentBranch);
-      for (const sibId of parentBranch.childIds) {
-        if (sibId === currentBranch.id) continue;
-        const sib = this.adapter.getBranch(sibId);
-        if (sib) neighbors.push(sib);
+    if (currentBranch.parentId !== null) {
+      const parentBranch = this.adapter.getBranch(currentBranch.parentId);
+      if (parentBranch) {
+        neighbors.push(parentBranch);
+        for (const sibId of parentBranch.childIds) {
+          if (sibId === currentBranch.id) continue;
+          const sib = this.adapter.getBranch(sibId);
+          if (sib) neighbors.push(sib);
+        }
       }
     }
+    // Also check direct children (so walking up a Botanical Spiral Shoot naturally steps onto
+    // any spiral side-branch collar sprouting from the upper bark!)
+    for (const chId of currentBranch.childIds) {
+      const ch = this.adapter.getBranch(chId);
+      if (ch) neighbors.push(ch);
+    }
+    if (neighbors.length === 0) return null;
 
     const curSample = currentBranch.sampleAt(this.t);
     const curBaseR = currentBranch.sampleAt(0.0).radius;

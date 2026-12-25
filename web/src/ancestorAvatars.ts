@@ -33,6 +33,8 @@ export type AncestorAvatarId =
   | 'spider'
   | 'crustacean'
   | 'butterfly'
+  | 'worm'
+  | 'starfish'
   | 'jellyfish'
   | 'mushroom'
   | 'plant'
@@ -96,6 +98,8 @@ const AVATAR_META: Record<AncestorAvatarId, { emoji: string; label: string }> = 
   spider: { emoji: '🕷️', label: 'Arachnid' },
   crustacean: { emoji: '🦞', label: 'Crustacean' },
   butterfly: { emoji: '🦋', label: 'Butterfly' },
+  worm: { emoji: '🪱', label: 'Worm' },
+  starfish: { emoji: '⭐', label: 'Echinoderm' },
   jellyfish: { emoji: '🪼', label: 'Early Metazoan' },
   mushroom: { emoji: '🍄', label: 'Fungus' },
   plant: { emoji: '🌿', label: 'Plant Ancestor' },
@@ -664,6 +668,49 @@ const CLADE_RULES: CladeRule[] = [
     keywords: ['ant', 'bee', 'wasp', 'beetle', 'fly', 'mosquito', 'dragonfly', 'grasshopper', 'cricket', 'mantis', 'cockroach'],
   },
   {
+    id: 'worm',
+    emoji: '🪱',
+    label: 'Worm',
+    exact: [
+      'nematoda',
+      'chromadorea',
+      'enoplea',
+      'rhabditida',
+      'caenorhabditis',
+      'annelida',
+      'polychaeta',
+      'clitellata',
+      'oligochaeta',
+      'hirudinea',
+      'platyhelminthes',
+      'nemertea',
+      'nematomorpha',
+      'rotifera',
+      'acanthocephala',
+      'chaetognatha',
+      'priapulida',
+      'spiralia',
+      'lophotrochozoa',
+      'bilateria',
+      'deuterostomia',
+    ],
+    keywords: ['nematode', 'roundworm', 'earthworm', 'flatworm', 'tapeworm', 'leech', 'worm'],
+  },
+  {
+    id: 'starfish',
+    emoji: '⭐',
+    label: 'Echinoderm',
+    exact: [
+      'echinodermata',
+      'asteroidea',
+      'ophiuroidea',
+      'echinoidea',
+      'holothuroidea',
+      'crinoidea',
+    ],
+    keywords: ['starfish', 'sea star', 'sea urchin', 'sand dollar', 'sea cucumber', 'brittle star'],
+  },
+  {
     id: 'jellyfish',
     emoji: '🪼',
     label: 'Early Metazoan',
@@ -675,16 +722,11 @@ const CLADE_RULES: CladeRule[] = [
       'hydrozoa',
       'ctenophora',
       'porifera',
+      'eumetazoa',
       'metazoa',
       'animalia',
-      'bilateria',
-      'deuterostomia',
-      'echinodermata',
-      'annelida',
-      'platyhelminthes',
-      'nematoda',
     ],
-    keywords: ['jellyfish', 'coral', 'anemone', 'sponge', 'starfish', 'urchin', 'worm'],
+    keywords: ['jellyfish', 'coral', 'anemone', 'sponge', 'hydra'],
   },
   {
     id: 'mushroom',
@@ -2570,6 +2612,76 @@ function buildButterfly(): AncestorAvatarVisual {
   });
 }
 
+// --- 32b. Worm / Nematode / Annelid ---
+function buildWorm(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('worm');
+  const cuticle = ctx.mat(0xe09f87, { roughness: 0.34, metalness: 0.06, emissive: 0x3b1b12, emissiveIntensity: 0.18 });
+  const band = ctx.mat(0xc97b63, { roughness: 0.42 });
+
+  const segs: THREE.Group[] = [];
+  const count = 10;
+  for (let i = 0; i < count; i++) {
+    const g = new THREE.Group();
+    const frac = i / (count - 1);
+    // Smooth spindle taper at both head and tail (authentic roundworm/nematode profile)
+    const profile = Math.sin(Math.PI * (0.1 + 0.8 * frac));
+    const r = 0.045 + 0.085 * profile;
+    const sGeo = ctx.geo(new THREE.SphereGeometry(r, 10, 8));
+    sGeo.scale(1.0, 0.88, 1.45);
+    ctx.addPart(g, sGeo, i % 3 === 1 ? band : cuticle, 0, r * 0.9, 0);
+    g.position.set(0, 0, 0.72 - i * 0.16);
+    ctx.bodyGroup.add(g);
+    segs.push(g);
+  }
+
+  return finishVisual('worm', ctx, (gp, el, mv) => {
+    const phase = mv ? gp * 1.35 : el * 3.0;
+    const amp = mv ? 0.16 : 0.045;
+    for (let i = 0; i < segs.length; i++) {
+      segs[i].position.x = Math.sin(phase - i * 0.68) * amp;
+      segs[i].rotation.y = Math.cos(phase - i * 0.68) * amp * 1.35;
+    }
+  });
+}
+
+// --- 32c. Echinoderm / Starfish ---
+function buildStarfish(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('starfish');
+  const bodyMat = ctx.mat(0xe06d3b, { roughness: 0.62, emissive: 0x3d1607, emissiveIntensity: 0.18 });
+  const bumpMat = ctx.mat(0xfbbf24, { roughness: 0.55 });
+
+  const centerGeo = ctx.geo(new THREE.SphereGeometry(0.24, 12, 8));
+  centerGeo.scale(1.0, 0.48, 1.0);
+  ctx.addPart(ctx.bodyGroup, centerGeo, bodyMat, 0, 0.11, 0);
+
+  const armGeo = ctx.geo(new THREE.ConeGeometry(0.115, 0.54, 7));
+  armGeo.rotateX(Math.PI * 0.5);
+  armGeo.scale(1.0, 0.55, 1.0);
+  armGeo.translate(0, 0, 0.27);
+  const bumpGeo = ctx.geo(new THREE.SphereGeometry(0.032, 6, 6));
+
+  const arms: Array<{ pivot: THREE.Group; idx: number }> = [];
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
+    const p = new THREE.Group();
+    p.position.set(Math.sin(angle) * 0.14, 0.09, Math.cos(angle) * 0.14);
+    p.rotation.y = angle;
+    ctx.addPart(p, armGeo, bodyMat, 0, 0, 0);
+    ctx.addPart(p, bumpGeo, bumpMat, 0, 0.06, 0.18);
+    ctx.addPart(p, bumpGeo, bumpMat, 0, 0.045, 0.34);
+    ctx.bodyGroup.add(p);
+    arms.push({ pivot: p, idx: i });
+  }
+
+  return finishVisual('starfish', ctx, (gp, el, mv) => {
+    const p = mv ? gp : el * 2.4;
+    for (const a of arms) {
+      a.pivot.rotation.x = Math.sin(p + a.idx * 1.25) * (mv ? 0.18 : 0.06);
+    }
+    ctx.bodyGroup.rotation.y = mv ? Math.sin(gp * 0.5) * 0.18 : 0;
+  });
+}
+
 // --- 33. Early Metazoan / Jellyfish ---
 function buildJellyfish(): AncestorAvatarVisual {
   const ctx = makeBuilderCtx('jellyfish');
@@ -2759,6 +2871,10 @@ export function createAncestorAvatarVisual(id: AncestorAvatarId): AncestorAvatar
       return buildCrustacean();
     case 'butterfly':
       return buildButterfly();
+    case 'worm':
+      return buildWorm();
+    case 'starfish':
+      return buildStarfish();
     case 'jellyfish':
       return buildJellyfish();
     case 'mushroom':

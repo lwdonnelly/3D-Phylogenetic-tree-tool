@@ -367,8 +367,9 @@ export class OpenTreeStreamingClient {
   }
 
   /**
-   * Inserts `arg.children` under `parentLocalId`, automatically balancing huge
-   * polytomies (>6 children) into clean nested virtual groups sorted by richness.
+   * Inserts `arg.children` directly under `parentLocalId` sorted by species richness,
+   * preserving 100% authentic Open Tree topology (zero artificial intermediate clades).
+   * Dense polytomies are arranged cleanly in 3D via the Botanical Spiral Shoot layout.
    */
   private ingestArgusonChildren(
     data: FractalTreeData,
@@ -378,7 +379,7 @@ export class OpenTreeStreamingClient {
     const rawKids = (arg.children ?? []).filter((c) => Boolean(c.node_id));
     if (rawKids.length === 0) return 0;
 
-    // Sort richest clades first so major kingdoms/phyla always get prime limbs
+    // Sort richest clades first so major kingdoms/phyla always crown the shoot tip
     const sorted = [...rawKids].sort((a, b) => (b.num_tips ?? 1) - (a.num_tips ?? 1));
     let addedCount = 0;
 
@@ -429,66 +430,7 @@ export class OpenTreeStreamingClient {
       return newId;
     };
 
-    const MAX_DIRECT = 5;
-    if (sorted.length <= MAX_DIRECT) {
-      for (const ch of sorted) addOne(parentLocalId, ch);
-      return addedCount;
-    }
-
-    // Balance large polytomies cleanly so NO joint ever exceeds MAX_DIRECT (5) direct limbs!
-    // Previously `4 direct + up to 6 buckets = 10` crowded branches onto one joint (e.g. Isopoda).
-    const direct = sorted.slice(0, 2);
-    const rest = sorted.slice(2);
-    for (const ch of direct) addOne(parentLocalId, ch);
-
-    const subdivide = (parId: number, items: ArgusonNode[], maxHere: number): void => {
-      if (items.length <= maxHere) {
-        for (const it of items) addOne(parId, it);
-        return;
-      }
-      const k = Math.min(maxHere, Math.max(2, Math.ceil(Math.sqrt(items.length))));
-      const buckets: ArgusonNode[][] = Array.from({ length: k }, () => []);
-      const loads = new Array<number>(k).fill(0);
-      for (const it of items) {
-        let best = 0;
-        for (let i = 1; i < k; i++) {
-          if (loads[i] < loads[best]) best = i;
-        }
-        buckets[best].push(it);
-        loads[best] += Math.max(1, it.num_tips ?? 1);
-      }
-
-      const parAge = data.getAgeMa(parId) ?? 50;
-      const parColor = data.colors[parId];
-
-      for (const b of buckets) {
-        if (b.length === 0) continue;
-        if (b.length === 1) {
-          addOne(parId, b[0]);
-          continue;
-        }
-        const sumTips = b.reduce((acc, x) => acc + Math.max(1, x.num_tips ?? 1), 0);
-        const topName = formatName(b[0].taxon);
-        const grpColor = pickColor(topName, parColor);
-        const grpAge = Math.max(0.5, Number((parAge * 0.92).toFixed(1)));
-        const grpId = data.addStreamingNode({
-          parentId: parId,
-          name: '',
-          rank: 'group',
-          leafCount: sumTips,
-          colorIdx: grpColor,
-          ageMa: grpAge,
-          branchMa: Math.max(0.2, Number((parAge - grpAge).toFixed(1))),
-          gloss: `Balanced subgroup (${sumTips.toLocaleString()} species across ${b.length} branches)`,
-          ottNodeId: '',
-          loaded: true,
-        });
-        addedCount++;
-        subdivide(grpId, b, 4);
-      }
-    };
-
-    subdivide(parentLocalId, rest, MAX_DIRECT - direct.length);
+    for (const ch of sorted) addOne(parentLocalId, ch);
     return addedCount;
   }
 

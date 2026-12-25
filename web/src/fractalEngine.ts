@@ -238,8 +238,11 @@ function computeMidControlPoint(
   targetDir: THREE.Vector3,
   segLength: number,
   isLeafTwig: boolean,
+  isSideAttached = false,
 ): THREE.Vector3 {
-  const blend = isLeafTwig ? 0.24 : 0.30;
+  // Side-attached branches (asymmetric minor branches & spiral shoots) depart crisply outward
+  // from their parent's bark shoulder so they are never swallowed by a thicker sibling trunk above!
+  const blend = isSideAttached ? (isLeafTwig ? 0.56 : 0.62) : isLeafTwig ? 0.24 : 0.30;
   const midDir = startTangent.clone().lerp(targetDir, blend).normalize();
   return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.50 : 0.48));
 }
@@ -256,6 +259,7 @@ function buildCurvedTube(
   radialSegments = RADIAL_SEGMENTS,
   curveSteps = CURVE_STEPS,
   domeRingsOverride?: number,
+  isSideAttached = false,
 ): {
   geometry: THREE.BufferGeometry;
   endFrame: BranchFrame;
@@ -264,7 +268,14 @@ function buildCurvedTube(
 } {
   // Tuck smaller side branches & leaf twigs slightly inside the parent's rounded bark knot
   const p0 = startFrame.pos.clone().addScaledVector(startFrame.tangent, -insetAlongParent);
-  const p1 = computeMidControlPoint(startFrame.pos, startFrame.tangent, targetDir, segLength, isLeafTwig);
+  const p1 = computeMidControlPoint(
+    startFrame.pos,
+    startFrame.tangent,
+    targetDir,
+    segLength,
+    isLeafTwig,
+    isSideAttached,
+  );
   const p2 = startFrame.pos.clone().addScaledVector(targetDir, segLength);
 
   const midPos = new THREE.Vector3()
@@ -1419,12 +1430,14 @@ export class FractalTreeEngine {
    * no two siblings ever collapse into the same direction after upward clamping.
    */
   /**
-   * Computes deterministic Botanical Spiral Shoot attachment parameters for dense
-   * polytomies (>=5 direct children):
-   * - Normal 2–4 way splits stay untouched at the tip (`attachT = 1.0`).
-   * - Dense polytomies (>=5 children) keep the top 2 richest clades crowning the tip
-   *   and spiral the remaining siblings cleanly down the upper bark at the 137.5°
-   *   golden angle — 100% faithful to real taxonomy with zero fake intermediate clades!
+   * Computes deterministic branch attachment parameters along a parent limb:
+   * - Balanced 2–4 way forks attach cleanly at the tip (`attachT = 1.0`).
+   * - Asymmetric 2–4 way forks (where one sibling is >=2.6× richer than another, e.g.
+   *   Vertebrata -> Gnathostomata + Cyclostomata) anchor the smaller minor branch(es) cleanly
+   *   on the parent's own upper bark shoulder (`attachT = 0.84, 0.74, 0.64`) strictly below the
+   *   dominant continuation limb so the small branch is NEVER consumed by the big branch!
+   * - Dense polytomies (>=5 direct children) use the Botanical Spiral Shoot: top 2 richest clades
+   *   crown the tip and remaining siblings spiral down the upper bark at the 137.5° golden angle.
    */
   private getSpiralChildLayout(
     parentId: number,
@@ -1453,6 +1466,16 @@ export class FractalTreeEngine {
     const span = isSpiral ? THREE.MathUtils.clamp(0.24 + (count - 4) * 0.024, 0.28, 0.58) : 0;
     const spiralTotal = Math.max(1, count - 2);
 
+    // Detect strongly asymmetric 2–4 way splits (e.g. dominant continuation trunk + small sister clade)
+    let maxLeaves = 1;
+    if (!isSpiral && count >= 2) {
+      for (const sid of ordered) {
+        const lc = Math.max(1, this.data.leafCounts[sid]);
+        if (lc > maxLeaves) maxLeaves = lc;
+      }
+    }
+    let minorIdx = 0;
+
     for (let i = 0; i < count; i++) {
       const sid = ordered[i];
       if (isSpiral) {
@@ -1467,7 +1490,15 @@ export class FractalTreeEngine {
       } else {
         const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.18;
         azimuthById.set(sid, azOffset + i * sector + jitter);
-        attachTById.set(sid, 1.0);
+        const myLeaves = Math.max(1, this.data.leafCounts[sid]);
+        const isAsymmetricMinor = count >= 2 && myLeaves < maxLeaves * 0.38;
+        if (isAsymmetricMinor) {
+          // Anchor on the parent's own upper shoulder strictly below the dominant sibling's base
+          attachTById.set(sid, Math.max(0.62, 0.84 - minorIdx * 0.1));
+          minorIdx++;
+        } else {
+          attachTById.set(sid, 1.0);
+        }
       }
     }
 
@@ -1541,6 +1572,7 @@ export class FractalTreeEngine {
 
       const azimuth = layout.azimuthById.get(sid) ?? azOffset;
 
+      const isSideAttached = attachTs[i] < 0.995;
       let spreadAngle: number;
       if (layout.isSpiral) {
         if (i < 2) {
@@ -1553,6 +1585,11 @@ export class FractalTreeEngine {
           const baseDeg = 48 + frac * 24 + hashFloat(this.seed, sid, 24) * 8;
           spreadAngle = THREE.MathUtils.degToRad(baseDeg);
         }
+      } else if (isSideAttached) {
+        // Asymmetric minor branch emerging from the parent's upper shoulder departs cleanly outward
+        // (58°–70°) so it clears the parent bark below the dominant trunk without ever overlapping it!
+        const baseDeg = isLeaf ? 56 : 58;
+        spreadAngle = THREE.MathUtils.degToRad(baseDeg + hashFloat(this.seed, sid, 24) * 12);
       } else {
         // Natural broad oak-tree crown spread around startFrame.tangent:
         const baseSpread = isLeaf
@@ -1580,7 +1617,7 @@ export class FractalTreeEngine {
         .normalize();
 
       // Gentle phototropism lifting limbs into a rounded upward oak canopy
-      const liftFloor = isLeaf ? 0.10 : layout.isSpiral && i >= 2 ? 0.22 : 0.34;
+      const liftFloor = isLeaf ? 0.10 : isSideAttached ? 0.20 : 0.34;
       const dir =
         spreadDir.y < liftFloor
           ? spreadDir
@@ -1589,7 +1626,7 @@ export class FractalTreeEngine {
               .normalize()
           : spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
 
-      const hardMinY = isLeaf ? -0.02 : layout.isSpiral && i >= 2 ? 0.12 : 0.24;
+      const hardMinY = isLeaf ? -0.02 : isSideAttached ? 0.10 : 0.24;
       minYs[i] = hardMinY;
       if (dir.y < hardMinY) {
         const horizLen = Math.hypot(dir.x, dir.z);
@@ -1628,7 +1665,7 @@ export class FractalTreeEngine {
       let anyTooClose = false;
       for (let i = 0; i < count; i++) {
         for (let j = i + 1; j < count; j++) {
-          if (layout.isSpiral && Math.abs(attachTs[i] - attachTs[j]) > 0.15) continue;
+          if (Math.abs(attachTs[i] - attachTs[j]) > 0.14) continue;
           const di = dirs[i];
           const dj = dirs[j];
           const dot = THREE.MathUtils.clamp(di.dot(dj), -1, 1);
@@ -1701,14 +1738,19 @@ export class FractalTreeEngine {
     insetAlongParent: number;
     endFrame: BranchFrame;
     curveParams: CurveSampleParams;
+    isSideAttached: boolean;
   } {
     const isLeaf = this.data.isLeaf(nodeId);
     const parentId = this.data.parents[nodeId];
+    const parentLayout = !isTrueRoot && parentId >= 0 ? this.getSpiralChildLayout(parentId) : null;
+    const isSideAttached = (parentLayout?.attachTById.get(nodeId) ?? 1.0) < 0.995;
 
     // If this branch is narrower than its parent (side branch or slender species twig),
-    // tuck its collared base smoothly inside the parent's rounded bark dome.
+    // tuck its collared base smoothly inside the parent's bark.
     let insetAlongParent = 0;
-    if (!isTrueRoot && parentId >= 0) {
+    if (isSideAttached) {
+      insetAlongParent = startFrame.radius * 0.18;
+    } else if (!isTrueRoot && parentId >= 0) {
       const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
       const myLeaves = Math.max(1, this.data.leafCounts[nodeId]);
       const share = myLeaves / parentLeaves;
@@ -1798,7 +1840,14 @@ export class FractalTreeEngine {
       : startFrame.radius * internalTaper;
 
     const p0 = startFrame.pos.clone().addScaledVector(startFrame.tangent, -insetAlongParent);
-    const p1 = computeMidControlPoint(startFrame.pos, startFrame.tangent, targetDir, segLength, isLeaf);
+    const p1 = computeMidControlPoint(
+      startFrame.pos,
+      startFrame.tangent,
+      targetDir,
+      segLength,
+      isLeaf,
+      isSideAttached,
+    );
     const p2 = startFrame.pos.clone().addScaledVector(targetDir, segLength);
     const endTan = new THREE.Vector3().subVectors(p2, p1);
     if (endTan.lengthSq() < 1e-8) endTan.copy(startFrame.tangent);
@@ -1830,15 +1879,16 @@ export class FractalTreeEngine {
       isRootBase: isTrueRoot,
     };
 
-    return { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, endFrame, curveParams };
+    return { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, endFrame, curveParams, isSideAttached };
   }
 
   /**
    * Computes child starting frame:
-   * - Normal 2–4 way splits attach cleanly at `parentEndFrame.pos`.
-   * - Dense polytomies (>=5 children) use the Botanical Spiral Shoot: top 2 clades
-   *   crown the tip, while remaining siblings sprout spirally along `parentCurveParams`
-   *   (100% linear in parent radius -> exact fractal scale invariance across rebases!).
+   * - Balanced 2–4 way splits attach cleanly at `parentEndFrame.pos`.
+   * - Asymmetric minor branches & Botanical Spiral Shoots (`attachT < 0.995`) attach cleanly
+   *   onto `parentCurveParams` at `attachT` and offset outward toward the parent's bark shoulder
+   *   so smaller sister clades NEVER get consumed by a much larger sibling trunk!
+   *   (100% linear in parent radius -> exact fractal scale invariance across rebases!)
    */
   private computeChildStartFrame(
     parentId: number,
@@ -1852,24 +1902,32 @@ export class FractalTreeEngine {
     const sibCount = Math.max(1, this.data.getChildCount(parentId));
     const share = childLeaves / parentLeaves;
 
-    const layout = sibCount >= 5 ? this.getSpiralChildLayout(parentId) : null;
+    const layout = sibCount >= 2 ? this.getSpiralChildLayout(parentId) : null;
     const attachT = layout?.attachTById.get(childId) ?? 1.0;
 
-    if (layout && layout.isSpiral && attachT < 0.995 && parentCurveParams) {
+    if (layout && attachT < 0.995 && parentCurveParams) {
       const s = sampleBranchCurve(parentCurveParams, attachT);
-      const crowdCap = Math.sqrt(1.8 / sibCount);
-      const ratio = isLeaf
-        ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2) * Math.min(1, crowdCap), 0.34, 0.64)
-        : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.68);
+      let ratio: number;
+      if (layout.isSpiral) {
+        const crowdCap = Math.sqrt(1.8 / sibCount);
+        ratio = isLeaf
+          ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2) * Math.min(1, crowdCap), 0.34, 0.64)
+          : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.68);
+      } else {
+        // Asymmetric minor branch on a 2–4 way fork: proportionate and cleanly slimmer than parent trunk
+        ratio = isLeaf
+          ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2), 0.38, 0.68)
+          : THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.44, 0.72);
+      }
       const childRadius = s.radius * ratio;
 
-      // Offset slightly outward along the branch's golden-angle radial so its collar emerges
-      // cleanly on the parent's bark surface (strictly proportional to s.radius -> scale invariant!)
+      // Seat the branch collar cleanly near the parent's outer bark surface along its departure azimuth
+      // (strictly proportional to s.radius -> 100% fractal scale invariant!)
       const az = layout.azimuthById.get(childId) ?? 0;
       const radial = new THREE.Vector3()
         .addScaledVector(s.uAxis, Math.cos(az))
         .addScaledVector(s.vAxis, Math.sin(az));
-      const collarOut = Math.max(0, (s.radius - childRadius) * 0.42);
+      const collarOut = Math.max(0, (s.radius - childRadius) * (layout.isSpiral ? 0.44 : 0.6));
       const startPos = s.pos.clone().addScaledVector(radial, collarOut);
 
       return {
@@ -1912,7 +1970,7 @@ export class FractalTreeEngine {
   ): ActiveBranch {
     const isTrueRoot = nodeId === 0 && this.rebaseStack.length === 0;
     const isLeaf = this.data.isLeaf(nodeId);
-    const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
+    const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
       this.computeBranchTransform(nodeId, startFrame, isTrueRoot);
 
     // Adaptive tessellation: full roundness on primary trunks, lighter rings on slender outer twigs
@@ -1934,6 +1992,7 @@ export class FractalTreeEngine {
       radSegs,
       curveSteps,
       domeRings,
+      isSideAttached,
     );
 
     // Shift geometry origin to startFrame.pos so grow animation scales cleanly from the joint!
@@ -2362,7 +2421,7 @@ export class FractalTreeEngine {
       };
 
       const isTrueRoot = rec.parentId === 0;
-      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
+      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
         this.computeBranchTransform(rec.parentId, ancStartFrame, isTrueRoot);
 
       // Immediate parent uses slightly higher tessellation so the seam behind focusRoot is seamless;
@@ -2381,6 +2440,7 @@ export class FractalTreeEngine {
         radSegs,
         steps,
         ancestorDist === 0 ? 2 : 1,
+        isSideAttached,
       );
 
       const depthFade = Math.min(1, ancPos.length() / (MAX_LOD_DISTANCE * 0.75));
@@ -2438,7 +2498,7 @@ export class FractalTreeEngine {
       if (task.startFrame.pos.length() > MAX_LOD_DISTANCE) continue;
 
       const isLeaf = this.data.isLeaf(task.nodeId);
-      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent } =
+      const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
         this.computeBranchTransform(task.nodeId, task.startFrame, false);
 
       const { geometry, endFrame, midPos, curveParams } = buildCurvedTube(
@@ -2453,6 +2513,7 @@ export class FractalTreeEngine {
         6,
         3,
         1,
+        isSideAttached,
       );
 
       const depthFade = Math.min(1, task.startFrame.pos.length() / (MAX_LOD_DISTANCE * 0.75));

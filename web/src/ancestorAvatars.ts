@@ -2301,22 +2301,27 @@ function buildRay(): AncestorAvatarVisual {
   const under = ctx.mat(0xd9e2ec, { roughness: 0.48 });
 
   const discGeo = ctx.geo(new THREE.SphereGeometry(0.32, 14, 10));
-  discGeo.scale(1.15, 0.32, 1.45);
+  discGeo.scale(1.15, 0.28, 1.45);
   ctx.addPart(ctx.bodyGroup, discGeo, top, 0, 0.22, 0.08);
 
-  const wingGeo = ctx.geo(new THREE.ConeGeometry(0.32, 0.62, 4));
-  wingGeo.scale(1.0, 1.0, 0.18);
+  const bellyGeo = ctx.geo(new THREE.SphereGeometry(0.28, 12, 8));
+  bellyGeo.scale(1.08, 0.18, 1.32);
+  ctx.addPart(ctx.bodyGroup, bellyGeo, under, 0, 0.16, 0.08);
+
+  // Broad, flat horizontal manta/stingray pectoral wings (squash X before ±90° Z rotation -> thin in Y, broad in Z!)
+  const wingGeo = ctx.geo(new THREE.ConeGeometry(0.36, 0.68, 4));
+  wingGeo.scale(0.18, 1.0, 1.32);
   const wL = new THREE.Group();
-  wL.position.set(-0.22, 0.22, 0.08);
-  ctx.addPart(wL, wingGeo, top, -0.26, 0, 0, 0, 0, Math.PI * 0.5);
+  wL.position.set(-0.2, 0.21, 0.08);
+  ctx.addPart(wL, wingGeo, top, -0.28, 0, -0.04, 0, 0.18, Math.PI * 0.5);
   const wR = new THREE.Group();
-  wR.position.set(0.22, 0.22, 0.08);
-  ctx.addPart(wR, wingGeo, top, 0.26, 0, 0, 0, 0, -Math.PI * 0.5);
+  wR.position.set(0.2, 0.21, 0.08);
+  ctx.addPart(wR, wingGeo, top, 0.28, 0, -0.04, 0, -0.18, -Math.PI * 0.5);
   ctx.bodyGroup.add(wL, wR);
 
   const eyeGeo = ctx.geo(new THREE.SphereGeometry(0.04, 8, 8));
   for (const s of [-1, 1] as const) {
-    ctx.addPart(ctx.bodyGroup, eyeGeo, under, s * 0.14, 0.3, 0.34);
+    ctx.addPart(ctx.bodyGroup, eyeGeo, under, s * 0.14, 0.29, 0.34);
   }
 
   const tail = new THREE.Group();
@@ -2329,7 +2334,7 @@ function buildRay(): AncestorAvatarVisual {
 
   return finishVisual('ray', ctx, (gp, el, mv) => {
     const p = mv ? gp : el * 2.8;
-    const flap = Math.sin(p) * (mv ? 0.35 : 0.14);
+    const flap = Math.sin(p) * (mv ? 0.32 : 0.12);
     wL.rotation.z = flap;
     wR.rotation.z = -flap;
     tail.rotation.y = Math.sin(p) * 0.28;

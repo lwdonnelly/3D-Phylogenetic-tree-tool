@@ -848,28 +848,32 @@ export class AntController {
         !this.boundaryBlend;
 
       // Case 1b: Entering a thinner side branch emerging out of the trunk — either by walking
-      // straight UP into its collar OR by steering horizontally/diagonally into its SIDE wall!
-      // Walking horizontally *below* its underside rim (`outNormal` pointing down, `walkingIntoCore` low)
-      // still stays cleanly on the trunk with zero flicker!
+      // straight UP into a direct child's emerging collar on this branch OR steering into its side wall!
+      // Walking horizontally *below* a branch's underside rim (`walkingHorizontallyBelow`) stays
+      // cleanly on the trunk with zero flicker!
+      const isDirectChild = other.parentId === currentBranch.id;
       const moveSign = travelDist >= 0 ? 1 : -1;
       const moveDirWorld = this.antWorldForward.clone().multiplyScalar(moveSign);
       const walkingIntoCore = -moveDirWorld.dot(pen.outNormal);
       const forwardIntoOther = moveDirWorld.dot(pen.sample.tangent);
       const onUndersideRim = pen.outNormal.dot(curSample.tangent) < -0.52;
+      const walkingHorizontallyBelow =
+        onUndersideRim && Math.abs(travelDist) > Math.abs(dArc) * 1.48;
       const sideWallEntry =
-        !onUndersideRim &&
-        walkingIntoCore > 0.42 &&
+        !walkingHorizontallyBelow &&
+        (!onUndersideRim || isDirectChild) &&
+        walkingIntoCore > (isDirectChild ? 0.34 : 0.42) &&
         pen.radialDist < pen.sample.radius * 0.96;
       const upwardCoreEntry =
         dArc > 0.001 &&
-        forwardIntoOther > 0.30 &&
-        pen.radialDist < pen.sample.radius * 0.72;
+        forwardIntoOther > (isDirectChild ? 0.22 : 0.30) &&
+        pen.radialDist < pen.sample.radius * (isDirectChild ? 0.88 : 0.72);
       const shouldStepOntoEmergingSide =
         !isParent &&
         !currentBranch.isLeaf &&
         !otherIsThicker &&
         !pen.onEndDome &&
-        pen.t >= 0.06 &&
+        pen.t >= (isDirectChild ? 0.03 : 0.06) &&
         pen.t < 0.92 &&
         isMoving &&
         (sideWallEntry || upwardCoreEntry) &&
@@ -899,7 +903,7 @@ export class AntController {
         const safeT = THREE.MathUtils.clamp(Math.max(pen.t, otherMinT), otherMinT, 0.92);
         const destSample = other.sampleAt(safeT);
         const destPos = destSample.pos.clone().addScaledVector(emergeOutNormal, destSample.radius + 0.05);
-        if (destPos.distanceTo(this.antWorldPos) < Math.max(2.6, destSample.radius * 0.72)) {
+        if (destPos.distanceTo(this.antWorldPos) < Math.max(3.2, destSample.radius * 0.95)) {
           this.adoptBranchInPlace(other, safeT, otherMinT, emergeOutNormal, 0.42);
           return other;
         }

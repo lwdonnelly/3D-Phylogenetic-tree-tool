@@ -42,6 +42,8 @@ import { DragonflyAvatar } from './dragonflyAvatar';
 import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
 import {
   AntQuestGame,
+  clampDailyDateKey,
+  DAILY_EPOCH_DATE_KEY,
   decodeGhostRun,
   encodeGhostRun,
   fetchGhostRunRemote,
@@ -52,6 +54,7 @@ import {
   getDailyStreak,
   getSavedPlayerName,
   GhostRunPayload,
+  isDailyCompleted,
   LeaderboardEntry,
   loadLeaderboard,
   QuestDifficulty,
@@ -60,6 +63,7 @@ import {
   recordDailyCompletion,
   saveGhostRunRemote,
   setSavedPlayerName,
+  shiftDailyDateKey,
   submitGlobalLeaderboardEntry,
 } from './antGame';
 import { MetazooaGuessGame } from './metazooaGame';
@@ -143,6 +147,13 @@ const questDiffSelect = document.getElementById('quest-difficulty') as HTMLSelec
 const questCloseBtn = document.getElementById('quest-close-btn') as HTMLButtonElement;
 const questModeAntBtn = document.getElementById('quest-mode-ant') as HTMLButtonElement;
 const questModeGuessBtn = document.getElementById('quest-mode-guess') as HTMLButtonElement;
+const questDailyNavEl = document.getElementById('quest-daily-nav') as HTMLDivElement;
+const dailyPrevBtn = document.getElementById('daily-prev-btn') as HTMLButtonElement;
+const dailyDateInput = document.getElementById('daily-date-input') as HTMLInputElement;
+const dailyNextBtn = document.getElementById('daily-next-btn') as HTMLButtonElement;
+const dailyStatusPillEl = document.getElementById('daily-status-pill') as HTMLSpanElement;
+const dailyTodayBtn = document.getElementById('daily-today-btn') as HTMLButtonElement;
+let selectedDailyDateKey = getDailyDateKey();
 const questGhostBannerEl = document.getElementById('quest-ghost-banner') as HTMLDivElement;
 const questGhostNameEl = document.getElementById('quest-ghost-name') as HTMLElement;
 const questGhostTimeEl = document.getElementById('quest-ghost-time') as HTMLSpanElement;
@@ -184,6 +195,7 @@ const victoryLbLocalBtn = document.getElementById('victory-lb-local') as HTMLBut
 const victoryPlayerInput = document.getElementById('victory-player-input') as HTMLInputElement;
 const victorySaveScoreBtn = document.getElementById('victory-save-score-btn') as HTMLButtonElement;
 const victoryLeaderboardEl = document.getElementById('victory-leaderboard') as HTMLDivElement;
+const victoryPrevDayBtn = document.getElementById('victory-prev-day-btn') as HTMLButtonElement;
 const victoryNextBtn = document.getElementById('victory-next-btn') as HTMLButtonElement;
 const victoryKeepBtn = document.getElementById('victory-keep-btn') as HTMLButtonElement;
 
@@ -1040,8 +1052,8 @@ function renderLeaderboardRows(rows: LeaderboardEntry[], emptyMsg: string): void
 
 function renderVictoryLeaderboard(forceRefetch = false): void {
   const isDaily = Boolean(questGame.target?.isDaily);
-  const dateKey = questGame.target?.dailyDateKey ?? getDailyDateKey();
-  const modeLabel = questGame.playMode === 'guess' ? 'Rootle' : 'Ant';
+  const dateKey = questGame.target?.dailyDateKey ?? selectedDailyDateKey;
+  const modeLabel = questGame.playMode === 'guess' ? 'PhyloGuessr' : 'Ant';
   const baseTitle = isDaily
     ? `Daily ${modeLabel} #${questGame.target?.dailyNumber ?? getDailyPuzzleNumber(dateKey)}`
     : `${modeLabel} High Scores`;
@@ -1123,7 +1135,7 @@ function showQuestVictory(): void {
     : `Streak ${stats.streak}`;
 
   const displayTitle = questTargetWiki?.title ?? questGame.target.scientificName;
-  const modeTitle = questGame.playMode === 'guess' ? 'ROOTLE' : 'ANT';
+  const modeTitle = questGame.playMode === 'guess' ? 'PHYLOGUESSR' : 'ANT';
   const matchedGhost =
     questGame.playMode === 'ant' &&
     activeGhostPayload &&
@@ -1202,7 +1214,7 @@ function showQuestVictory(): void {
     victoryKickerEl.textContent = questGame.target.isDaily
       ? `DAILY ${modeTitle} #${questGame.target.dailyNumber} SOLVED!`
       : questGame.playMode === 'guess'
-        ? 'ROOTLE SOLVED!'
+        ? 'PHYLOGUESSR SOLVED!'
         : 'TARGET FOUND!';
   }
   victoryTitleEl.textContent = displayTitle;
@@ -1242,6 +1254,10 @@ function showQuestVictory(): void {
   victoryGlobalRows = null;
   victorySaveScoreBtn.disabled = false;
   victorySaveScoreBtn.textContent = 'Save';
+  const canPlayPrevDay =
+    Boolean(questGame.target.isDaily) &&
+    (questGame.target.dailyDateKey ?? selectedDailyDateKey) > DAILY_EPOCH_DATE_KEY;
+  victoryPrevDayBtn.classList.toggle('hidden', !canPlayPrevDay);
   renderVictoryLeaderboard(true);
 
   questCardEl.classList.add('hidden');
@@ -1278,11 +1294,37 @@ function showQuestVictory(): void {
 let recentLiveQuestNames: string[] = [];
 let startingLiveQuest = false;
 
+function syncDailyArchiveBar(): void {
+  const todayKey = getDailyDateKey();
+  selectedDailyDateKey = clampDailyDateKey(selectedDailyDateKey, todayKey);
+  const isDailyMode = questGame.difficulty === 'daily';
+  questDailyNavEl.classList.toggle('hidden', !isDailyMode);
+  if (!isDailyMode) return;
+
+  dailyDateInput.min = DAILY_EPOCH_DATE_KEY;
+  dailyDateInput.max = todayKey;
+  dailyDateInput.value = selectedDailyDateKey;
+
+  const isToday = selectedDailyDateKey === todayKey;
+  dailyPrevBtn.disabled = selectedDailyDateKey <= DAILY_EPOCH_DATE_KEY;
+  dailyNextBtn.disabled = isToday;
+  dailyTodayBtn.classList.toggle('hidden', isToday);
+
+  const solved = isDailyCompleted(selectedDailyDateKey, `${currentDatasetUrl}|${questGame.playMode}`);
+  if (solved) {
+    dailyStatusPillEl.textContent = '✓ Solved';
+    dailyStatusPillEl.classList.remove('hidden');
+  } else {
+    dailyStatusPillEl.classList.add('hidden');
+  }
+}
+
 function startSpeciesHunt(overrideTargetName?: string): void {
-  // Rootle requires a fractal dataset; gracefully switch to Ant Crawl on classic XML/Newick trees
+  // PhyloGuessr requires a fractal dataset; gracefully switch to Ant Crawl on classic XML/Newick trees
   if (!isFractalMode() && questGame.playMode === 'guess') {
     applyQuestPlayModeUi('ant');
   }
+  syncDailyArchiveBar();
   if (fractalData?.isStreaming) {
     if (startingLiveQuest) return;
     const data = fractalData;
@@ -1290,7 +1332,7 @@ function startSpeciesHunt(overrideTargetName?: string): void {
     let dailyMeta: { isDaily: boolean; dailyNumber: number; dailyDateKey: string } | undefined;
 
     if (!chosenName && questGame.difficulty === 'daily') {
-      const dateKey = getDailyDateKey();
+      const dateKey = selectedDailyDateKey;
       const n = ICONIC_ALL_LIFE_SPECIES.length;
       const dayNum = getDailyPuzzleNumber(dateKey);
       const antIdx = ((dayNum * 2654435761) >>> 0) % n;
@@ -1340,9 +1382,19 @@ function startSpeciesHunt(overrideTargetName?: string): void {
     if (questGame.difficulty === 'daily') {
       target =
         isFractalMode() && fractalData
-          ? questGame.pickDailyTargetFromFractal(fractalData, currentDatasetUrl)
+          ? questGame.pickDailyTargetFromFractal(
+              fractalData,
+              currentDatasetUrl,
+              questGame.playMode,
+              selectedDailyDateKey,
+            )
           : currentRootClade
-            ? questGame.pickDailyTargetFromClassic(currentRootClade, currentDatasetUrl)
+            ? questGame.pickDailyTargetFromClassic(
+                currentRootClade,
+                currentDatasetUrl,
+                questGame.playMode,
+                selectedDailyDateKey,
+              )
             : null;
     } else {
       target =
@@ -1521,13 +1573,15 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
   questVictoryEl.classList.add('hidden');
   questCardEl.classList.remove('hidden');
   startQuestBtn.classList.add('active');
+  const isArchiveDay = Boolean(target.isDaily && target.dailyDateKey && target.dailyDateKey < getDailyDateKey());
   questKickerEl.textContent = target.isDaily
-    ? `DAILY ${questGame.playMode === 'guess' ? 'ROOTLE' : 'ANT'} #${target.dailyNumber}`
+    ? `${isArchiveDay ? 'ARCHIVE' : 'DAILY'} ${questGame.playMode === 'guess' ? 'PHYLOGUESSR' : 'ANT'} #${target.dailyNumber}`
     : questGame.playMode === 'guess'
-      ? 'ROOTLE'
+      ? 'PHYLOGUESSR'
       : 'ANT CRAWL';
 
   applyQuestPlayModeUi(questGame.playMode);
+  syncDailyArchiveBar();
   questEmojiStripEl.textContent = '';
   questEmojiStripEl.classList.add('hidden');
   guessInputEl.value = '';
@@ -3386,6 +3440,41 @@ questBaseBtn.addEventListener('click', () => {
 questDiffSelect.addEventListener('change', () => {
   questGame.difficulty = questDiffSelect.value as QuestDifficulty;
   activeGhostPayload = null;
+  syncDailyArchiveBar();
+  if (questGame.active) startSpeciesHunt();
+});
+
+dailyPrevBtn.addEventListener('click', () => {
+  const prev = clampDailyDateKey(shiftDailyDateKey(selectedDailyDateKey, -1));
+  if (prev === selectedDailyDateKey) return;
+  selectedDailyDateKey = prev;
+  activeGhostPayload = null;
+  syncDailyArchiveBar();
+  if (questGame.active) startSpeciesHunt();
+});
+dailyNextBtn.addEventListener('click', () => {
+  const next = clampDailyDateKey(shiftDailyDateKey(selectedDailyDateKey, 1));
+  if (next === selectedDailyDateKey) return;
+  selectedDailyDateKey = next;
+  activeGhostPayload = null;
+  syncDailyArchiveBar();
+  if (questGame.active) startSpeciesHunt();
+});
+dailyDateInput.addEventListener('change', () => {
+  const picked = clampDailyDateKey(dailyDateInput.value);
+  dailyDateInput.value = picked;
+  if (picked === selectedDailyDateKey) return;
+  selectedDailyDateKey = picked;
+  activeGhostPayload = null;
+  syncDailyArchiveBar();
+  if (questGame.active) startSpeciesHunt();
+});
+dailyTodayBtn.addEventListener('click', () => {
+  const today = getDailyDateKey();
+  if (selectedDailyDateKey === today) return;
+  selectedDailyDateKey = today;
+  activeGhostPayload = null;
+  syncDailyArchiveBar();
   if (questGame.active) startSpeciesHunt();
 });
 
@@ -3398,7 +3487,7 @@ questModeAntBtn.addEventListener('click', () => {
 });
 questModeGuessBtn.addEventListener('click', () => {
   if (!isFractalMode()) {
-    showToast('Rootle is available on Fractal trees (Vertebrates, Mammals, Etymology, Languages, All Life)');
+    showToast('PhyloGuessr is available on Fractal trees (Vertebrates, Mammals, Etymology, Languages, All Life)');
     return;
   }
   if (questGame.playMode === 'guess') return;
@@ -3719,6 +3808,15 @@ victorySaveScoreBtn.addEventListener('click', () => {
   });
 });
 
+victoryPrevDayBtn.addEventListener('click', () => {
+  activeGhostPayload = null;
+  questGame.difficulty = 'daily';
+  questDiffSelect.value = 'daily';
+  const curKey = questGame.target?.dailyDateKey ?? selectedDailyDateKey;
+  selectedDailyDateKey = clampDailyDateKey(shiftDailyDateKey(curKey, -1));
+  syncDailyArchiveBar();
+  startSpeciesHunt();
+});
 victoryNextBtn.addEventListener('click', () => {
   activeGhostPayload = null;
   if (questGame.difficulty === 'daily') {

@@ -79,8 +79,8 @@
             <button id="mode-ant-btn" class="seg-btn" type="button" title="Crawl up the tree as an ant (V)">Ant</button>
           </div>
 
-          <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play Rootle (Daily 3D Tree Guessing) or Ant Crawl!">
-            <span class="btn-label-full">🎯 Rootle</span><span class="btn-label-short">Rootle</span>
+          <button id="start-quest-btn" class="btn btn-quest" type="button" title="Play PhyloGuessr (Daily 3D Tree Guessing) or Ant Crawl!">
+            <span class="btn-label-full">🎯 PhyloGuessr</span><span class="btn-label-short">Guessr</span>
           </button>
 
           <button id="open-pruner-btn" class="btn desktop-top-tool" type="button" title="Build a custom pruned tree connecting your favorite species or words">
@@ -252,8 +252,17 @@
         <div id="quest-collapsible-body" class="quest-collapsible-body">
 
         <div class="segmented quest-mode-seg" role="group" aria-label="Game Mode">
-          <button id="quest-mode-guess" class="seg-btn active" type="button" title="Rootle: guess the mystery leaf using 3D shared-ancestor clues!">🎯 Rootle</button>
-          <button id="quest-mode-ant" class="seg-btn" type="button" title="Climb the 3D tree as an ant to find the target">🐜 Ant Crawl</button>
+          <button id="quest-mode-guess" class="seg-btn active" type="button" title="PhyloGuessr: locate the mystery leaf using 3D shared-ancestor clues!">🎯 PhyloGuessr</button>
+          <button id="quest-mode-ant" class="seg-btn" type="button" title="Climb the 3D tree as an ancestor creature to find the target">🐜 Ant Crawl</button>
+        </div>
+
+        <!-- Daily Puzzle Archive Date Selector (shown in Daily Puzzle mode) -->
+        <div id="quest-daily-nav" class="quest-daily-nav">
+          <button id="daily-prev-btn" class="btn btn-compact daily-nav-arrow" type="button" title="Previous day's puzzle" aria-label="Previous day">&lsaquo;</button>
+          <input id="daily-date-input" class="daily-date-input" type="date" aria-label="Choose daily puzzle date" />
+          <button id="daily-next-btn" class="btn btn-compact daily-nav-arrow" type="button" title="Next day's puzzle" aria-label="Next day">&rsaquo;</button>
+          <span id="daily-status-pill" class="daily-status-pill hidden"></span>
+          <button id="daily-today-btn" class="btn btn-compact daily-today-btn hidden" type="button" title="Jump back to today's puzzle">Today</button>
         </div>
 
         <div id="quest-ghost-banner" class="quest-ghost-banner hidden">
@@ -278,26 +287,26 @@
           <div id="quest-trail-pill" class="quest-trail on-track hidden">Start climbing up the trunk!</div>
         </div>
 
-        <!-- 3D Metazooa Guessing controls -->
+        <!-- 3D PhyloGuessr Guessing controls -->
         <div id="quest-guess-section" class="quest-guess-section hidden">
-          <details id="rootle-guide" class="rootle-guide">
-            <summary class="rootle-guide-summary">
-              <span>❓ How to Play Rootle</span>
-              <span class="rootle-guide-chevron" aria-hidden="true">▾</span>
+          <details id="phyloguessr-guide" class="phyloguessr-guide">
+            <summary class="phyloguessr-guide-summary">
+              <span>❓ How to Play PhyloGuessr</span>
+              <span class="phyloguessr-guide-chevron" aria-hidden="true">▾</span>
             </summary>
-            <div class="rootle-guide-body">
+            <div class="phyloguessr-guide-body">
               <p>
-                <strong>Rootle</strong> is a 3D evolutionary guessing game: find the hidden mystery species
+                <strong>PhyloGuessr</strong> is a 3D evolutionary guessing game: pinpoint the hidden mystery species
                 (or word/language on etymology trees) in as few guesses as possible.
               </p>
               <ul>
                 <li><strong>Map shared ancestors:</strong> Type any animal, species, or word to illuminate its <em>Most Recent Common Ancestor (MRCA)</em> with the hidden target directly on the 3D tree.</li>
                 <li><strong class="guide-gold">Gold branch</strong> = shared ancestor &middot; <strong class="guide-green">Emerald path</strong> = shared lineage from the root &middot; <strong class="guide-coral">Coral path</strong> = your guess.</li>
-                <li><strong>Climb the clues:</strong> The mystery target always lives somewhere <em>above</em> the gold branch! Use closeness tags (🟩 Hot &rarr; 🟨 Warm &rarr; 🟦 Cool) to narrow down closer relatives.</li>
+                <li><strong>Zero in on the target:</strong> The mystery target always lives somewhere <em>above</em> the gold branch! Use closeness tags (🟩 Hot &rarr; 🟨 Warm &rarr; 🟦 Cool) to narrow down closer relatives.</li>
                 <li><strong>Inspect &amp; fly:</strong> Click any previous guess (or the top closeness pill) to fly straight to that ancestor and read its Wikipedia card, or tap <strong>Hint (H)</strong> to reveal the next deeper branch toward the target.</li>
               </ul>
-              <p class="rootle-guide-note">
-                Play the shared <strong>Daily Puzzle</strong> or switch to <strong>Iconic</strong> / <strong>All</strong> above, then share your emoji grid and post to the Global Leaderboard.
+              <p class="phyloguessr-guide-note">
+                Play today's <strong>Daily Puzzle</strong>, browse <strong>previous days</strong> with the date bar above, or switch to <strong>Iconic</strong> / <strong>All</strong>, then share your result and post to the Global Leaderboard.
               </p>
             </div>
           </details>
@@ -365,6 +374,7 @@
             <div id="victory-leaderboard" class="victory-leaderboard"></div>
           </div>
           <div class="victory-actions">
+            <button id="victory-prev-day-btn" class="btn hidden" type="button" title="Play the previous day's daily puzzle">&lsaquo; Prev Day</button>
             <button id="victory-next-btn" class="btn btn-quest" type="button">Next Hunt</button>
             <button id="victory-keep-btn" class="btn" type="button">Keep Exploring</button>
           </div>

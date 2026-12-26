@@ -224,11 +224,29 @@ export function formatTimer(seconds: number): string {
   return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
+export const DAILY_EPOCH_DATE_KEY = '2026-01-01';
+
 export function getDailyDateKey(now = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function shiftDailyDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map((x) => Number.parseInt(x, 10));
+  const shifted = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1) + deltaDays * 86_400_000);
+  const sy = shifted.getUTCFullYear();
+  const sm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const sd = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${sy}-${sm}-${sd}`;
+}
+
+export function clampDailyDateKey(dateKey: string, todayKey = getDailyDateKey()): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return todayKey;
+  if (dateKey < DAILY_EPOCH_DATE_KEY) return DAILY_EPOCH_DATE_KEY;
+  if (dateKey > todayKey) return todayKey;
+  return dateKey;
 }
 
 export function getDailyPuzzleNumber(dateKey = getDailyDateKey()): number {
@@ -294,6 +312,11 @@ export function getDailyStreak(): number {
   return readDailyStreakStore().streak;
 }
 
+export function isDailyCompleted(dateKey: string, datasetKey: string): boolean {
+  const store = readDailyStreakStore();
+  return store.completedKeys.includes(`${dateKey}|${datasetKey}`);
+}
+
 export function recordDailyCompletion(dateKey: string, datasetKey: string): number {
   const store = readDailyStreakStore();
   const comboKey = `${dateKey}|${datasetKey}`;
@@ -301,12 +324,15 @@ export function recordDailyCompletion(dateKey: string, datasetKey: string): numb
     return store.streak;
   }
 
-  // Check if yesterday was completed to extend streak
-  if (store.lastDate !== dateKey) {
-    const [y, m, d] = dateKey.split('-').map((x) => Number.parseInt(x, 10));
-    const prev = new Date(Date.UTC(y, (m || 1) - 1, d || 1) - 86_400_000);
-    const prevKey = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-${String(prev.getUTCDate()).padStart(2, '0')}`;
+  // Only advance or reset the active streak when completing today or a newer date;
+  // solving an older archive day records completion without disturbing your current streak!
+  const todayKey = getDailyDateKey();
+  if (dateKey === todayKey && store.lastDate !== dateKey) {
+    const prevKey = shiftDailyDateKey(dateKey, -1);
     store.streak = store.lastDate === prevKey ? store.streak + 1 : 1;
+    store.lastDate = dateKey;
+  } else if (!store.lastDate && dateKey <= todayKey) {
+    store.streak = 1;
     store.lastDate = dateKey;
   }
   store.completedKeys.push(comboKey);
@@ -958,7 +984,7 @@ export class AntQuestGame {
     const secs = Math.floor(stats.elapsedSeconds % 60);
     const timeStr = `${mins}:${String(secs).padStart(2, '0')}`;
     const modeIcon = this.playMode === 'guess' ? '🎯' : '🐜';
-    const modeName = this.playMode === 'guess' ? 'Rootle' : 'Ant Crawl';
+    const modeName = this.playMode === 'guess' ? 'PhyloGuessr' : 'Ant Crawl';
     const header = this.target?.isDaily
       ? `${modeIcon} ${modeName} Daily #${this.target.dailyNumber} (${this.target.dailyDateKey})`
       : `${modeIcon} ${modeName} — ${datasetTitle}`;

@@ -676,6 +676,8 @@ function updateBestMrcaLabelTexture(text: string): void {
     toneMapped: false,
   });
   bestMrcaLabelSprite = new THREE.Sprite(mat);
+  // Anchor bottom-center (the downward arrow tip) directly on the branch midpoint so it NEVER drifts onto the next segment!
+  bestMrcaLabelSprite.center.set(0.5, 0);
   bestMrcaLabelSprite.renderOrder = 999;
   bestMrcaLabelAspect = c.width / c.height;
   scene.add(bestMrcaLabelSprite);
@@ -720,10 +722,11 @@ function updateBestMrcaBeacon(elapsed: number): void {
   updateBestMrcaLabelTexture(name);
   if (bestMrcaLabelSprite) {
     bestMrcaLabelSprite.visible = true;
-    const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.032, 1.5, 9.5);
+    const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.028, 1.3, 8.0);
+    // Pointer tip sits right on the emerald midpoint ring (no vertical drift onto the next child branch!)
     bestMrcaLabelSprite.position.set(
       mid.pos.x,
-      mid.pos.y + baseScale * 1.35 + labelHeightWorld * 0.55,
+      mid.pos.y + Math.min(mid.radius * 0.55, 1.0),
       mid.pos.z,
     );
     bestMrcaLabelSprite.scale.set(labelHeightWorld * bestMrcaLabelAspect, labelHeightWorld, 1);
@@ -1918,14 +1921,22 @@ function triggerQuestHint(): void {
     const lineage = questGame.target.lineageIds;
     const curIdx =
       metazooaGame.bestMrcaId !== null ? lineage.indexOf(metazooaGame.bestMrcaId) : 0;
-    const nextIdx = Math.min(lineage.length - 2, Math.max(1, curIdx + 1));
+    let nextIdx = Math.min(lineage.length - 2, Math.max(1, curIdx + 1));
+    // Skip unnamed internal wrapper nodes so every hint lands on a real named clade
+    while (nextIdx < lineage.length - 2 && !fractalData.names[lineage[nextIdx]]) {
+      nextIdx++;
+    }
     const clueId = lineage[nextIdx];
-    const clueName = fractalData.getDisplayName(clueId);
+    const clueName = fractalData.getFriendlyName(clueId);
     metazooaGame.bestMrcaId = clueId;
     metazooaGame.bestMrcaDepth = fractalData.depths[clueId] ?? nextIdx;
+    metazooaGame.bestDistance = Math.max(1, lineage.length - 1 - nextIdx);
     fractalEngine?.ensurePathExpanded(clueId, 4);
     fractalEngine?.setGuessHighlights(metazooaGame.getGuessedIds(), clueId);
     selectFractalNode(clueId);
+    if (fractalEngine && !fractalEngine.getBranchWorldMid(clueId)) {
+      fractalEngine.startDiveToNode(clueId);
+    }
     renderGuessHistory();
     showToast(`Hint: The mystery target belongs to ${clueName}!`);
     return;

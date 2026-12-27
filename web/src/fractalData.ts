@@ -109,11 +109,9 @@ export class FractalTreeData {
       words: 'word',
       genera: 'genus',
       breeds: 'breed',
-      tales: 'tale',
       scripts: 'script',
       strains: 'strain',
       cultivars: 'cultivar',
-      manuscripts: 'manuscript',
     };
     this.unitSingular = singularMap[this.unitLabel] ?? 'species';
     this.distanceUnit = raw.distanceUnit ?? (raw.ageMa ? 'ma' : 'none');

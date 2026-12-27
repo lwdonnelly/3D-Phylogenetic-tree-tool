@@ -1816,13 +1816,9 @@ function renderForkOptions(options: ForkOption[] | null): void {
 
 function isBiologicalDataset(): boolean {
   if (fractalData) {
-    return !['words', 'languages', 'tales', 'scripts', 'manuscripts'].includes(
-      fractalData.unitLabel,
-    );
+    return !['words', 'languages', 'scripts'].includes(fractalData.unitLabel);
   }
-  return !/etymology|language|folktale|writing-system|manuscript|programming/i.test(
-    currentDatasetUrl,
-  );
+  return !/etymology|language|writing-system/i.test(currentDatasetUrl);
 }
 
 function getLineageNamesForBranch(branchId: number): string[] {
@@ -3074,28 +3070,22 @@ function loadFractalDatasetData(data: FractalTreeData): void {
           ? 'World Roots'
           : 'PIE Cognates'
         : fractalData.unitLabel === 'languages'
-          ? fractalData.source.includes('Glottolog')
-            ? 'Glottolog'
-            : 'Genealogy'
+          ? 'Glottolog'
           : fractalData.unitLabel === 'genera'
             ? 'PBDB Fossil Ma'
-            : fractalData.unitLabel === 'tales'
-              ? 'Cultural Phylogeny'
-              : fractalData.unitLabel === 'scripts'
-                ? 'Script Genealogy'
-                : fractalData.unitLabel === 'manuscripts'
-                  ? 'Stemmatology'
-                  : fractalData.unitLabel === 'breeds'
-                    ? 'Genomic Clades'
-                    : fractalData.unitLabel === 'strains'
-                      ? 'Genomic Clades'
-                      : fractalData.unitLabel === 'cultivars'
-                        ? 'Genomic Ma'
-                        : fractalData.hasRealDates
-                          ? lowerTitle.includes('hominin') || lowerTitle.includes('megafauna')
-                            ? 'Fossil Ma'
-                            : 'Molecular Ma'
-                          : 'Time-Calibrated';
+            : fractalData.unitLabel === 'scripts'
+              ? 'Script Genealogy'
+              : fractalData.unitLabel === 'breeds'
+                ? 'Genomic Clades'
+                : fractalData.unitLabel === 'strains'
+                  ? 'Genomic Clades'
+                  : fractalData.unitLabel === 'cultivars'
+                    ? 'Genomic Ma'
+                    : fractalData.hasRealDates
+                      ? lowerTitle.includes('hominin') || lowerTitle.includes('megafauna')
+                        ? 'Fossil Ma'
+                        : 'Molecular Ma'
+                      : 'Time-Calibrated';
   statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
   mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);

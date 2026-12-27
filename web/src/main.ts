@@ -167,6 +167,9 @@ const questTrailToggle = document.getElementById('quest-trail-toggle') as HTMLIn
 const questTrailPill = document.getElementById('quest-trail-pill') as HTMLDivElement;
 const questGuessSectionEl = document.getElementById('quest-guess-section') as HTMLDivElement;
 const guessBestPillEl = document.getElementById('guess-best-pill') as HTMLDivElement;
+const guessFlyBtn = document.getElementById('guess-fly-btn') as HTMLButtonElement;
+const guessFocusMrcaBtn = document.getElementById('guess-focus-mrca-btn') as HTMLButtonElement;
+const guessSelectedBtn = document.getElementById('guess-selected-btn') as HTMLButtonElement;
 const guessInputEl = document.getElementById('guess-input') as HTMLInputElement;
 const guessResultsEl = document.getElementById('guess-results') as HTMLUListElement;
 const guessHistoryEl = document.getElementById('guess-history') as HTMLDivElement;
@@ -590,6 +593,186 @@ questBeaconRing.rotation.x = Math.PI / 2;
 questBeaconGroup.add(questBeaconCore, questBeaconRing);
 scene.add(questBeaconGroup);
 
+// Obvious 3D Best-MRCA Beacon + Vertical Sky Pillar + Floating Flag Sprite (for PhyloGuessr)
+const bestMrcaBeaconGroup = new THREE.Group();
+bestMrcaBeaconGroup.visible = false;
+const bestMrcaCore = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.15, 0),
+  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.96 }),
+);
+const bestMrcaHalo = new THREE.Mesh(
+  new THREE.SphereGeometry(1.75, 20, 16),
+  new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  }),
+);
+const bestMrcaRingInner = new THREE.Mesh(
+  new THREE.TorusGeometry(2.35, 0.19, 12, 40),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.94 }),
+);
+bestMrcaRingInner.rotation.x = Math.PI / 2;
+const bestMrcaRingOuter = new THREE.Mesh(
+  new THREE.TorusGeometry(3.25, 0.14, 12, 40),
+  new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 }),
+);
+bestMrcaRingOuter.rotation.x = Math.PI / 2;
+const bestMrcaBeamGeo = new THREE.CylinderGeometry(0.18, 0.65, 16, 12, 1, true);
+bestMrcaBeamGeo.translate(0, 8.2, 0);
+const bestMrcaBeam = new THREE.Mesh(
+  bestMrcaBeamGeo,
+  new THREE.MeshBasicMaterial({
+    color: 0x34d399,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  }),
+);
+bestMrcaBeaconGroup.add(
+  bestMrcaCore,
+  bestMrcaHalo,
+  bestMrcaRingInner,
+  bestMrcaRingOuter,
+  bestMrcaBeam,
+);
+scene.add(bestMrcaBeaconGroup);
+
+let bestMrcaLabelSprite: THREE.Sprite | null = null;
+let bestMrcaLabelText = '';
+let bestMrcaLabelAspect = 4.0;
+
+function updateBestMrcaLabelTexture(text: string): void {
+  if (text === bestMrcaLabelText && bestMrcaLabelSprite) return;
+  bestMrcaLabelText = text;
+  if (bestMrcaLabelSprite) {
+    scene.remove(bestMrcaLabelSprite);
+    const mat = bestMrcaLabelSprite.material as THREE.SpriteMaterial;
+    mat.map?.dispose();
+    mat.dispose();
+    bestMrcaLabelSprite = null;
+  }
+  if (!text) return;
+
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d')!;
+  const label = `🎯 BEST MRCA · ${text}`;
+  const font = '800 34px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = font;
+  const textW = Math.ceil(ctx.measureText(label).width);
+  const padX = 28;
+  const pillH = 62;
+  const arrowH = 16;
+  c.width = Math.max(220, textW + padX * 2);
+  c.height = pillH + arrowH + 6;
+
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const w = c.width;
+  const r = 18;
+  // Dark high-contrast pill with glowing gold/emerald border
+  ctx.fillStyle = 'rgba(6, 22, 24, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(3, 3, w - 6, pillH - 6, r);
+  ctx.fill();
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, '#fbbf24');
+  grad.addColorStop(0.5, '#34d399');
+  grad.addColorStop(1, '#fbbf24');
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Downward pointer triangle
+  ctx.fillStyle = '#34d399';
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 14, pillH - 4);
+  ctx.lineTo(w / 2 + 14, pillH - 4);
+  ctx.lineTo(w / 2, pillH + arrowH - 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#fef08a';
+  ctx.fillText(label, w / 2, pillH / 2 + 1);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  bestMrcaLabelSprite = new THREE.Sprite(mat);
+  bestMrcaLabelSprite.renderOrder = 999;
+  bestMrcaLabelAspect = c.width / c.height;
+  scene.add(bestMrcaLabelSprite);
+}
+
+function updateBestMrcaBeacon(elapsed: number): void {
+  const show =
+    questGame.active &&
+    questGame.playMode === 'guess' &&
+    metazooaGame.bestMrcaId !== null &&
+    fractalEngine !== null &&
+    fractalData !== null;
+
+  if (!show || metazooaGame.bestMrcaId === null || !fractalEngine || !fractalData) {
+    bestMrcaBeaconGroup.visible = false;
+    if (bestMrcaLabelSprite) bestMrcaLabelSprite.visible = false;
+    return;
+  }
+
+  const mrcaId = metazooaGame.bestMrcaId;
+  const tip = fractalEngine.getBranchWorldTip(mrcaId);
+  if (!tip) {
+    bestMrcaBeaconGroup.visible = false;
+    if (bestMrcaLabelSprite) bestMrcaLabelSprite.visible = false;
+    return;
+  }
+
+  const distToCam = camera.position.distanceTo(tip.pos);
+  // Keep beacon bold and unmistakable both up close while flying and from overview distance
+  const baseScale = Math.max(tip.radius * 1.85, THREE.MathUtils.clamp(distToCam * 0.017, 1.4, 8.5));
+  bestMrcaBeaconGroup.position.copy(tip.pos);
+  bestMrcaBeaconGroup.scale.setScalar(baseScale);
+  bestMrcaBeaconGroup.visible = true;
+
+  const pulse = 1 + Math.sin(elapsed * 4.4) * 0.16;
+  bestMrcaCore.scale.setScalar(pulse);
+  bestMrcaCore.rotation.y = elapsed * 2.1;
+  bestMrcaCore.rotation.x = Math.sin(elapsed * 1.5) * 0.28;
+  bestMrcaHalo.scale.setScalar(1 + Math.sin(elapsed * 3.0) * 0.22);
+  bestMrcaRingInner.rotation.z = elapsed * 1.7;
+  bestMrcaRingInner.rotation.x = Math.PI / 2 + Math.sin(elapsed * 2.2) * 0.32;
+  bestMrcaRingOuter.rotation.z = -elapsed * 1.25;
+  bestMrcaRingOuter.rotation.y = Math.cos(elapsed * 1.8) * 0.28;
+
+  const name = fractalData.getFriendlyName(mrcaId);
+  updateBestMrcaLabelTexture(name);
+  if (bestMrcaLabelSprite) {
+    bestMrcaLabelSprite.visible = true;
+    // Place crisp flag snugly above the pulsing beacon so it stays squarely in view while flying
+    const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.056, 2.8, 20);
+    bestMrcaLabelSprite.position.set(
+      tip.pos.x,
+      tip.pos.y + baseScale * 2.1 + labelHeightWorld * 0.52,
+      tip.pos.z,
+    );
+    bestMrcaLabelSprite.scale.set(labelHeightWorld * bestMrcaLabelAspect, labelHeightWorld, 1);
+  }
+}
+
 // Sleek Pulsing Golden Collar Ring marking the midpoint of the branch shown in the Info panel
 const selectionRingGroup = new THREE.Group();
 selectionRingGroup.visible = false;
@@ -921,7 +1104,12 @@ function getCurrentQuestProgress(branchId: number): QuestProgress | null {
 }
 
 function updateQuestBeacon(): void {
-  if (!questGame.active || !questGame.target) {
+  // Never reveal the hidden mystery target with a beacon during PhyloGuessr until the player wins!
+  if (
+    !questGame.active ||
+    !questGame.target ||
+    (questGame.playMode === 'guess' && !questGame.won)
+  ) {
     questBeaconGroup.visible = false;
     return;
   }
@@ -1451,10 +1639,13 @@ function inspectGuessRecord(guessId: number, focusCamera: boolean): void {
 }
 
 function renderGuessHistory(): void {
-  if (metazooaGame.guesses.length === 0) {
+  const hasBestMrca = metazooaGame.bestMrcaId !== null;
+  guessFocusMrcaBtn.classList.toggle('hidden', !hasBestMrca);
+
+  if (metazooaGame.guesses.length === 0 && !hasBestMrca) {
     guessHistoryEl.innerHTML = '';
     guessBestPillEl.textContent =
-      'Type any animal, species, or word — each guess glows its shared ancestor on the 3D tree!';
+      'Type any species or word — your deepest shared ancestor (Best MRCA) lights up with a 3D beacon!';
     guessBestPillEl.classList.remove('clickable');
     return;
   }
@@ -1462,9 +1653,13 @@ function renderGuessHistory(): void {
     metazooaGame.bestMrcaId !== null && fractalData
       ? fractalData.getFriendlyName(metazooaGame.bestMrcaId)
       : 'Root';
-  guessBestPillEl.textContent = `Closest shared ancestor: ${bestMrcaName} (${metazooaGame.bestDistance} steps away)`;
+  const distSuffix =
+    Number.isFinite(metazooaGame.bestDistance) && metazooaGame.bestDistance < 9999
+      ? ` (${metazooaGame.bestDistance} steps away)`
+      : '';
+  guessBestPillEl.textContent = `🎯 Best MRCA: ${bestMrcaName}${distSuffix}`;
   guessBestPillEl.classList.add('clickable');
-  guessBestPillEl.title = 'Click to focus closest shared ancestor on the 3D tree';
+  guessBestPillEl.title = 'Click to fly to your Best MRCA beacon on the 3D tree';
 
   guessHistoryEl.innerHTML = '';
   for (const g of metazooaGame.guesses) {
@@ -1505,16 +1700,60 @@ function renderGuessHistory(): void {
   }
 }
 
-guessBestPillEl.addEventListener('click', () => {
+function focusBestGuessMrca(): void {
   if (metazooaGame.bestMrcaId === null || !fractalEngine) return;
-  const bestGuess = metazooaGame.guesses.find((g) => g.mrcaId === metazooaGame.bestMrcaId);
-  if (bestGuess) {
-    inspectGuessRecord(bestGuess.guessId, true);
+  const bestMrcaId = metazooaGame.bestMrcaId;
+  fractalEngine.ensurePathExpanded(bestMrcaId, 5);
+  fractalEngine.setGuessHighlights(
+    metazooaGame.getGuessedIds(),
+    bestMrcaId,
+    inspectedGuessId,
+  );
+  selectFractalNode(bestMrcaId);
+  if (cameraRig.getMode() === 'fly') {
+    // In Dragonfly mode, reposition cleanly near the Best MRCA looking right at its child branches!
+    const tip = fractalEngine.getBranchWorldTip(bestMrcaId);
+    if (tip) {
+      const dist = Math.max(24, tip.radius * 18);
+      cameraRig.flyTo(
+        new THREE.Vector3(tip.pos.x + dist * 0.45, tip.pos.y + dist * 0.35, tip.pos.z + dist * 0.85),
+        tip.pos,
+      );
+    } else {
+      fractalEngine.startDiveToNode(bestMrcaId);
+    }
   } else {
-    fractalEngine.ensurePathExpanded(metazooaGame.bestMrcaId, 5);
-    selectFractalNode(metazooaGame.bestMrcaId);
-    fractalEngine.startDiveToNode(metazooaGame.bestMrcaId);
+    fractalEngine.startDiveToNode(bestMrcaId);
   }
+}
+
+guessBestPillEl.addEventListener('click', focusBestGuessMrca);
+guessFocusMrcaBtn.addEventListener('click', focusBestGuessMrca);
+
+guessFlyBtn.addEventListener('click', () => {
+  if (tree2d.isActive()) setViewDimension('3d');
+  if (cameraRig.getMode() === 'fly') {
+    cameraRig.setMode('orbit');
+  } else {
+    // Release focus from guess input so WASD immediately flies!
+    guessInputEl.blur();
+    if (isMobileViewport()) {
+      questCardEl.classList.add('quest-compact');
+      questCollapseBtn.textContent = '▴';
+    }
+    cameraRig.setMode('fly', false);
+    showToast('🦋 Free-Fly active — click scene to lock mouse, WASD + Space/Shift to fly around the 🎯 Best MRCA beacon!');
+  }
+});
+
+guessSelectedBtn.addEventListener('click', () => {
+  if (!questGame.active || questGame.won || questGame.playMode !== 'guess') return;
+  if (selectedFractalId === null || !fractalData) return;
+  if (!fractalData.isLeaf(selectedFractalId)) {
+    showToast('Pick a terminal species/leaf branch to submit as a guess!');
+    return;
+  }
+  submitMetazooaGuess(selectedFractalId);
 });
 
 function submitMetazooaGuess(guessId: number): void {
@@ -1535,11 +1774,15 @@ function submitMetazooaGuess(guessId: number): void {
   questWrongEl.textContent = String(metazooaGame.guesses.length);
   inspectedGuessId = record.guessId;
 
-  // Light up guessed nodes + glowing emerald/gold shared MRCA path on the 3D tree!
-  fractalEngine.ensurePathExpanded(record.mrcaId, 5);
+  // Always keep the deepest Best MRCA expanded and prominently illuminated on the 3D tree!
+  const bestMrcaId = metazooaGame.bestMrcaId ?? record.mrcaId;
+  fractalEngine.ensurePathExpanded(bestMrcaId, 5);
+  if (record.mrcaId !== bestMrcaId) {
+    fractalEngine.ensurePathExpanded(record.mrcaId, 4);
+  }
   fractalEngine.setGuessHighlights(
     metazooaGame.getGuessedIds(),
-    record.mrcaId,
+    bestMrcaId,
     record.guessId,
   );
   const emojis = metazooaGame.getChronologicalEmojis();
@@ -1553,8 +1796,18 @@ function submitMetazooaGuess(guessId: number): void {
     return;
   }
 
-  selectFractalNode(record.mrcaId);
-  showToast(`${record.warmthEmoji} Shared ancestor: ${record.mrcaName} (${record.distanceSteps} steps away)`);
+  selectFractalNode(bestMrcaId);
+  // If the Best MRCA is currently out of the active zoom window (e.g. player was zoomed deep into another branch),
+  // smoothly frame back to it so the glowing 🎯 Best MRCA beacon is immediately visible!
+  if (!fractalEngine.getBranchWorldTip(bestMrcaId)) {
+    fractalEngine.startDiveToNode(bestMrcaId);
+  }
+  const improved = bestMrcaId === record.mrcaId;
+  showToast(
+    improved
+      ? `${record.warmthEmoji} New Best MRCA: ${record.mrcaName} (${record.distanceSteps} steps away) — marked with 🎯 beacon!`
+      : `${record.warmthEmoji} Shared ancestor: ${record.mrcaName} (${record.distanceSteps} steps) · Best stays ${fractalData.getFriendlyName(bestMrcaId)}`,
+  );
 }
 
 function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFromFractalId']>): void {
@@ -1688,6 +1941,9 @@ function stopSpeciesHunt(): void {
   questVictoryEl.classList.add('hidden');
   startQuestBtn.classList.remove('active');
   questBeaconGroup.visible = false;
+  bestMrcaBeaconGroup.visible = false;
+  if (bestMrcaLabelSprite) bestMrcaLabelSprite.visible = false;
+  guessSelectedBtn.classList.add('hidden');
   if (questWikiAbort) {
     questWikiAbort.abort();
     questWikiAbort = null;
@@ -1983,6 +2239,8 @@ const cameraRig = new CameraRig(camera, canvas, {
     modeOrbitBtn.classList.toggle('active', mode === 'orbit');
     modeFlyBtn.classList.toggle('active', mode === 'fly');
     modeAntBtn.classList.toggle('active', mode === 'ant');
+    guessFlyBtn.classList.toggle('active', mode === 'fly');
+    guessFlyBtn.textContent = mode === 'fly' ? '🔄 Orbit View' : '🦋 Free Fly';
     mModeOrbitBtn.classList.toggle('active', mode === 'orbit');
     mModeFlyBtn.classList.toggle('active', mode === 'fly');
     mModeAntBtn.classList.toggle('active', mode === 'ant');
@@ -2634,6 +2892,7 @@ function selectFractalNode(nodeId: number | null): void {
     cladeLineageEl.textContent = '';
     selectionActionsEl.classList.add('hidden');
     diveBtn.classList.add('hidden');
+    guessSelectedBtn.classList.add('hidden');
     loadWikiByName(null, null);
     updateSelectionIndicator();
     if (fractalData && fractalEngine) {
@@ -2644,6 +2903,12 @@ function selectFractalNode(nodeId: number | null): void {
 
   selectionActionsEl.classList.remove('hidden');
   diveBtn.classList.remove('hidden');
+  const canGuessSelected =
+    questGame.active &&
+    !questGame.won &&
+    questGame.playMode === 'guess' &&
+    fractalData.isLeaf(nodeId);
+  guessSelectedBtn.classList.toggle('hidden', !canGuessSelected);
   const singularCap =
     fractalData.unitSingular.charAt(0).toUpperCase() + fractalData.unitSingular.slice(1);
   diveBtn.textContent = fractalData.isLeaf(nodeId) ? `Dive to ${singularCap}` : 'Dive In';
@@ -3320,7 +3585,7 @@ mModeOrbitBtn.addEventListener('click', () => {
 });
 mModeFlyBtn.addEventListener('click', () => {
   if (tree2d.isActive()) setViewDimension('3d');
-  if (questGame.active) stopSpeciesHunt();
+  if (questGame.active && questGame.playMode === 'ant') stopSpeciesHunt();
   cameraRig.setMode('fly', false);
   closeAllMobileSheets();
 });
@@ -3457,12 +3722,12 @@ view2dRootBtn.addEventListener('click', () => {
 
 modeOrbitBtn.addEventListener('click', () => {
   if (tree2d.isActive()) setViewDimension('3d');
-  if (questGame.active) stopSpeciesHunt();
+  if (questGame.active && questGame.playMode === 'ant') stopSpeciesHunt();
   cameraRig.setMode('orbit');
 });
 modeFlyBtn.addEventListener('click', () => {
   if (tree2d.isActive()) setViewDimension('3d');
-  if (questGame.active) stopSpeciesHunt();
+  if (questGame.active && questGame.playMode === 'ant') stopSpeciesHunt();
   cameraRig.setMode('fly', true);
 });
 modeAntBtn.addEventListener('click', () => {
@@ -4968,12 +5233,16 @@ function animate(): void {
       }
     }
     updateQuestBeacon();
+    updateBestMrcaBeacon(elapsed);
     if (questBeaconGroup.visible) {
       const pulse = 1 + Math.sin(elapsed * 5.0) * 0.18;
       questBeaconCore.scale.setScalar(pulse);
       questBeaconCore.rotation.y = elapsed * 2.2;
       questBeaconRing.rotation.z = -elapsed * 1.8;
     }
+  } else {
+    bestMrcaBeaconGroup.visible = false;
+    if (bestMrcaLabelSprite) bestMrcaLabelSprite.visible = false;
   }
 
   if (timeTravelPlaying && fractalData) {

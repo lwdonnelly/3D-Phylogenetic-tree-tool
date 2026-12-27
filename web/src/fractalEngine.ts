@@ -1046,12 +1046,25 @@ export class FractalTreeEngine {
 
   public getBranchWorldTip(nodeId: number): { pos: THREE.Vector3; radius: number; tangent: THREE.Vector3 } | null {
     const b = this.active.get(nodeId);
-    if (!b) return null;
-    return {
-      pos: b.endFrame.pos.clone(),
-      radius: b.endFrame.radius,
-      tangent: b.endFrame.tangent.clone(),
-    };
+    if (b) {
+      return {
+        pos: b.endFrame.pos.clone(),
+        radius: b.endFrame.radius,
+        tangent: b.endFrame.tangent.clone(),
+      };
+    }
+    const lod = this.ancestorLodMeshes.get(nodeId);
+    if (lod) {
+      const tan = new THREE.Vector3().subVectors(lod.endPos, lod.startPos);
+      if (tan.lengthSq() < 1e-6) tan.set(0, 1, 0);
+      else tan.normalize();
+      return {
+        pos: lod.endPos.clone(),
+        radius: lod.radius,
+        tangent: tan,
+      };
+    }
+    return null;
   }
 
   public getActiveBranchCount(): number {

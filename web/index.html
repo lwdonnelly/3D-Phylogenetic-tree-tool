@@ -315,9 +315,9 @@
               </p>
               <ul>
                 <li><strong>Map shared ancestors:</strong> Type any animal, species, or word to illuminate its <em>Most Recent Common Ancestor (MRCA)</em> with the hidden target directly on the 3D tree.</li>
-                <li><strong class="guide-gold">Gold branch</strong> = shared ancestor &middot; <strong class="guide-green">Emerald path</strong> = shared lineage from the root &middot; <strong class="guide-coral">Coral path</strong> = your guess.</li>
-                <li><strong>Zero in on the target:</strong> The mystery target always lives somewhere <em>above</em> the gold branch! Use closeness tags (🟩 Hot &rarr; 🟨 Warm &rarr; 🟦 Cool) to narrow down closer relatives.</li>
-                <li><strong>Inspect &amp; fly:</strong> Click any previous guess (or the top closeness pill) to fly straight to that ancestor and read its Wikipedia card, or tap <strong>Hint (H)</strong> to reveal the next deeper branch toward the target.</li>
+                <li><strong class="guide-gold">Gold branch &amp; beacon</strong> = your deepest shared ancestor (Best MRCA) &middot; <strong class="guide-green">Emerald path</strong> = shared lineage from the root &middot; <strong class="guide-coral">Coral path</strong> = your guess.</li>
+                <li><strong>Zero in on the target:</strong> The mystery target always lives somewhere <em>above</em> the glowing Best MRCA beacon! Use closeness tags (🟩 Hot &rarr; 🟨 Warm &rarr; 🟦 Cool) to narrow down closer relatives.</li>
+                <li><strong>Free-fly &amp; explore:</strong> Tap <strong>🦋 Free Fly</strong> (or <strong>Dragonfly</strong>) anytime to fly up to the Best MRCA beacon, explore its child branches, and click any species to inspect or hit <strong>🎯 Guess This</strong>!</li>
               </ul>
               <p class="phyloguessr-guide-note">
                 Play today's <strong>Daily Puzzle</strong>, browse <strong>previous days</strong> with the date bar above, or switch to <strong>Iconic</strong> / <strong>All</strong>, then share your result and post to the Global Leaderboard.
@@ -325,6 +325,14 @@
             </div>
           </details>
           <div id="guess-best-pill" class="quest-trail on-track">Type any species or word to locate the hidden target on the 3D tree!</div>
+          <div class="guess-explore-row">
+            <button id="guess-fly-btn" class="btn btn-compact guess-fly-btn" type="button" title="Toggle Dragonfly Free-Fly to explore branches above your Best MRCA (WASD + Space/Shift)">
+              🦋 Free Fly
+            </button>
+            <button id="guess-focus-mrca-btn" class="btn btn-compact hidden" type="button" title="Fly camera directly to your deepest shared ancestor (Best MRCA)">
+              🎯 Focus Best MRCA
+            </button>
+          </div>
           <div class="guess-input-wrap">
             <input
               id="guess-input"
@@ -736,6 +744,9 @@
           <div id="clade-lineage" class="clade-lineage"></div>
         </div>
         <div id="selection-actions" class="selection-actions hidden">
+          <button id="guess-selected-btn" class="btn btn-quest hidden" type="button" title="Submit this leaf as your next PhyloGuessr guess">
+            🎯 Guess This
+          </button>
           <button id="mobile-info-btn" class="btn btn-accent mobile-only" type="button" title="Open Wikipedia Info &amp; MRCA">
             Info
           </button>

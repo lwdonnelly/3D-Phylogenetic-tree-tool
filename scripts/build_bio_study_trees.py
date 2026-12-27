@@ -777,243 +777,1198 @@ def build_hominins():
 
 
 def build_cenozoic_megafauna():
-    """Time-calibrated phylogeny of iconic Cenozoic Megafauna (66 Ma -> Holocene)."""
+    """Strictly monophyletic, time-calibrated phylogeny of Cenozoic Megafauna using real cladistic taxonomy."""
     palette = [
-        "#38bdf8",  # 0 Proboscidea & Afrotheria (sky)
-        "#ef4444",  # 1 Saber-tooths & Carnivora (crimson)
-        "#f97316",  # 2 Giant Ungulates & Ancient Whales (orange)
-        "#22c55e",  # 3 Giant Sloths & Glyptodonts (emerald)
-        "#a855f7",  # 4 Australian Giant Marsupials (violet)
-        "#eab308",  # 5 Terror Birds & Island Giant Birds (gold)
-        "#14b8a6",  # 6 Giant Cenozoic Reptiles & Megalodon (teal)
+        "#d8b88a",  # 0 Root / Deep Vertebrate & Mammalian Trunk
+        "#14b8a6",  # 1 Chondrichthyes (Otodus / Megalodon)
+        "#22c55e",  # 2 Sauropsida — Squamata, Testudinata & Crocodylia
+        "#eab308",  # 3 Aves (Palaeognathae, Galloanserae, Neoaves / Terror Birds)
+        "#a855f7",  # 4 Metatheria (Sparassodonta & Marsupialia)
+        "#38bdf8",  # 5 Atlantogenata (Xenarthra & Afrotheria / Proboscidea)
+        "#f472b6",  # 6 Euarchontoglires (Giant Primates & Rodents)
+        "#ef4444",  # 7 Laurasiatheria — Ferae (Hyaenodonta & Carnivora)
+        "#f97316",  # 8 Laurasiatheria — Euungulata (Panperissodactyla & Artiodactyla/Cetacea)
     ]
 
     tree = clade(
-        "Cenozoic Megafauna (Age of Giants)",
+        "Gnathostomata (Cenozoic Megafauna)",
         [
             clade(
-                "Giant Marine Sharks & Cenozoic Reptiles",
-                [
-                    leaf("Otodus megalodon", "Miocene–Pliocene oceans (23–3.6 Ma) · 15–20 m apex shark", "Megalodon", ageMa=3.6),
-                    leaf("Titanoboa cerrejonensis", "Paleocene Colombia (60–58 Ma) · 13 m, 1.1-ton giant boa", "Titanoboa", ageMa=58.0),
-                    leaf("Purussaurus brasiliensis", "Miocene Amazon (13–8 Ma) · 12 m giant caiman", "Giant Amazon Caiman", ageMa=8.0),
-                    leaf("Varanus priscus", "Pleistocene Australia (1.6–0.04 Ma) · 6 m venomous monitor lizard", "Megalania", ageMa=0.05),
-                    leaf("Meiolania platyceps", "Pleistocene Pacific (2–0.003 Ma) · Horned club-tailed giant tortoise", "Horned Giant Tortoise", ageMa=0.01),
-                ],
-                rank="clade",
-                color=6,
-                ageMa=65.0,
-                gloss="Non-mammalian Cenozoic titans of oceans, rivers & islands",
-            ),
-            clade(
-                "Terror Birds & Giant Extinct Birds",
+                "Chondrichthyes",
                 [
                     clade(
-                        "Phorusrhacidae (Terror Birds)",
+                        "Lamniformes",
                         [
-                            leaf("Phorusrhacos longissimus", "Miocene Patagonia (20–13 Ma) · 2.5 m hooked-beak apex predator", "Terror Bird", ageMa=13.0),
-                            leaf("Kelenken guillermoi", "Miocene Argentina (15 Ma) · Largest bird skull ever (71 cm)", "Giant Terror Bird", ageMa=15.0),
-                            leaf("Titanis walleri", "Pliocene–Pleistocene North America (5–1.8 Ma) · Crossed Panama land bridge", "North American Terror Bird", ageMa=1.8),
-                        ],
-                        rank="family",
-                        color=5,
-                        ageMa=45.0,
-                        gloss="Flightless South American apex predatory birds",
-                    ),
-                    clade(
-                        "Gastornis & Thunder Birds",
-                        [
-                            leaf("Gastornis gigantea", "Paleocene–Eocene (56–45 Ma) · 2 m massive-beaked herbivorous giant", "Diatryma", ageMa=45.0),
-                            leaf("Dromornis stirtoni", "Miocene Australia (8–6 Ma) · 3 m, 500 kg 'Demon Duck of Doom'", "Demon Duck of Doom", ageMa=6.0),
-                        ],
-                        rank="clade",
-                        color=5,
-                        ageMa=58.0,
-                        gloss="Enormous flightless Galloanserae giants",
-                    ),
-                    clade(
-                        "Giant Raptors & Island Giants",
-                        [
-                            leaf("Argentavis magnificens", "Miocene Argentina (6 Ma) · 6.5 m wingspan giant teratorn", "Giant Teratorn", ageMa=6.0),
-                            leaf("Hieraaetus moorei", "Pleistocene–Holocene New Zealand · 15 kg moa-hunting eagle", "Haast's Eagle", ageMa=0.01),
-                            leaf("Dinornis robustus", "New Zealand (extinct ~1445 CE) · 3.6 m wingless giant ratite", "Giant Moa", ageMa=0.01),
-                            leaf("Aepyornis maximus", "Madagascar (extinct ~1000 CE) · 500 kg heaviest known bird", "Elephant Bird", ageMa=0.01),
-                            leaf("Raphus cucullatus", "Mauritius (extinct ~1662 CE) · Flightless island pigeon", "Dodo", ageMa=0.01),
-                        ],
-                        rank="clade",
-                        color=5,
-                        ageMa=40.0,
-                        gloss="Record-breaking soaring birds & Holocene island giants",
-                    ),
-                ],
-                rank="clade",
-                color=5,
-                ageMa=64.0,
-                gloss="Cenozoic avian megafauna",
-            ),
-            clade(
-                "Australian Giant Marsupials",
-                [
-                    leaf("Diprotodon optatum", "Pleistocene Australia (1.6–0.04 Ma) · 2.8-ton hippo-sized giant wombat", "Giant Wombat", ageMa=0.04),
-                    leaf("Thylacoleo carnifex", "Pleistocene Australia (1.6–0.04 Ma) · Bolt-cutter-toothed apex predator", "Marsupial Lion", ageMa=0.04),
-                    leaf("Procoptodon goliah", "Pleistocene Australia (1.6–0.04 Ma) · 2 m short-faced giant kangaroo", "Giant Short-Faced Kangaroo", ageMa=0.04),
-                    leaf("Thylacinus cynocephalus", "Tasmania (extinct 1936) · Striped marsupial apex predator", "Tasmanian Tiger|Thylacine", ageMa=0.01),
-                    leaf("Thylacosmilus atrox", "Miocene–Pliocene South America (9–3 Ma) · Saber-toothed sparassodont", "Marsupial Saber-Tooth", ageMa=3.0),
-                ],
-                rank="clade",
-                color=4,
-                ageMa=55.0,
-                gloss="Giant metatherian herbivores and predators of Australia & South America",
-            ),
-            clade(
-                "Placental Megafauna",
-                [
-                    clade(
-                        "Proboscidea (Mammoths, Mastodons & Giants)",
-                        [
-                            leaf("Moeritherium lyonsi", "Eocene Egypt (37–35 Ma) · Pig-sized amphibious proto-elephant", "Early Proboscidean", ageMa=35.0),
-                            leaf("Deinotherium giganteum", "Miocene–Pleistocene (20–1 Ma) · Downward-curving chin tusks", "Hoe-Tusker", ageMa=1.0),
-                            leaf("Platybelodon grangeri", "Miocene Asia (15–4 Ma) · Shovel-tusked wetland elephant", "Shovel-Tusker", ageMa=4.0),
-                            leaf("Mammut americanum", "Pliocene–Pleistocene North America (3.7–0.01 Ma) · Forest browser", "American Mastodon|Mastodon", ageMa=0.01),
-                            leaf("Palaeoloxodon namadicus", "Pleistocene Asia (0.7–0.02 Ma) · Possibly largest land mammal ever (~22 tons)", "Giant Straight-Tusked Elephant", ageMa=0.02),
-                            leaf("Mammuthus columbi", "Pleistocene North America (1.5–0.01 Ma) · 4 m tall steppe mammoth", "Columbian Mammoth", ageMa=0.01),
-                            leaf("Mammuthus primigenius", "Pleistocene Eurasia & NA (0.4–0.004 Ma) · Survived on Wrangel Island to 2000 BCE", "Woolly Mammoth", ageMa=0.01),
+                            clade(
+                                "Otodontidae (Megatooth Sharks)",
+                                [
+                                    leaf("Otodus obliquus", "Paleocene–Eocene oceans (60–45 Ma) · 9 m ancestral megatooth shark", "Early Megatooth Shark", ageMa=45.0),
+                                    leaf("Otodus chubutensis", "Oligocene–Miocene oceans (28–5 Ma) · 12 m transitional megatooth", "Chubut Megatooth", ageMa=5.0),
+                                    leaf("Otodus megalodon", "Miocene–Pliocene oceans (23–3.6 Ma) · 15–20 m apex oceanic shark", "Megalodon", ageMa=3.6),
+                                ],
+                                rank="family",
+                                color=1,
+                                ageMa=62.0,
+                                gloss="Extinct Cenozoic megatooth mackerel sharks",
+                            ),
                         ],
                         rank="order",
-                        color=0,
-                        ageMa=55.0,
-                        gloss="Trunked giants of the Cenozoic",
-                    ),
-                    clade(
-                        "Xenarthra (Giant Ground Sloths & Glyptodonts)",
-                        [
-                            leaf("Megatherium americanum", "Pliocene–Pleistocene South America (4–0.008 Ma) · Elephant-sized 4-ton ground sloth", "Giant Ground Sloth", ageMa=0.01),
-                            leaf("Megalonyx jeffersonii", "Pleistocene North America (0.3–0.01 Ma) · Named by Thomas Jefferson", "Jefferson's Ground Sloth", ageMa=0.01),
-                            leaf("Eremotherium laurillardi", "Pleistocene Americas (2–0.01 Ma) · Pan-American giant sloth", "Pan-American Giant Sloth", ageMa=0.01),
-                            leaf("Glyptodon clavipes", "Pleistocene South America (2.5–0.01 Ma) · VW Beetle-sized armored armadillo", "Glyptodont", ageMa=0.01),
-                            leaf("Doedicurus clavicaudatus", "Pleistocene South America (2–0.007 Ma) · Spiked mace-tailed glyptodont", "Club-Tailed Glyptodont", ageMa=0.01),
-                        ],
-                        rank="superorder",
-                        color=3,
-                        ageMa=58.0,
-                        gloss="South American giant sloths and armored glyptodonts",
-                    ),
-                    clade(
-                        "Saber-Tooths, Cave Bears & Giant Carnivorans",
-                        [
-                            clade(
-                                "Machairodontinae (Saber-Toothed Cats)",
-                                [
-                                    leaf("Smilodon fatalis", "Pleistocene Americas (1.6–0.01 Ma) · Iconic La Brea saber-tooth", "Saber-Toothed Tiger|Smilodon", ageMa=0.01),
-                                    leaf("Smilodon populator", "Pleistocene South America (1–0.01 Ma) · 400 kg largest saber-tooth", "South American Saber-Tooth", ageMa=0.01),
-                                    leaf("Homotherium serum", "Pleistocene Holarctic (3–0.01 Ma) · Scimitar-toothed endurance hunter", "Scimitar Cat", ageMa=0.01),
-                                    leaf("Panthera atrox", "Pleistocene North America (0.34–0.01 Ma) · Giant Ice Age lion", "American Lion", ageMa=0.01),
-                                    leaf("Panthera spelaea", "Pleistocene Eurasia (0.6–0.01 Ma) · Painted in Chauvet Cave", "Cave Lion", ageMa=0.01),
-                                ],
-                                rank="clade",
-                                color=1,
-                                ageMa=18.0,
-                                gloss="Saber-toothed cats and Ice Age giant lions",
-                            ),
-                            clade(
-                                "Giant Bears, Wolves & Hyenas",
-                                [
-                                    leaf("Arctodus simus", "Pleistocene North America (0.8–0.01 Ma) · 1-ton long-legged giant bear", "Giant Short-Faced Bear", ageMa=0.01),
-                                    leaf("Ursus spelaeus", "Pleistocene Europe (0.13–0.02 Ma) · Huge herbivorous cave bear", "Cave Bear", ageMa=0.02),
-                                    leaf("Aenocyon dirus", "Pleistocene Americas (0.25–0.01 Ma) · Distinct ancient canid lineage", "Dire Wolf", ageMa=0.01),
-                                    leaf("Epicyon haydeni", "Miocene North America (15–5 Ma) · 130 kg bone-crushing dog", "Bone-Crushing Dog", ageMa=5.0),
-                                    leaf("Pachycrocuta brevirostris", "Pliocene–Pleistocene Eurasia (3–0.4 Ma) · Lion-sized giant hyena", "Giant Short-Faced Hyena", ageMa=0.4),
-                                    leaf("Hyaenodon gigas", "Eocene–Oligocene Asia (37–28 Ma) · Giant creodont apex predator", "Hyaenodon", ageMa=28.0),
-                                ],
-                                rank="clade",
-                                color=1,
-                                ageMa=42.0,
-                                gloss="Giant ursids, bone-crushing canids, and creodonts",
-                            ),
-                        ],
-                        rank="clade",
                         color=1,
-                        ageMa=55.0,
-                        gloss="Apex mammalian predators of the Cenozoic",
+                        ageMa=115.0,
+                        gloss="Mackerel sharks",
                     ),
+                ],
+                rank="class",
+                color=1,
+                ageMa=420.0,
+                gloss="Cartilaginous fishes",
+            ),
+            clade(
+                "Amniota",
+                [
                     clade(
-                        "Giant Ungulates & Ancient Whales",
+                        "Sauropsida",
                         [
                             clade(
-                                "Giant Rhinos, Brontotheres & Horses",
+                                "Squamata",
                                 [
-                                    leaf("Paraceratherium transouralicum", "Oligocene Asia (34–23 Ma) · 5 m tall, 17-ton hornless giant rhino", "Indricotherium|Giant Hornless Rhino", ageMa=23.0),
-                                    leaf("Elasmotherium sibiricum", "Pleistocene Eurasia (2.6–0.039 Ma) · Massive single forehead horn", "Siberian Unicorn", ageMa=0.04),
-                                    leaf("Coelodonta antiquitatis", "Pleistocene Eurasia (0.46–0.01 Ma) · Thick-furred Ice Age rhino", "Woolly Rhinoceros", ageMa=0.01),
-                                    leaf("Megacerops coloradensis", "Eocene North America (38–34 Ma) · Slingshot-horned brontothere", "Brontothere", ageMa=34.0),
-                                    leaf("Chalicotherium goldfussi", "Miocene Europe (16–7 Ma) · Knuckle-walking clawed horse relative", "Clawed Horse Relative", ageMa=7.0),
+                                    clade(
+                                        "Varanidae",
+                                        [
+                                            leaf("Varanus priscus", "Pleistocene Australia (1.6–0.04 Ma) · 6 m venomous giant monitor lizard", "Megalania", ageMa=0.04),
+                                        ],
+                                        rank="family",
+                                        color=2,
+                                        ageMa=40.0,
+                                        gloss="Monitor lizards",
+                                    ),
+                                    clade(
+                                        "Serpentes",
+                                        [
+                                            clade(
+                                                "Boidae",
+                                                [
+                                                    leaf("Titanoboa cerrejonensis", "Paleocene Colombia (60–58 Ma) · 13 m, 1.1-ton greenhouse-era giant boa", "Titanoboa", ageMa=58.0),
+                                                ],
+                                                rank="family",
+                                                color=2,
+                                                ageMa=64.0,
+                                                gloss="Boas",
+                                            ),
+                                            clade(
+                                                "Madtsoiidae",
+                                                [
+                                                    leaf("Wonambi naracoortensis", "Pleistocene Australia (2–0.04 Ma) · 6 m Gondwanan giant constrictor", "Wonambi", ageMa=0.04),
+                                                ],
+                                                rank="family",
+                                                color=2,
+                                                ageMa=85.0,
+                                                gloss="Extinct Gondwanan giant snakes",
+                                            ),
+                                        ],
+                                        rank="suborder",
+                                        color=2,
+                                        ageMa=115.0,
+                                        gloss="Snakes",
+                                    ),
                                 ],
                                 rank="order",
                                 color=2,
-                                ageMa=52.0,
-                                gloss="Perissodactyl titans of the Paleogene & Ice Age",
+                                ageMa=175.0,
+                                gloss="Lizards and snakes (Lepidosauria)",
                             ),
                             clade(
-                                "Artiodactyl Giants & Entelodonts",
+                                "Archelosauria",
                                 [
-                                    leaf("Megaloceros giganteus", "Pleistocene Eurasia (0.4–0.007 Ma) · 3.6 m antler span", "Irish Elk", ageMa=0.01),
-                                    leaf("Sivatherium giganteum", "Pliocene–Pleistocene Asia/Africa (5–0.01 Ma) · Moose-antlered giant giraffe", "Giant Giraffe", ageMa=0.01),
-                                    leaf("Daeodon shoshonensis", "Oligocene–Miocene NA (29–16 Ma) · Bison-sized omnivorous 'Hell Pig'", "Hell Pig|Entelodont", ageMa=16.0),
-                                    leaf("Andrewsarchus mongoliensis", "Eocene Mongolia (45–36 Ma) · Meter-long skull whip-pomorpha carnivore", "Andrewsarchus", ageMa=36.0),
-                                    leaf("Bison latifrons", "Pleistocene North America (0.2–0.02 Ma) · 2.1 m horn span giant bison", "Giant Long-Horned Bison", ageMa=0.02),
-                                ],
-                                rank="order",
-                                color=2,
-                                ageMa=52.0,
-                                gloss="Even-toed hoofed giants",
-                            ),
-                            clade(
-                                "Archaeocetes & Giant Ancient Whales",
-                                [
-                                    leaf("Pakicetus inachus", "Early Eocene Pakistan (50 Ma) · Four-legged terrestrial proto-whale", "Walking Proto-Whale", ageMa=50.0),
-                                    leaf("Ambulocetus natans", "Eocene Pakistan (48 Ma) · Crocodile-like 'walking whale'", "Walking Whale", ageMa=48.0),
-                                    leaf("Basilosaurus cetoides", "Late Eocene oceans (41–34 Ma) · 18 m serpentine apex whale", "Serpent Whale", ageMa=34.0),
-                                    leaf("Livyatan melvillei", "Miocene Peru (13–12 Ma) · 17 m giant predatory sperm whale", "Leviathan Whale", ageMa=12.0),
-                                ],
-                                rank="infraorder",
-                                color=0,
-                                ageMa=53.0,
-                                gloss="Land-to-sea whale evolution and Miocene ocean titans",
-                            ),
-                            clade(
-                                "South American Native Ungulates",
-                                [
-                                    leaf("Toxodon platensis", "Pleistocene South America (2.5–0.01 Ma) · Discovered by Darwin", "Darwin's Hippo-Like Ungulate", ageMa=0.01),
-                                    leaf("Macrauchenia patachonica", "Pleistocene South America (7–0.01 Ma) · Trunked camel-like litoptern", "Trunked Litoptern", ageMa=0.01),
+                                    clade(
+                                        "Testudinata",
+                                        [
+                                            clade(
+                                                "Meiolaniidae",
+                                                [
+                                                    leaf("Meiolania platyceps", "Pleistocene Pacific (2–0.003 Ma) · Horned, club-tailed stem-turtle", "Horned Giant Turtle", ageMa=0.01),
+                                                ],
+                                                rank="family",
+                                                color=2,
+                                                ageMa=145.0,
+                                                gloss="Extinct horned stem-turtles outside crown Testudines",
+                                            ),
+                                            clade(
+                                                "Testudines (Crown Turtles)",
+                                                [
+                                                    clade(
+                                                        "Pleurodira — Podocnemididae",
+                                                        [
+                                                            leaf("Stupendemys geographicus", "Miocene South America (13–5 Ma) · 3.3 m car-sized horned river turtle", "Giant River Turtle", ageMa=5.0),
+                                                        ],
+                                                        rank="family",
+                                                        color=2,
+                                                        ageMa=75.0,
+                                                        gloss="Side-necked river turtles",
+                                                    ),
+                                                    clade(
+                                                        "Cryptodira — Testudinidae",
+                                                        [
+                                                            leaf("Megalochelys atlas", "Pliocene–Pleistocene Asia (2.6–0.015 Ma) · 2.5 m, 1-ton giant tortoise", "Atlas Giant Tortoise", ageMa=0.02),
+                                                        ],
+                                                        rank="family",
+                                                        color=2,
+                                                        ageMa=55.0,
+                                                        gloss="Giant land tortoises",
+                                                    ),
+                                                ],
+                                                rank="order",
+                                                color=2,
+                                                ageMa=165.0,
+                                                gloss="Crown side-necked and hidden-necked turtles",
+                                            ),
+                                        ],
+                                        rank="clade",
+                                        color=2,
+                                        ageMa=215.0,
+                                        gloss="Stem and crown turtles",
+                                    ),
+                                    clade(
+                                        "Archosauria",
+                                        [
+                                            clade(
+                                                "Crocodylia",
+                                                [
+                                                    clade(
+                                                        "Alligatoroidea — Caimaninae",
+                                                        [
+                                                            leaf("Purussaurus brasiliensis", "Miocene Amazon (13–8 Ma) · 12 m, 8-ton giant caiman", "Giant Amazon Caiman", ageMa=8.0),
+                                                        ],
+                                                        rank="subfamily",
+                                                        color=2,
+                                                        ageMa=55.0,
+                                                        gloss="South American caimans",
+                                                    ),
+                                                    clade(
+                                                        "Crocodyloidea",
+                                                        [
+                                                            clade(
+                                                                "Mekosuchinae",
+                                                                [
+                                                                    leaf("Quinkana fortirostrum", "Pleistocene Australia (1.6–0.04 Ma) · 6 m long-legged terrestrial land croc", "Australian Land Croc", ageMa=0.04),
+                                                                ],
+                                                                rank="subfamily",
+                                                                color=2,
+                                                                ageMa=45.0,
+                                                                gloss="Extinct Australasian terrestrial crocodilians",
+                                                            ),
+                                                            clade(
+                                                                "Crocodylidae",
+                                                                [
+                                                                    leaf("Crocodylus thorbjarnarsoni", "Pliocene–Pleistocene Kenya (4.2–2.0 Ma) · 7.5 m hominin-era giant croc", "Giant Rift Valley Crocodile", ageMa=2.0),
+                                                                ],
+                                                                rank="family",
+                                                                color=2,
+                                                                ageMa=25.0,
+                                                                gloss="True crocodiles",
+                                                            ),
+                                                        ],
+                                                        rank="superfamily",
+                                                        color=2,
+                                                        ageMa=65.0,
+                                                        gloss="Crocodiles and extinct Australo-Pacific mekosuchines",
+                                                    ),
+                                                ],
+                                                rank="order",
+                                                color=2,
+                                                ageMa=85.0,
+                                                gloss="Crown crocodilians",
+                                            ),
+                                            clade(
+                                                "Aves (Neornithes)",
+                                                [
+                                                    clade(
+                                                        "Palaeognathae",
+                                                        [
+                                                            clade(
+                                                                "Dinornithiformes (Moa)",
+                                                                [
+                                                                    leaf("Dinornis robustus", "New Zealand (extinct ~1445 CE) · 3.6 m wingless giant ratite", "South Island Giant Moa", ageMa=0.01),
+                                                                ],
+                                                                rank="order",
+                                                                color=3,
+                                                                ageMa=50.0,
+                                                                gloss="Wingless New Zealand ratites (sister to tinamous)",
+                                                            ),
+                                                            clade(
+                                                                "Aepyornithiformes (Elephant Birds)",
+                                                                [
+                                                                    leaf("Aepyornis maximus", "Madagascar (extinct ~1000 CE) · 500 kg giant egg-laying ratite", "Elephant Bird", ageMa=0.01),
+                                                                    leaf("Vorombe titan", "Madagascar (extinct ~1000 CE) · ~650 kg heaviest known bird ever", "Titan Elephant Bird", ageMa=0.01),
+                                                                ],
+                                                                rank="order",
+                                                                color=3,
+                                                                ageMa=50.0,
+                                                                gloss="Madagascar giant ratites (genomic sister to New Zealand kiwis!)",
+                                                            ),
+                                                        ],
+                                                        rank="infraclass",
+                                                        color=3,
+                                                        ageMa=64.0,
+                                                        gloss="Ratites and tinamous",
+                                                    ),
+                                                    clade(
+                                                        "Neognathae",
+                                                        [
+                                                            clade(
+                                                                "Galloanserae",
+                                                                [
+                                                                    clade(
+                                                                        "Gastornithidae",
+                                                                        [
+                                                                            leaf("Gastornis gigantea", "Paleocene–Eocene (56–45 Ma) · 2 m massive-beaked herbivorous giant", "Diatryma", ageMa=45.0),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=3,
+                                                                        ageMa=58.0,
+                                                                        gloss="Stem-Anseriformes Paleogene giants",
+                                                                    ),
+                                                                    clade(
+                                                                        "Dromornithidae (Mihirungs)",
+                                                                        [
+                                                                            leaf("Dromornis stirtoni", "Miocene Australia (8–6 Ma) · 3 m, 500 kg 'Demon Duck of Doom'", "Demon Duck of Doom", ageMa=6.0),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=3,
+                                                                        ageMa=55.0,
+                                                                        gloss="Giant flightless Australian stem-waterfowl",
+                                                                    ),
+                                                                ],
+                                                                rank="superorder",
+                                                                color=3,
+                                                                ageMa=66.0,
+                                                                gloss="Fowl and giant flightless stem-waterfowl",
+                                                            ),
+                                                            clade(
+                                                                "Neoaves",
+                                                                [
+                                                                    clade(
+                                                                        "Columbiformes — Raphinae",
+                                                                        [
+                                                                            leaf("Raphus cucullatus", "Mauritius (extinct ~1662 CE) · Flightless giant island pigeon", "Dodo", ageMa=0.01),
+                                                                            leaf("Pezophaps solitaria", "Rodrigues Island (extinct ~1760 CE) · Wing-clubbing cousin of the Dodo", "Rodrigues Solitaire", ageMa=0.01),
+                                                                        ],
+                                                                        rank="subfamily",
+                                                                        color=3,
+                                                                        ageMa=25.0,
+                                                                        gloss="Mascarene flightless giant pigeons",
+                                                                    ),
+                                                                    clade(
+                                                                        "Pelagornithidae (Pseudotooth Birds)",
+                                                                        [
+                                                                            leaf("Pelagornis sandersi", "Oligocene Atlantic (25 Ma) · 7 m widest wingspan of any flying bird", "Giant Pseudotooth Bird", ageMa=25.0),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=3,
+                                                                        ageMa=58.0,
+                                                                        gloss="Bony-toothed oceanic soaring giants",
+                                                                    ),
+                                                                    clade(
+                                                                        "Sphenisciformes (Giant Penguins)",
+                                                                        [
+                                                                            leaf("Anthropornis nordenskjoeldi", "Eocene Antarctica (45–33 Ma) · 1.8 m, 90 kg giant penguin", "Colossus Penguin", ageMa=33.0),
+                                                                        ],
+                                                                        rank="order",
+                                                                        color=3,
+                                                                        ageMa=60.0,
+                                                                        gloss="Paleogene Antarctic giant penguins",
+                                                                    ),
+                                                                    clade(
+                                                                        "Telluraves (Core Landbirds)",
+                                                                        [
+                                                                            clade(
+                                                                                "Accipitrimorphae",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Cathartiformes — Teratornithidae",
+                                                                                        [
+                                                                                            leaf("Argentavis magnificens", "Miocene Argentina (6 Ma) · 6.5 m wingspan giant soaring teratorn", "Giant Teratorn", ageMa=6.0),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=3,
+                                                                                        ageMa=25.0,
+                                                                                        gloss="Extinct giant New World vulture relatives",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Accipitriformes — Accipitridae",
+                                                                                        [
+                                                                                            leaf("Hieraaetus moorei", "Pleistocene–Holocene New Zealand (extinct ~1445 CE) · 15 kg moa-hunting eagle", "Haast's Eagle", ageMa=0.01),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=3,
+                                                                                        ageMa=25.0,
+                                                                                        gloss="True eagles and hawks",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="clade",
+                                                                                color=3,
+                                                                                ageMa=54.0,
+                                                                                gloss="New World vultures, teratorns, and eagles",
+                                                                            ),
+                                                                            clade(
+                                                                                "Australaves — Cariamiformes — Phorusrhacidae",
+                                                                                [
+                                                                                    leaf("Phorusrhacos longissimus", "Miocene Patagonia (20–13 Ma) · 2.5 m hooked-beak apex predator", "Terror Bird", ageMa=13.0),
+                                                                                    leaf("Kelenken guillermoi", "Miocene Argentina (15 Ma) · Largest known bird skull (71 cm)", "Giant Terror Bird", ageMa=15.0),
+                                                                                    leaf("Titanis walleri", "Pliocene–Pleistocene NA (5–1.8 Ma) · Crossed Panama into Texas & Florida", "North American Terror Bird", ageMa=1.8),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=3,
+                                                                                ageMa=50.0,
+                                                                                gloss="Terror birds — closest living relatives are South American seriemas!",
+                                                                            ),
+                                                                        ],
+                                                                        rank="clade",
+                                                                        color=3,
+                                                                        ageMa=61.0,
+                                                                        gloss="Core landbird radiation (raptors, seriemas, terror birds)",
+                                                                    ),
+                                                                ],
+                                                                rank="clade",
+                                                                color=3,
+                                                                ageMa=65.0,
+                                                                gloss="Modern bird radiation (95% of living birds)",
+                                                            ),
+                                                        ],
+                                                        rank="infraclass",
+                                                        color=3,
+                                                        ageMa=69.0,
+                                                        gloss="Galloanserae + Neoaves",
+                                                    ),
+                                                ],
+                                                rank="class",
+                                                color=3,
+                                                ageMa=73.0,
+                                                gloss="Crown birds (Avian dinosaurs surviving K-Pg)",
+                                            ),
+                                        ],
+                                        rank="clade",
+                                        color=3,
+                                        ageMa=245.0,
+                                        gloss="Crocodilians, dinosaurs, and birds",
+                                    ),
                                 ],
                                 rank="clade",
                                 color=2,
-                                ageMa=55.0,
-                                gloss="Endemic South American ungulates (ancient-protein sister to Perissodactyla)",
+                                ageMa=255.0,
+                                gloss="Turtles + Archosaurs (genomically united clade)",
                             ),
                         ],
                         rank="clade",
                         color=2,
-                        ageMa=60.0,
-                        gloss="Laurasiatherian hoofed giants and ancient cetaceans",
+                        ageMa=280.0,
+                        gloss="Reptiles and birds",
+                    ),
+                    clade(
+                        "Mammalia (Theria)",
+                        [
+                            clade(
+                                "Metatheria",
+                                [
+                                    clade(
+                                        "Sparassodonta",
+                                        [
+                                            clade(
+                                                "Thylacosmilidae",
+                                                [
+                                                    leaf("Thylacosmilus atrox", "Miocene–Pliocene South America (9–3 Ma) · Saber-toothed non-marsupial metatherian", "Marsupial Saber-Tooth", ageMa=3.0),
+                                                ],
+                                                rank="family",
+                                                color=4,
+                                                ageMa=35.0,
+                                                gloss="Convergent saber-toothed South American metatherians",
+                                            ),
+                                            clade(
+                                                "Borhyaenidae",
+                                                [
+                                                    leaf("Borhyaena tuberata", "Miocene Patagonia (17–15 Ma) · Hyena-like bone-crushing metatherian", "Borhyaena", ageMa=15.0),
+                                                ],
+                                                rank="family",
+                                                color=4,
+                                                ageMa=35.0,
+                                                gloss="Heavy-jawed South American metatherian carnivores",
+                                            ),
+                                        ],
+                                        rank="order",
+                                        color=4,
+                                        ageMa=62.0,
+                                        gloss="Extinct South American stem-metatherian apex predators (outside crown Marsupialia)",
+                                    ),
+                                    clade(
+                                        "Marsupialia (Australidelphia)",
+                                        [
+                                            clade(
+                                                "Dasyuromorphia — Thylacinidae",
+                                                [
+                                                    leaf("Thylacinus cynocephalus", "Tasmania (extinct 1936) · Striped marsupial apex predator", "Tasmanian Tiger|Thylacine", ageMa=0.01),
+                                                ],
+                                                rank="family",
+                                                color=4,
+                                                ageMa=42.0,
+                                                gloss="Carnivorous Australasian marsupials",
+                                            ),
+                                            clade(
+                                                "Diprotodontia",
+                                                [
+                                                    clade(
+                                                        "Vombatiformes",
+                                                        [
+                                                            clade(
+                                                                "Diprotodontidae",
+                                                                [
+                                                                    leaf("Diprotodon optatum", "Pleistocene Australia (1.6–0.04 Ma) · 2.8-ton largest marsupial ever", "Giant Wombat", ageMa=0.04),
+                                                                    leaf("Palorchestes azael", "Pleistocene Australia (1.6–0.04 Ma) · Horse-sized clawed 'marsupial tapir'", "Marsupial Tapir", ageMa=0.04),
+                                                                ],
+                                                                rank="family",
+                                                                color=4,
+                                                                ageMa=28.0,
+                                                                gloss="Giant wombat-allied herbivores",
+                                                            ),
+                                                            clade(
+                                                                "Thylacoleonidae",
+                                                                [
+                                                                    leaf("Thylacoleo carnifex", "Pleistocene Australia (1.6–0.04 Ma) · Bolt-cutter-toothed hypercarnivore", "Marsupial Lion", ageMa=0.04),
+                                                                ],
+                                                                rank="family",
+                                                                color=4,
+                                                                ageMa=28.0,
+                                                                gloss="Carnivorous diprotodontian marsupials (evolved from herbivorous ancestors!)",
+                                                            ),
+                                                        ],
+                                                        rank="suborder",
+                                                        color=4,
+                                                        ageMa=36.0,
+                                                        gloss="Wombats, koalas, diprotodonts, and marsupial lions",
+                                                    ),
+                                                    clade(
+                                                        "Macropodiformes — Macropodidae (Sthenurinae)",
+                                                        [
+                                                            leaf("Procoptodon goliah", "Pleistocene Australia (1.6–0.04 Ma) · 2 m striding short-faced giant kangaroo", "Giant Short-Faced Kangaroo", ageMa=0.04),
+                                                        ],
+                                                        rank="subfamily",
+                                                        color=4,
+                                                        ageMa=25.0,
+                                                        gloss="Extinct short-faced browsing kangaroos",
+                                                    ),
+                                                ],
+                                                rank="order",
+                                                color=4,
+                                                ageMa=48.0,
+                                                gloss="Largest Australian marsupial order",
+                                            ),
+                                        ],
+                                        rank="infraclass",
+                                        color=4,
+                                        ageMa=60.0,
+                                        gloss="Crown Australasian marsupials",
+                                    ),
+                                ],
+                                rank="infraclass",
+                                color=4,
+                                ageMa=120.0,
+                                gloss="Marsupials and extinct South American sparassodonts",
+                            ),
+                            clade(
+                                "Placentalia (Eutheria)",
+                                [
+                                    clade(
+                                        "Atlantogenata",
+                                        [
+                                            clade(
+                                                "Xenarthra",
+                                                [
+                                                    clade(
+                                                        "Cingulata — Chlamyphoridae (Glyptodontinae)",
+                                                        [
+                                                            leaf("Glyptodon clavipes", "Pleistocene South America (2.5–0.01 Ma) · Car-sized armored armadillo relative", "Glyptodont", ageMa=0.01),
+                                                            leaf("Doedicurus clavicaudatus", "Pleistocene South America (2–0.007 Ma) · Spiked mace-tailed glyptodont", "Club-Tailed Glyptodont", ageMa=0.01),
+                                                        ],
+                                                        rank="subfamily",
+                                                        color=5,
+                                                        ageMa=35.0,
+                                                        gloss="Giant dome-shelled armadillos (nested inside Chlamyphoridae per ancient DNA!)",
+                                                    ),
+                                                    clade(
+                                                        "Pilosa — Folivora (Ground Sloths)",
+                                                        [
+                                                            clade(
+                                                                "Megatheriidae",
+                                                                [
+                                                                    leaf("Megatherium americanum", "Pliocene–Pleistocene SA (4–0.008 Ma) · 4-ton elephant-sized ground sloth", "Giant Ground Sloth", ageMa=0.01),
+                                                                    leaf("Eremotherium laurillardi", "Pleistocene Americas (2–0.01 Ma) · Pan-American giant ground sloth", "Pan-American Giant Sloth", ageMa=0.01),
+                                                                ],
+                                                                rank="family",
+                                                                color=5,
+                                                                ageMa=24.0,
+                                                                gloss="Colossal browsing ground sloths",
+                                                            ),
+                                                            clade(
+                                                                "Megalonychidae",
+                                                                [
+                                                                    leaf("Megalonyx jeffersonii", "Pleistocene North America (0.3–0.01 Ma) · First fossil described by Thomas Jefferson", "Jefferson's Ground Sloth", ageMa=0.01),
+                                                                ],
+                                                                rank="family",
+                                                                color=5,
+                                                                ageMa=28.0,
+                                                                gloss="North American & Caribbean ground sloths",
+                                                            ),
+                                                            clade(
+                                                                "Mylodontidae",
+                                                                [
+                                                                    leaf("Mylodon darwinii", "Pleistocene Patagonia (1.8–0.01 Ma) · Skin & dung preserved in Patagonian caves", "Darwin's Ground Sloth", ageMa=0.01),
+                                                                ],
+                                                                rank="family",
+                                                                color=5,
+                                                                ageMa=28.0,
+                                                                gloss="Pebble-armored grazing ground sloths",
+                                                            ),
+                                                        ],
+                                                        rank="suborder",
+                                                        color=5,
+                                                        ageMa=36.0,
+                                                        gloss="Ground and tree sloths",
+                                                    ),
+                                                ],
+                                                rank="superorder",
+                                                color=5,
+                                                ageMa=62.0,
+                                                gloss="South American sloths, anteaters, armadillos, and glyptodonts",
+                                            ),
+                                            clade(
+                                                "Afrotheria — Paenungulata — Tethytheria",
+                                                [
+                                                    clade(
+                                                        "Sirenia — Dugongidae",
+                                                        [
+                                                            leaf("Hydrodamalis gigas", "North Pacific (extinct 1768) · 9 m cold-water kelp-grazing giant sea cow", "Steller's Sea Cow", ageMa=0.01),
+                                                        ],
+                                                        rank="family",
+                                                        color=5,
+                                                        ageMa=48.0,
+                                                        gloss="Sea cows and dugongs",
+                                                    ),
+                                                    clade(
+                                                        "Embrithopoda — Arsinoitheriidae",
+                                                        [
+                                                            leaf("Arsinoitherium zitteli", "Eocene–Oligocene Egypt (36–30 Ma) · Massive twin-horned afrothere giant", "Arsinoitherium", ageMa=30.0),
+                                                        ],
+                                                        rank="order",
+                                                        color=5,
+                                                        ageMa=54.0,
+                                                        gloss="Extinct rhino-like African tethytheres",
+                                                    ),
+                                                    clade(
+                                                        "Proboscidea",
+                                                        [
+                                                            clade(
+                                                                "Moeritheriidae",
+                                                                [
+                                                                    leaf("Moeritherium lyonsi", "Eocene Egypt (37–35 Ma) · Pig-sized amphibious stem-proboscidean", "Early Proboscidean", ageMa=35.0),
+                                                                ],
+                                                                rank="family",
+                                                                color=5,
+                                                                ageMa=45.0,
+                                                                gloss="Basal Paleogene proto-elephants",
+                                                            ),
+                                                            clade(
+                                                                "Deinotheriidae",
+                                                                [
+                                                                    leaf("Deinotherium giganteum", "Miocene–Pleistocene (20–1 Ma) · Giant downward-curving chin tusks", "Hoe-Tusker", ageMa=1.0),
+                                                                ],
+                                                                rank="family",
+                                                                color=5,
+                                                                ageMa=34.0,
+                                                                gloss="Hoe-tusked proboscideans",
+                                                            ),
+                                                            clade(
+                                                                "Elephantiformes",
+                                                                [
+                                                                    clade(
+                                                                        "Mammutidae",
+                                                                        [
+                                                                            leaf("Mammut americanum", "Pliocene–Pleistocene NA (3.7–0.01 Ma) · Forest-browsing cusped-tooth mastodon", "American Mastodon|Mastodon", ageMa=0.01),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=5,
+                                                                        ageMa=26.0,
+                                                                        gloss="True mastodons",
+                                                                    ),
+                                                                    clade(
+                                                                        "Gomphotheriidae",
+                                                                        [
+                                                                            leaf("Platybelodon grangeri", "Miocene Asia (15–4 Ma) · Shovel-tusked wetland elephant relative", "Shovel-Tusker", ageMa=4.0),
+                                                                            leaf("Cuvieronius hyodon", "Pleistocene Americas (2–0.01 Ma) · Spiral-tusked Andean gomphothere", "Andean Gomphothere", ageMa=0.01),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=5,
+                                                                        ageMa=24.0,
+                                                                        gloss="Four-tusked and shovel-tusked proboscideans",
+                                                                    ),
+                                                                    clade(
+                                                                        "Elephantidae",
+                                                                        [
+                                                                            leaf("Palaeoloxodon namadicus", "Pleistocene Asia (0.7–0.02 Ma) · Possibly largest land mammal ever (~22 tons)", "Giant Straight-Tusked Elephant", ageMa=0.02),
+                                                                            leaf("Mammuthus columbi", "Pleistocene NA (1.5–0.01 Ma) · 4 m tall temperate steppe mammoth", "Columbian Mammoth", ageMa=0.01),
+                                                                            leaf("Mammuthus primigenius", "Pleistocene Holarctic (0.4–0.004 Ma) · Survived on Wrangel Island to 2000 BCE", "Woolly Mammoth", ageMa=0.01),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=5,
+                                                                        ageMa=8.0,
+                                                                        gloss="True elephants and mammoths",
+                                                                    ),
+                                                                ],
+                                                                rank="clade",
+                                                                color=5,
+                                                                ageMa=30.0,
+                                                                gloss="Mastodons, gomphotheres, elephants, and mammoths",
+                                                            ),
+                                                        ],
+                                                        rank="order",
+                                                        color=5,
+                                                        ageMa=56.0,
+                                                        gloss="Elephants, mammoths, mastodons, and extinct relatives",
+                                                    ),
+                                                ],
+                                                rank="superorder",
+                                                color=5,
+                                                ageMa=62.0,
+                                                gloss="African placental clade (proboscideans, sirenians, embrithopods)",
+                                            ),
+                                        ],
+                                        rank="magnorder",
+                                        color=5,
+                                        ageMa=90.0,
+                                        gloss="Gondwanan placental sister clades (Xenarthra + Afrotheria)",
+                                    ),
+                                    clade(
+                                        "Boreoeutheria",
+                                        [
+                                            clade(
+                                                "Euarchontoglires",
+                                                [
+                                                    clade(
+                                                        "Primates — Hominidae (Ponginae)",
+                                                        [
+                                                            leaf("Gigantopithecus blacki", "Pleistocene Asia (2–0.22 Ma) · 3 m, 300 kg giant orangutan relative", "Giant Ape", ageMa=0.22),
+                                                        ],
+                                                        rank="subfamily",
+                                                        color=6,
+                                                        ageMa=15.0,
+                                                        gloss="Asian great apes",
+                                                    ),
+                                                    clade(
+                                                        "Rodentia",
+                                                        [
+                                                            clade(
+                                                                "Castorimorpha — Castoridae",
+                                                                [
+                                                                    leaf("Castoroides ohioensis", "Pleistocene NA (1.4–0.01 Ma) · Black-bear-sized 100 kg giant beaver", "Giant Beaver", ageMa=0.01),
+                                                                ],
+                                                                rank="family",
+                                                                color=6,
+                                                                ageMa=35.0,
+                                                                gloss="Beavers",
+                                                            ),
+                                                            clade(
+                                                                "Hystricomorpha — Dinomyidae",
+                                                                [
+                                                                    leaf("Josephoartigasia monesi", "Pliocene Uruguay (4–2 Ma) · 1-ton bison-sized largest rodent ever", "Giant Pacarana Rodent", ageMa=2.0),
+                                                                ],
+                                                                rank="family",
+                                                                color=6,
+                                                                ageMa=35.0,
+                                                                gloss="Giant South American caviomorph rodents",
+                                                            ),
+                                                        ],
+                                                        rank="order",
+                                                        color=6,
+                                                        ageMa=62.0,
+                                                        gloss="Rodents",
+                                                    ),
+                                                ],
+                                                rank="superorder",
+                                                color=6,
+                                                ageMa=82.0,
+                                                gloss="Primates, rodents, and lagomorphs",
+                                            ),
+                                            clade(
+                                                "Laurasiatheria",
+                                                [
+                                                    clade(
+                                                        "Dinocerata — Uintatheriidae",
+                                                        [
+                                                            leaf("Uintatherium anceps", "Eocene Wyoming (48–37 Ma) · Rhino-sized, 6-knob-horned saber-fanged herbivore", "Uintathere", ageMa=37.0),
+                                                        ],
+                                                        rank="order",
+                                                        color=8,
+                                                        ageMa=60.0,
+                                                        gloss="Archaic Paleogene giant horned mammals",
+                                                    ),
+                                                    clade(
+                                                        "Ferae",
+                                                        [
+                                                            clade(
+                                                                "Hyaenodonta",
+                                                                [
+                                                                    leaf("Hyaenodon gigas", "Eocene–Oligocene Asia (37–28 Ma) · 500 kg apex hyaenodont predator", "Hyaenodon", ageMa=28.0),
+                                                                    leaf("Simbakubwa kutokaafrika", "Miocene Kenya (23 Ma) · Polar-bear-sized 'Big Lion from Africa'", "Simbakubwa", ageMa=23.0),
+                                                                ],
+                                                                rank="order",
+                                                                color=7,
+                                                                ageMa=60.0,
+                                                                gloss="Extinct apex mammalian predators outside crown Carnivora",
+                                                            ),
+                                                            clade(
+                                                                "Carnivora",
+                                                                [
+                                                                    clade(
+                                                                        "Feliformia",
+                                                                        [
+                                                                            clade(
+                                                                                "Nimravidae (False Saber-Tooths)",
+                                                                                [
+                                                                                    leaf("Hoplophoneus primaevus", "Oligocene NA (35–29 Ma) · Convergent cat-like saber-toothed feliform", "False Saber-Tooth", ageMa=29.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=40.0,
+                                                                                gloss="Basal Paleogene saber-toothed feliforms",
+                                                                            ),
+                                                                            clade(
+                                                                                "Hyaenidae",
+                                                                                [
+                                                                                    leaf("Pachycrocuta brevirostris", "Pliocene–Pleistocene Eurasia (3–0.4 Ma) · Lion-sized giant bone-crushing hyena", "Giant Short-Faced Hyena", ageMa=0.4),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=25.0,
+                                                                                gloss="Hyenas",
+                                                                            ),
+                                                                            clade(
+                                                                                "Felidae",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Machairodontinae (Saber-Toothed Cats)",
+                                                                                        [
+                                                                                            leaf("Smilodon fatalis", "Pleistocene Americas (1.6–0.01 Ma) · Iconic La Brea saber-tooth", "Saber-Toothed Tiger|Smilodon", ageMa=0.01),
+                                                                                            leaf("Smilodon populator", "Pleistocene South America (1–0.01 Ma) · 400 kg largest saber-tooth", "South American Saber-Tooth", ageMa=0.01),
+                                                                                            leaf("Homotherium serum", "Pleistocene Holarctic (3–0.01 Ma) · Scimitar-toothed endurance hunter", "Scimitar Cat", ageMa=0.01),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=16.0,
+                                                                                        gloss="Extinct true saber-toothed felids",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Pantherinae (Big Cats)",
+                                                                                        [
+                                                                                            leaf("Panthera atrox", "Pleistocene North America (0.34–0.01 Ma) · Giant Ice Age lion", "American Lion", ageMa=0.01),
+                                                                                            leaf("Panthera spelaea", "Pleistocene Eurasia (0.6–0.01 Ma) · Painted in Chauvet Cave", "Cave Lion", ageMa=0.01),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=11.0,
+                                                                                        gloss="Lions, tigers, jaguars, and Ice Age giant pantherines",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=20.0,
+                                                                                gloss="True cats",
+                                                                            ),
+                                                                        ],
+                                                                        rank="suborder",
+                                                                        color=7,
+                                                                        ageMa=44.0,
+                                                                        gloss="Cat-like carnivorans (nimravids, hyenas, felids)",
+                                                                    ),
+                                                                    clade(
+                                                                        "Caniformia",
+                                                                        [
+                                                                            clade(
+                                                                                "Amphicyonidae (Bear-Dogs)",
+                                                                                [
+                                                                                    leaf("Amphicyon ingens", "Miocene North America (16–14 Ma) · 600 kg giant bear-dog", "Giant Bear-Dog", ageMa=14.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=40.0,
+                                                                                gloss="Extinct giant caniform apex predators",
+                                                                            ),
+                                                                            clade(
+                                                                                "Canidae",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Borophaginae",
+                                                                                        [
+                                                                                            leaf("Epicyon haydeni", "Miocene North America (15–5 Ma) · 130 kg bone-crushing dog", "Bone-Crushing Dog", ageMa=5.0),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=30.0,
+                                                                                        gloss="Extinct hyena-like bone-crushing canids",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Caninae",
+                                                                                        [
+                                                                                            leaf("Aenocyon dirus", "Pleistocene Americas (0.25–0.01 Ma) · Distinct ancient canid lineage (Perri et al. 2021)", "Dire Wolf", ageMa=0.01),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=12.0,
+                                                                                        gloss="Modern wolf & fox subfamily",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=38.0,
+                                                                                gloss="Dogs, wolves, and extinct bone-crushing canids",
+                                                                            ),
+                                                                            clade(
+                                                                                "Arctoidea — Ursidae",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Tremarctinae (Short-Faced Bears)",
+                                                                                        [
+                                                                                            leaf("Arctodus simus", "Pleistocene North America (0.8–0.01 Ma) · 1-ton long-legged giant bear", "Giant Short-Faced Bear", ageMa=0.01),
+                                                                                            leaf("Arctotherium angustidens", "Pleistocene South America (1–0.7 Ma) · Up to 1.6-ton largest bear ever", "South American Giant Bear", ageMa=0.7),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=10.0,
+                                                                                        gloss="Spectacled and giant short-faced bears",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Ursinae",
+                                                                                        [
+                                                                                            leaf("Ursus spelaeus", "Pleistocene Europe (0.13–0.02 Ma) · Huge herbivorous cave bear", "Cave Bear", ageMa=0.02),
+                                                                                        ],
+                                                                                        rank="subfamily",
+                                                                                        color=7,
+                                                                                        ageMa=10.0,
+                                                                                        gloss="Brown, polar, black, and cave bears",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=7,
+                                                                                ageMa=25.0,
+                                                                                gloss="Bears",
+                                                                            ),
+                                                                        ],
+                                                                        rank="suborder",
+                                                                        color=7,
+                                                                        ageMa=46.0,
+                                                                        gloss="Dog-like carnivorans (bear-dogs, canids, bears)",
+                                                                    ),
+                                                                ],
+                                                                rank="order",
+                                                                color=7,
+                                                                ageMa=54.0,
+                                                                gloss="Crown carnivorans",
+                                                            ),
+                                                        ],
+                                                        rank="clade",
+                                                        color=7,
+                                                        ageMa=72.0,
+                                                        gloss="Carnivora + extinct sister Hyaenodonta",
+                                                    ),
+                                                    clade(
+                                                        "Euungulata",
+                                                        [
+                                                            clade(
+                                                                "Panperissodactyla",
+                                                                [
+                                                                    clade(
+                                                                        "Meridiungulata (South American Native Ungulates)",
+                                                                        [
+                                                                            clade(
+                                                                                "Notoungulata — Toxodontidae",
+                                                                                [
+                                                                                    leaf("Toxodon platensis", "Pleistocene South America (2.5–0.01 Ma) · Hippo-like ungulate collected by Darwin", "Darwin's Hippo-Like Ungulate", ageMa=0.01),
+                                                                                ],
+                                                                                rank="order",
+                                                                                color=8,
+                                                                                ageMa=56.0,
+                                                                                gloss="Notoungulates — proven sister to Perissodactyla via ancient collagen (Welker et al. 2015)",
+                                                                            ),
+                                                                            clade(
+                                                                                "Litopterna — Macraucheniidae",
+                                                                                [
+                                                                                    leaf("Macrauchenia patachonica", "Pleistocene South America (7–0.01 Ma) · Trunked camel-like litoptern (mtDNA confirmed sister to Perissodactyla!)", "Trunked Litoptern", ageMa=0.01),
+                                                                                ],
+                                                                                rank="order",
+                                                                                color=8,
+                                                                                ageMa=56.0,
+                                                                                gloss="Endemic South American litopterns",
+                                                                            ),
+                                                                        ],
+                                                                        rank="clade",
+                                                                        color=8,
+                                                                        ageMa=62.0,
+                                                                        gloss="South American native ungulates (sister to Perissodactyla per ancient proteins & mtDNA)",
+                                                                    ),
+                                                                    clade(
+                                                                        "Perissodactyla",
+                                                                        [
+                                                                            clade(
+                                                                                "Brontotheriidae",
+                                                                                [
+                                                                                    leaf("Megacerops coloradensis", "Eocene North America (38–34 Ma) · Slingshot-horned brontothere", "Brontothere", ageMa=34.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=52.0,
+                                                                                gloss="Extinct Eocene titanothere giants",
+                                                                            ),
+                                                                            clade(
+                                                                                "Chalicotheriidae",
+                                                                                [
+                                                                                    leaf("Chalicotherium goldfussi", "Miocene Europe (16–7 Ma) · Knuckle-walking clawed horse relative", "Clawed Horse Relative", ageMa=7.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=48.0,
+                                                                                gloss="Extinct gorilla-postured clawed perissodactyls",
+                                                                            ),
+                                                                            clade(
+                                                                                "Rhinocerotoidea",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Paraceratheriidae",
+                                                                                        [
+                                                                                            leaf("Paraceratherium transouralicum", "Oligocene Asia (34–23 Ma) · 5 m tall, 17-ton hornless giant rhino", "Indricotherium|Giant Hornless Rhino", ageMa=23.0),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=8,
+                                                                                        ageMa=42.0,
+                                                                                        gloss="Gigantic hornless long-necked rhinos",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Rhinocerotidae",
+                                                                                        [
+                                                                                            leaf("Elasmotherium sibiricum", "Pleistocene Eurasia (2.6–0.039 Ma) · Massive single forehead horn", "Siberian Unicorn", ageMa=0.04),
+                                                                                            leaf("Coelodonta antiquitatis", "Pleistocene Eurasia (0.46–0.01 Ma) · Thick-furred Ice Age rhino", "Woolly Rhinoceros", ageMa=0.01),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=8,
+                                                                                        ageMa=36.0,
+                                                                                        gloss="True rhinoceroses",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="superfamily",
+                                                                                color=8,
+                                                                                ageMa=46.0,
+                                                                                gloss="Rhinoceroses and giant paraceratheres",
+                                                                            ),
+                                                                        ],
+                                                                        rank="order",
+                                                                        color=8,
+                                                                        ageMa=56.0,
+                                                                        gloss="Odd-toed ungulates (rhinos, horses, tapirs, brontotheres, chalicotheres)",
+                                                                    ),
+                                                                ],
+                                                                rank="clade",
+                                                                color=8,
+                                                                ageMa=66.0,
+                                                                gloss="Perissodactyla + South American native ungulates (Welker et al. 2015, Nature)",
+                                                            ),
+                                                            clade(
+                                                                "Artiodactyla (Cetartiodactyla)",
+                                                                [
+                                                                    clade(
+                                                                        "Tylopoda — Camelidae",
+                                                                        [
+                                                                            leaf("Titanotylopus nebraskensis", "Pliocene–Pleistocene NA (4–0.3 Ma) · 3.5 m giant Ice Age camel", "Giant North American Camel", ageMa=0.3),
+                                                                        ],
+                                                                        rank="family",
+                                                                        color=8,
+                                                                        ageMa=46.0,
+                                                                        gloss="Camels and llamas",
+                                                                    ),
+                                                                    clade(
+                                                                        "Ruminantia — Pecora",
+                                                                        [
+                                                                            clade(
+                                                                                "Cervidae",
+                                                                                [
+                                                                                    leaf("Megaloceros giganteus", "Pleistocene Eurasia (0.4–0.007 Ma) · 3.6 m antler span giant deer", "Irish Elk", ageMa=0.01),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=22.0,
+                                                                                gloss="Deer",
+                                                                            ),
+                                                                            clade(
+                                                                                "Giraffidae",
+                                                                                [
+                                                                                    leaf("Sivatherium giganteum", "Pliocene–Pleistocene Asia/Africa (5–0.01 Ma) · Moose-antlered giant giraffe", "Giant Giraffe", ageMa=0.01),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=22.0,
+                                                                                gloss="Giraffes and okapis",
+                                                                            ),
+                                                                            clade(
+                                                                                "Bovidae",
+                                                                                [
+                                                                                    leaf("Bison latifrons", "Pleistocene NA (0.2–0.02 Ma) · 2.1 m horn span giant bison", "Giant Long-Horned Bison", ageMa=0.02),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=22.0,
+                                                                                gloss="Cattle, bison, and antelopes",
+                                                                            ),
+                                                                        ],
+                                                                        rank="suborder",
+                                                                        color=8,
+                                                                        ageMa=32.0,
+                                                                        gloss="Horned and antlered ruminants",
+                                                                    ),
+                                                                    clade(
+                                                                        "Cetancodontamorpha (Whippomorpha)",
+                                                                        [
+                                                                            clade(
+                                                                                "Entelodontidae",
+                                                                                [
+                                                                                    leaf("Daeodon shoshonensis", "Oligocene–Miocene NA (29–16 Ma) · Bison-sized omnivorous 'Hell Pig'", "Hell Pig|Entelodont", ageMa=16.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=45.0,
+                                                                                gloss="Extinct hippo-whale-allied omnivorous giants",
+                                                                            ),
+                                                                            clade(
+                                                                                "Andrewsarchidae",
+                                                                                [
+                                                                                    leaf("Andrewsarchus mongoliensis", "Eocene Mongolia (45–36 Ma) · Meter-long skull cetancodontamorph carnivore", "Andrewsarchus", ageMa=36.0),
+                                                                                ],
+                                                                                rank="family",
+                                                                                color=8,
+                                                                                ageMa=48.0,
+                                                                                gloss="Eocene Mongolian giant predator allied to entelodonts & cetaceans (Spaulding et al. 2009)",
+                                                                            ),
+                                                                            clade(
+                                                                                "Cetacea",
+                                                                                [
+                                                                                    clade(
+                                                                                        "Pakicetidae",
+                                                                                        [
+                                                                                            leaf("Pakicetus inachus", "Early Eocene Pakistan (50 Ma) · Four-legged terrestrial proto-whale", "Walking Proto-Whale", ageMa=50.0),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=5,
+                                                                                        ageMa=52.0,
+                                                                                        gloss="Earliest terrestrial stem-whales",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Ambulocetidae",
+                                                                                        [
+                                                                                            leaf("Ambulocetus natans", "Eocene Pakistan (48 Ma) · Crocodile-like amphibious 'walking whale'", "Walking Whale", ageMa=48.0),
+                                                                                        ],
+                                                                                        rank="family",
+                                                                                        color=5,
+                                                                                        ageMa=49.0,
+                                                                                        gloss="Amphibious coastal archaeocetes",
+                                                                                    ),
+                                                                                    clade(
+                                                                                        "Pelagiceti",
+                                                                                        [
+                                                                                            clade(
+                                                                                                "Basilosauridae",
+                                                                                                [
+                                                                                                    leaf("Basilosaurus cetoides", "Late Eocene oceans (41–34 Ma) · 18 m serpentine apex archaeocete", "Serpent Whale", ageMa=34.0),
+                                                                                                ],
+                                                                                                rank="family",
+                                                                                                color=5,
+                                                                                                ageMa=42.0,
+                                                                                                gloss="First fully pelagic giant whales",
+                                                                                            ),
+                                                                                            clade(
+                                                                                                "Neoceti — Odontoceti — Physeteroidea",
+                                                                                                [
+                                                                                                    leaf("Livyatan melvillei", "Miocene Peru (13–12 Ma) · 17 m giant macroraptorial sperm whale", "Leviathan Whale", ageMa=12.0),
+                                                                                                ],
+                                                                                                rank="superfamily",
+                                                                                                color=5,
+                                                                                                ageMa=34.0,
+                                                                                                gloss="Crown toothed whales (sperm whale superfamily)",
+                                                                                            ),
+                                                                                        ],
+                                                                                        rank="clade",
+                                                                                        color=5,
+                                                                                        ageMa=44.0,
+                                                                                        gloss="Fully marine whales (Basilosauridae + Neoceti)",
+                                                                                    ),
+                                                                                ],
+                                                                                rank="infraorder",
+                                                                                color=5,
+                                                                                ageMa=54.0,
+                                                                                gloss="Whales — nested deep inside Artiodactyla as sister to hippos!",
+                                                                            ),
+                                                                        ],
+                                                                        rank="clade",
+                                                                        color=8,
+                                                                        ageMa=58.0,
+                                                                        gloss="Hippos, whales, entelodonts, and Andrewsarchus",
+                                                                    ),
+                                                                ],
+                                                                rank="order",
+                                                                color=8,
+                                                                ageMa=64.0,
+                                                                gloss="Even-toed ungulates and whales (Cetartiodactyla)",
+                                                            ),
+                                                        ],
+                                                        rank="clade",
+                                                        color=8,
+                                                        ageMa=72.0,
+                                                        gloss="Hoofed Laurasiatherian mammals and cetaceans",
+                                                    ),
+                                                ],
+                                                rank="superorder",
+                                                color=8,
+                                                ageMa=82.0,
+                                                gloss="Carnivorans, ungulates, whales, and extinct hyaenodonts",
+                                            ),
+                                        ],
+                                        rank="magnorder",
+                                        color=0,
+                                        ageMa=90.0,
+                                        gloss="Northern placental mammals (Euarchontoglires + Laurasiatheria)",
+                                    ),
+                                ],
+                                rank="infraclass",
+                                color=0,
+                                ageMa=98.0,
+                                gloss="Crown placental mammals",
+                            ),
+                        ],
+                        rank="class",
+                        color=0,
+                        ageMa=160.0,
+                        gloss="Live-bearing mammals (Metatheria + Placentalia)",
                     ),
                 ],
-                rank="infraclass",
+                rank="clade",
                 color=0,
-                ageMa=65.0,
-                gloss="Cenozoic radiation of placental giants after the K-Pg extinction",
+                ageMa=319.0,
+                gloss="Sauropsids (reptiles & birds) + Synapsids (mammals)",
             ),
         ],
-        rank="clade",
+        rank="infraphylum",
         color=0,
-        ageMa=66.0,
-        gloss="Post-dinosaur Cenozoic giants from Paleocene (66 Ma) through the Pleistocene Ice Age",
+        ageMa=445.0,
+        gloss="Strictly monophyletic phylogeny of Cenozoic megafauna across Chondrichthyes, Sauropsida, and Mammalia",
     )
 
     emit_fractal_tree(
         tree,
-        title="Cenozoic Megafauna — Ice Age & Post-Dino Giants (66 Ma – Present)",
-        source="Time-calibrated Cenozoic fossil megafauna phylogeny (PBDB & published mammal/avian phylogenies)",
+        title="Cenozoic Megafauna — True Cladistic Phylogeny (85 Extinct Giants)",
+        source="Consensus cladistic phylogeny (Upham et al. 2019; Jarvis et al. 2014; Welker et al. 2015 Nature; Perri et al. 2021 Nature; PBDB)",
         unit_label="species",
         distance_unit="ma",
         has_real_dates=True,

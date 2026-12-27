@@ -2055,13 +2055,15 @@ export class FractalTreeEngine {
       }
       const childRadius = s.radius * ratio;
 
-      // Seat the branch collar cleanly near the parent's outer bark surface along its departure azimuth
-      // (strictly proportional to s.radius -> 100% fractal scale invariant!)
+      // Seat the branch collar right at the parent's outer bark surface (tucking only ~0.35× childRadius
+      // inside the bark for a seamless watertight weld so the branch is NOT halfway buried inside the trunk,
+      // and its t=0.5 midpoint highlight & label sit cleanly in the center of the visible branch!).
+      // Strictly linear in s.radius -> 100% fractal scale invariant across rebases.
       const az = layout.azimuthById.get(childId) ?? 0;
       const radial = new THREE.Vector3()
         .addScaledVector(s.uAxis, Math.cos(az))
         .addScaledVector(s.vAxis, Math.sin(az));
-      const collarOut = Math.max(0, (s.radius - childRadius) * (layout.isSpiral ? 0.44 : 0.6));
+      const collarOut = Math.max(0, s.radius - childRadius * 0.35);
       const startPos = s.pos.clone().addScaledVector(radial, collarOut);
 
       return {

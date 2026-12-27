@@ -385,9 +385,9 @@ function buildCurvedBranchGeometry(
     let ringRadius = THREE.MathUtils.lerp(startFrame.radius, endRadius, t);
     if (isRootTrunk && t < 0.35) {
       const flareT = 1 - t / 0.35;
-      ringRadius *= 1 + 0.28 * flareT * flareT;
+      ringRadius *= 1 + 0.32 * flareT * flareT;
     }
-    ringRadius = Math.max(0.05, ringRadius);
+    ringRadius = Math.max(0.18, ringRadius);
 
     for (let i = 0; i <= RADIAL_SEGMENTS; i++) {
       const theta = (i / RADIAL_SEGMENTS) * Math.PI * 2;
@@ -447,7 +447,7 @@ function buildCurvedBranchGeometry(
     tangent: curTangent.clone(),
     uAxis: curU.clone(),
     vAxis: curV.clone(),
-    radius: Math.max(0.05, endRadius),
+    radius: Math.max(0.18, endRadius),
     vCoord: curVCoord,
   };
 
@@ -459,7 +459,7 @@ function buildCurvedBranchGeometry(
     startU: startFrame.uAxis.clone(),
     startRadius: startFrame.radius,
     bodyRadius: startFrame.radius,
-    endRadius: Math.max(0.05, endRadius),
+    endRadius: Math.max(0.18, endRadius),
     isRootBase: isRootTrunk,
   };
 
@@ -511,7 +511,9 @@ export function buildFractalTree(
 
   const depth = Math.max(2, getMaxDepth(rootClade));
   const totalLeaves = Math.max(1, rootClade.leafCount);
-  const girthModifier = Math.pow(1.0 + depth * 40.0, 1.0 / depth);
+  const baseTrunkRadius = THREE.MathUtils.clamp(3.6 + Math.sqrt(totalLeaves) * 0.55, 4.4, 11.5);
+  // Gentle botanical taper per level so outer branches stay sturdy rather than collapsing into wires
+  const depthTaper = Math.pow(0.24, 1 / Math.max(3, depth));
 
   // Compute median positive branch_length for evolutionary length normalization
   const allBranchLengths = collectClades(rootClade)
@@ -530,52 +532,61 @@ export function buildFractalTree(
   let primitiveCount = 0;
 
   function computeRichnessRadius(clade: Clade): number {
-    // Da Vinci pipe-model scaling: cross-section scales with descendant species count
-    const baseTrunk = Math.max(4.5, Math.min(20, depth * 0.95));
-    const ratio = Math.sqrt(clade.leafCount / totalLeaves);
-    return Math.max(0.22, baseTrunk * ratio);
+    // Da Vinci pipe-model scaling: cross-section scales gracefully with descendant species count
+    const ratio = Math.pow(clade.leafCount / totalLeaves, 0.44);
+    return Math.max(0.42, baseTrunkRadius * ratio);
   }
 
   function recurse(
     clade: Clade,
     startFrame: BranchFrame,
     targetDir: THREE.Vector3,
-    lengthVec: THREE.Vector3,
+    level: number,
     isRootTrunk: boolean,
   ): void {
     const isLeaf = clade.children.length === 0;
-    const nextLengthVec = new THREE.Vector3(
-      lengthVec.x / girthModifier,
-      lengthVec.y / girthModifier,
-      lengthVec.z / 1.1,
-    );
+
+    // Proportional baseline limb length coupled to current branch thickness (prevents wispy 80:1 wires!)
+    const radiusBaselineLen = isRootTrunk
+      ? Math.max(18, baseTrunkRadius * 4.2)
+      : THREE.MathUtils.clamp(startFrame.radius * 4.6, 5.5, 34);
 
     // Segment length: organic vs data-driven branch_length
     let segLength: number;
-    if (options.lengthMode === 'branchLength' && clade.branchLength !== null && clade.branchLength > 0) {
+    if (
+      options.lengthMode === 'branchLength' &&
+      clade.branchLength !== null &&
+      clade.branchLength > 0
+    ) {
       const normalized = clade.branchLength / Math.max(1e-5, medianBranchLen);
-      // Compress extreme outliers gently with power curve while preserving relative ratios
-      const scaled = Math.pow(THREE.MathUtils.clamp(normalized, 0.15, 12), 0.65);
-      segLength = THREE.MathUtils.clamp(scaled * 24, 6, 115);
+      // Preserve evolutionary proportions while staying scaled to limb thickness
+      const scaled = Math.pow(THREE.MathUtils.clamp(normalized, 0.22, 6.0), 0.52);
+      segLength = THREE.MathUtils.clamp(radiusBaselineLen * scaled, 4.5, radiusBaselineLen * 2.1);
     } else {
-      segLength = lengthVec.length() * (isRootTrunk ? 1.0 : rng.range(0.88, 1.12));
+      segLength = radiusBaselineLen * (isRootTrunk ? 1.0 : rng.range(0.86, 1.14));
     }
 
-    // End radius: depth taper vs species richness
+    // End radius: sturdy botanical taper vs Da Vinci species richness
     let endRadius: number;
     if (options.thicknessMode === 'richness') {
       if (isLeaf) {
-        endRadius = Math.max(0.08, startFrame.radius * 0.42);
+        endRadius = Math.max(0.24, startFrame.radius * 0.58);
       } else {
-        const avgChildRadius =
-          clade.children.reduce((acc, ch) => acc + computeRichnessRadius(ch), 0) /
-          clade.children.length;
-        endRadius = Math.min(startFrame.radius * 0.96, Math.max(0.18, avgChildRadius * 1.15));
+        const maxChildRadius = clade.children.reduce(
+          (acc, ch) => Math.max(acc, computeRichnessRadius(ch)),
+          0.42,
+        );
+        endRadius = THREE.MathUtils.clamp(
+          maxChildRadius * 1.06,
+          0.38,
+          startFrame.radius * 0.92,
+        );
       }
     } else {
+      const targetNext = Math.max(0.36, baseTrunkRadius * Math.pow(depthTaper, level + 1));
       endRadius = isLeaf
-        ? Math.max(0.06, startFrame.radius * 0.4)
-        : Math.max(0.08, nextLengthVec.x);
+        ? Math.max(0.24, startFrame.radius * 0.56)
+        : Math.min(startFrame.radius * 0.9, Math.max(0.36, targetNext));
     }
 
     const { geometry, endFrame, midPos, curveParams, triangleCount } = buildCurvedBranchGeometry(
@@ -636,13 +647,17 @@ export function buildFractalTree(
           options.thicknessMode === 'richness'
             ? {
                 ...endFrame,
-                radius: Math.min(endFrame.radius, Math.max(0.14, computeRichnessRadius(child))),
+                radius: Math.min(endFrame.radius, Math.max(0.36, computeRichnessRadius(child))),
               }
-            : endFrame;
-        recurse(child, childStartFrame, childDir, nextLengthVec, false);
+            : {
+                ...endFrame,
+                radius: Math.max(0.32, endFrame.radius * (count > 2 ? 0.9 : 0.95)),
+              };
+        recurse(child, childStartFrame, childDir, level + 1, false);
       }
     } else {
-      const foliageScale = THREE.MathUtils.clamp(depth / 14, 0.75, 1.8);
+      // Generous canopy puff scale proportional to terminal twig length so crowns merge into a lush tree
+      const foliageScale = THREE.MathUtils.clamp(segLength * 0.24, 1.4, 3.6);
       foliageTips.push({
         pos: endFrame.pos.clone(),
         tangent: endFrame.tangent.clone(),
@@ -651,22 +666,19 @@ export function buildFractalTree(
       });
 
       if (clade.name) {
-        // Float species label cleanly just beyond the foliage tuft
+        // Float species label cleanly just beyond the foliage crown
         const labelPos = endFrame.pos
           .clone()
-          .addScaledVector(endFrame.tangent, foliageScale * 3.8 + 2.2)
-          .add(new THREE.Vector3(0, 1.8, 0));
+          .addScaledVector(endFrame.tangent, foliageScale * 2.4 + 2.0)
+          .add(new THREE.Vector3(0, 1.6, 0));
         const entry = createLazyLabelEntry(clade.name, labelPos, clade, 'leaf');
         labels.push(entry);
       }
     }
   }
 
-  const initialLengthVec = new THREE.Vector3(depth, depth, depth * 2);
   const startRadius =
-    options.thicknessMode === 'richness'
-      ? computeRichnessRadius(rootClade)
-      : initialLengthVec.x;
+    options.thicknessMode === 'richness' ? computeRichnessRadius(rootClade) : baseTrunkRadius;
 
   const initialFrame: BranchFrame = {
     pos: new THREE.Vector3(0, -0.5, 0),
@@ -685,7 +697,7 @@ export function buildFractalTree(
     Math.sin(leanAngle) * Math.sin(leanAzimuth),
   ).normalize();
 
-  recurse(rootClade, initialFrame, trunkDir, initialLengthVec, true);
+  recurse(rootClade, initialFrame, trunkDir, 0, true);
 
   const foliage = createFoliageSystem(foliageTips, rng, options.colorMode === 'clade');
   foliage.setVisible(options.showFoliage);

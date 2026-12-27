@@ -501,63 +501,65 @@ export function createFoliageSystem(
   rng: SeededRng,
   initialColorByClade: boolean,
 ): FoliageSystem {
-  const tuftsPerTip = 8;
-  const totalInstances = Math.max(1, tips.length * tuftsPerTip);
+  // 3 overlapping 10-tuft billowing oak canopy puffs per tip (= 30 dense broadleaf tufts per tip!)
+  const puffsPerTip = 3;
+  const totalInstances = Math.max(1, tips.length * puffsPerTip);
 
   const windTimeUniform = { value: 0 };
   const material = new THREE.MeshStandardMaterial({
     map: getLeafClusterTexture(),
-    alphaTest: 0.35,
+    alphaTest: 0.32,
     side: THREE.DoubleSide,
-    roughness: 0.78,
+    roughness: 0.74,
     metalness: 0.0,
   });
-  attachLeafWindShader(material, windTimeUniform, 1.45, 0.085);
+  attachLeafWindShader(material, windTimeUniform, 1.35, 0.06, { sunlitShading: true });
 
-  const mesh = new THREE.InstancedMesh(getClusterGeometry(), material, totalInstances);
+  const mesh = new THREE.InstancedMesh(getCanopyPuffGeometry(), material, totalInstances);
   mesh.castShadow = false;
   mesh.receiveShadow = true;
 
   const colors: LeafColorPair[] = [];
   const dummy = new THREE.Object3D();
   const up = new THREE.Vector3(0, 1, 0);
-  const baseGreenA = new THREE.Color(0x3f8f46);
-  const baseGreenB = new THREE.Color(0x6fb352);
+  const baseGreenA = new THREE.Color(0x3a8240);
+  const baseGreenB = new THREE.Color(0x6db34e);
 
   let idx = 0;
   for (const tip of tips) {
     const rawCladeCol = new THREE.Color(tip.groupColor);
     const tintedCladeCol = baseGreenB.clone().lerp(rawCladeCol, 0.72);
 
-    for (let k = 0; k < tuftsPerTip; k++) {
-      const offset = new THREE.Vector3(
-        rng.range(-1, 1),
-        rng.range(-0.6, 1.0),
-        rng.range(-1, 1),
-      );
-      if (offset.lengthSq() > 0.001) {
-        offset.normalize().multiplyScalar(rng.range(0.3, 3.4) * tip.scale);
-      }
+    for (let k = 0; k < puffsPerTip; k++) {
+      const offset =
+        k === 0
+          ? tip.tangent.clone().multiplyScalar(tip.scale * 0.45)
+          : new THREE.Vector3(
+              rng.range(-1, 1),
+              rng.range(-0.35, 0.85),
+              rng.range(-1, 1),
+            )
+              .normalize()
+              .multiplyScalar(rng.range(0.7, 1.65) * tip.scale);
 
       const pos = tip.pos.clone().add(offset);
 
       const dir = tip.tangent
         .clone()
-        .add(new THREE.Vector3(rng.range(-0.9, 0.9), rng.range(-0.4, 0.8), rng.range(-0.9, 0.9)))
+        .lerp(up, 0.45)
+        .add(new THREE.Vector3(rng.range(-0.35, 0.35), rng.range(-0.1, 0.3), rng.range(-0.35, 0.35)))
         .normalize();
       const baseQuat = new THREE.Quaternion().setFromUnitVectors(up, dir);
       const twist = new THREE.Quaternion().setFromAxisAngle(dir, rng.range(0, Math.PI * 2));
       baseQuat.premultiply(twist);
 
-      const scale = tip.scale * rng.range(4.8, 7.6);
+      const scale = tip.scale * (k === 0 ? rng.range(2.6, 3.2) : rng.range(2.0, 2.7));
       const naturalColor = baseGreenA
         .clone()
         .lerp(baseGreenB, rng.next())
         .multiplyScalar(rng.range(0.86, 1.14));
 
       const cladeColor = tintedCladeCol.clone().multiplyScalar(rng.range(0.86, 1.14));
-      // Keep RNG consumption identical to preserve deterministic layout seeds
-      rng.range(0, Math.PI * 2);
 
       colors.push({ naturalColor, cladeColor });
 

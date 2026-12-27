@@ -182,6 +182,7 @@ def build_pbdb_fractal(
     virtual_nodes=None,
     default_root_ma=245.0,
     min_leaf_ma=66.0,
+    require_min_fea_ma=None,
 ):
     reparent_overrides = reparent_overrides or {}
     virtual_nodes = virtual_nodes or {}
@@ -209,6 +210,10 @@ def build_pbdb_fractal(
     for oid, r in nodes.items():
         if oid == root_oid:
             continue
+        if require_min_fea_ma is not None and r.get("rnk") == 5:
+            fea_val = r.get("fea")
+            if fea_val is not None and float(fea_val) < require_min_fea_ma:
+                continue
         # Exclude descendants of excluded clades
         skip = False
         cur = oid
@@ -434,6 +439,7 @@ def main():
     }
 
     # Classic Seeley (1887) / Benson et al. (2018) Saurischia (Theropoda + Sauropodomorpha) vs Ornithischia
+    dino_exclude = ("Aves", "Neornithes", "Galliformes", "Colymbidae")
     build_pbdb_fractal(
         valid=dino_valid,
         root_name="Dinosauria",
@@ -443,10 +449,11 @@ def main():
         color_rules=dino_colors,
         common_aliases=DINO_COMMON_ALIASES,
         out_filename="dinosaurs.fractal.json",
-        exclude_clades=("Aves",),
+        exclude_clades=dino_exclude,
         reparent_overrides={"Theropoda": dino_by_name["Saurischia"]},
         default_root_ma=245.0,
         min_leaf_ma=66.0,
+        require_min_fea_ma=65.5,
     )
 
     # Baron, Norman & Barrett (2017) Nature Ornithoscelida hypothesis:
@@ -461,7 +468,7 @@ def main():
         color_rules={**dino_colors, "Ornithoscelida": 2},
         common_aliases=DINO_COMMON_ALIASES,
         out_filename="dinosaurs-ornithoscelida.fractal.json",
-        exclude_clades=("Aves",),
+        exclude_clades=dino_exclude,
         virtual_nodes={
             ornithoscelida_oid: {
                 "oid": ornithoscelida_oid,
@@ -482,6 +489,7 @@ def main():
         },
         default_root_ma=245.0,
         min_leaf_ma=66.0,
+        require_min_fea_ma=65.5,
     )
 
     # 3. Pterosaurs (Mesozoic Flying Reptiles)

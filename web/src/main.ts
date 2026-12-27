@@ -76,7 +76,7 @@ import { ExportBranchSpec, exportTreeModel } from './treeExport';
 import { CameraMode, CameraRig } from './controls';
 import { EnvironmentController, getTerrainHeight } from './environment';
 import { randomSeed, readUrlState, writeUrlState } from './rng';
-import { fetchWikiSummary, WikiSummary } from './wiki';
+import { fetchWikiSummary, WikiContext, WikiSummary } from './wiki';
 import { CladeExplorer } from './explorer';
 
 // DOM Elements
@@ -1615,7 +1615,7 @@ function launchSpeciesHuntRound(target: ReturnType<AntQuestGame['buildTargetFrom
   if (questWikiAbort) questWikiAbort.abort();
   const ctrl = new AbortController();
   questWikiAbort = ctrl;
-  void fetchWikiSummary(target.scientificName, ctrl.signal)
+  void fetchWikiSummary(target.scientificName, ctrl.signal, getWikiContextForDataset())
     .then((summary) => {
       if (ctrl.signal.aborted || !questGame.active) return;
       questTargetWiki = summary;
@@ -1836,6 +1836,25 @@ function renderForkOptions(options: ForkOption[] | null): void {
   });
 
   antForkBarEl.classList.remove('hidden');
+}
+
+function getWikiContextForDataset(): WikiContext {
+  if (fractalData) {
+    const lowerTitle = fractalData.title.toLowerCase();
+    if (fractalData.unitLabel === 'genera') {
+      if (lowerTitle.includes('pterosaur')) return 'pterosaur';
+      if (lowerTitle.includes('trilobite')) return 'trilobite';
+      return 'dinosaur';
+    }
+    if (fractalData.unitLabel === 'breeds') return 'dog';
+    if (fractalData.unitLabel === 'strains') return 'yeast';
+    if (fractalData.unitLabel === 'cultivars') return 'citrus';
+    if (fractalData.unitLabel === 'scripts') return 'script';
+    if (fractalData.unitLabel === 'languages') return 'language';
+    if (fractalData.unitLabel === 'words') return 'word';
+    return 'biology';
+  }
+  return 'biology';
 }
 
 function isBiologicalDataset(): boolean {
@@ -2433,7 +2452,7 @@ function loadWikiByName(name: string | null, gloss: string | null = null): void 
   wikiAbort = controller;
   renderWikiState('loading', name);
 
-  void fetchWikiSummary(name, controller.signal)
+  void fetchWikiSummary(name, controller.signal, getWikiContextForDataset())
     .then((summary) => {
       if (controller.signal.aborted) return;
       renderWikiState(summary ?? 'none', name);

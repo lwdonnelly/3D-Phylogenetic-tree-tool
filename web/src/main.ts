@@ -604,7 +604,6 @@ const bestMrcaRingInner = new THREE.Mesh(
   new THREE.TorusGeometry(1.18, 0.075, 10, 40),
   new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.8 }),
 );
-bestMrcaRingInner.rotation.x = Math.PI / 2;
 bestMrcaBeaconGroup.add(bestMrcaCore, bestMrcaRingInner);
 scene.add(bestMrcaBeaconGroup);
 
@@ -697,23 +696,24 @@ function updateBestMrcaBeacon(elapsed: number): void {
   }
 
   const mrcaId = metazooaGame.bestMrcaId;
-  const tip = fractalEngine.getBranchWorldTip(mrcaId);
-  if (!tip) {
+  const mid = fractalEngine.getBranchWorldMid(mrcaId);
+  if (!mid) {
     bestMrcaBeaconGroup.visible = false;
     if (bestMrcaLabelSprite) bestMrcaLabelSprite.visible = false;
     return;
   }
 
-  const distToCam = camera.position.distanceTo(tip.pos);
-  // Subtle, branch-proportioned ring & pin that stays clear without overpowering the canopy
-  const baseScale = Math.max(tip.radius * 1.12, THREE.MathUtils.clamp(distToCam * 0.008, 0.75, 3.0));
-  bestMrcaBeaconGroup.position.copy(tip.pos);
+  const distToCam = camera.position.distanceTo(mid.pos);
+  // Wrap sleek emerald collar ring around the branch midpoint, matching the selection ring!
+  const baseScale = Math.max(mid.radius * 1.16, THREE.MathUtils.clamp(distToCam * 0.007, 0.65, 2.6));
+  bestMrcaBeaconGroup.position.copy(mid.pos);
+  bestMrcaBeaconGroup.quaternion.setFromUnitVectors(RING_Z_AXIS, mid.tangent);
   bestMrcaBeaconGroup.scale.setScalar(baseScale);
   bestMrcaBeaconGroup.visible = true;
 
   const pulse = 1 + Math.sin(elapsed * 2.4) * 0.08;
   bestMrcaCore.scale.setScalar(pulse);
-  bestMrcaRingInner.scale.setScalar(1 + Math.sin(elapsed * 2.4 - 0.6) * 0.06);
+  bestMrcaRingInner.scale.setScalar(1 + Math.sin(elapsed * 2.4 - 0.6) * 0.05);
   bestMrcaRingInner.rotation.z = elapsed * 0.45;
 
   const name = fractalData.getFriendlyName(mrcaId);
@@ -722,9 +722,9 @@ function updateBestMrcaBeacon(elapsed: number): void {
     bestMrcaLabelSprite.visible = true;
     const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.032, 1.5, 9.5);
     bestMrcaLabelSprite.position.set(
-      tip.pos.x,
-      tip.pos.y + baseScale * 1.35 + labelHeightWorld * 0.55,
-      tip.pos.z,
+      mid.pos.x,
+      mid.pos.y + baseScale * 1.35 + labelHeightWorld * 0.55,
+      mid.pos.z,
     );
     bestMrcaLabelSprite.scale.set(labelHeightWorld * bestMrcaLabelAspect, labelHeightWorld, 1);
   }
@@ -2527,8 +2527,8 @@ function refreshClassicHighlights(): void {
     const mrcaRec = primaryTree.branches.get(activeMrca.mrca.id);
     if (mrcaRec) {
       mrcaRec.mesh.material = selectedMat;
-      mrcaBeaconGroup.position.copy(mrcaRec.endPos).add(primaryTree.group.position);
-      mrcaBeaconGroup.scale.setScalar(Math.max(1.8, mrcaRec.endRadius * 1.45));
+      mrcaBeaconGroup.position.copy(mrcaRec.midPos).add(primaryTree.group.position);
+      mrcaBeaconGroup.scale.setScalar(Math.max(1.4, mrcaRec.endRadius * 1.15));
       mrcaBeaconGroup.visible = true;
     } else {
       mrcaBeaconGroup.visible = false;
@@ -3050,10 +3050,10 @@ function updateFractalMrcaBeacon(): void {
     mrcaBeaconGroup.visible = false;
     return;
   }
-  const tip = fractalEngine.getBranchWorldTip(activeFractalMrca.mrca);
-  if (tip) {
-    mrcaBeaconGroup.position.copy(tip.pos);
-    mrcaBeaconGroup.scale.setScalar(Math.max(2.0, tip.radius * 1.45));
+  const mid = fractalEngine.getBranchWorldMid(activeFractalMrca.mrca);
+  if (mid) {
+    mrcaBeaconGroup.position.copy(mid.pos);
+    mrcaBeaconGroup.scale.setScalar(Math.max(1.4, mid.radius * 1.15));
     mrcaBeaconGroup.visible = true;
   } else {
     mrcaBeaconGroup.visible = false;

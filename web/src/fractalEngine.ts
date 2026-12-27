@@ -1035,13 +1035,26 @@ export class FractalTreeEngine {
 
   public getBranchWorldMid(nodeId: number): { pos: THREE.Vector3; radius: number; tangent: THREE.Vector3 } | null {
     const b = this.active.get(nodeId);
-    if (!b) return null;
-    const s = sampleBranchCurve(b.curveParams, 0.5);
-    return {
-      pos: s.pos,
-      radius: s.radius,
-      tangent: s.tangent,
-    };
+    if (b) {
+      const s = sampleBranchCurve(b.curveParams, 0.5);
+      return {
+        pos: s.pos,
+        radius: s.radius,
+        tangent: s.tangent,
+      };
+    }
+    const lod = this.ancestorLodMeshes.get(nodeId);
+    if (lod) {
+      const tan = new THREE.Vector3().subVectors(lod.endPos, lod.startPos);
+      if (tan.lengthSq() < 1e-6) tan.set(0, 1, 0);
+      else tan.normalize();
+      return {
+        pos: lod.midPos.clone(),
+        radius: lod.radius,
+        tangent: tan,
+      };
+    }
+    return null;
   }
 
   public getBranchWorldTip(nodeId: number): { pos: THREE.Vector3; radius: number; tangent: THREE.Vector3 } | null {

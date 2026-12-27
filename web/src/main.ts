@@ -319,6 +319,13 @@ const wikiCardEl = document.getElementById('wiki-card') as HTMLDivElement;
 const wikiSourcePillEl = document.getElementById('wiki-source-pill') as HTMLDivElement;
 const wikiSourceTextEl = document.getElementById('wiki-source-text') as HTMLSpanElement;
 const wikiSourceBackBtn = document.getElementById('wiki-source-back-btn') as HTMLButtonElement;
+const dinoHypothesisSectionEl = document.getElementById('dino-hypothesis-section') as HTMLElement;
+const dinoHypBadgeEl = document.getElementById('dino-hyp-badge') as HTMLSpanElement;
+const dinoHypClassicBtn = document.getElementById('dino-hyp-classic-btn') as HTMLButtonElement;
+const dinoHypOrnithBtn = document.getElementById('dino-hyp-ornith-btn') as HTMLButtonElement;
+const dinoCardClassicEl = document.getElementById('dino-card-classic') as HTMLDivElement;
+const dinoCardOrnithEl = document.getElementById('dino-card-ornith') as HTMLDivElement;
+const dinoHypActiveSummaryEl = document.getElementById('dino-hyp-active-summary') as HTMLParagraphElement;
 const mrcaALabel = document.getElementById('mrca-a-label') as HTMLSpanElement;
 const mrcaBLabel = document.getElementById('mrca-b-label') as HTMLSpanElement;
 const mrcaClearBtn = document.getElementById('mrca-clear-btn') as HTMLButtonElement;
@@ -1755,6 +1762,23 @@ function closeTimeTravelBar(): void {
   fractalEngine?.setTimeCutMa(null);
 }
 
+function syncDinoHypothesisCard(): void {
+  const isClassic = currentDatasetUrl.endsWith('/data/dinosaurs.fractal.json');
+  const isOrnith = currentDatasetUrl.endsWith('/data/dinosaurs-ornithoscelida.fractal.json');
+  const show = isClassic || isOrnith;
+  dinoHypothesisSectionEl.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  dinoHypBadgeEl.textContent = isOrnith ? 'Ornithoscelida 2017' : 'Classic 1887';
+  dinoHypClassicBtn.classList.toggle('active', isClassic);
+  dinoHypOrnithBtn.classList.toggle('active', isOrnith);
+  dinoCardClassicEl.classList.toggle('active', isClassic);
+  dinoCardOrnithEl.classList.toggle('active', isOrnith);
+  dinoHypActiveSummaryEl.textContent = isOrnith
+    ? 'Viewing Baron, Norman & Barrett (2017): Theropoda and Ornithischia share a branch (Ornithoscelida), while Sauropodomorpha splits separately with early Triassic Herrerasauridae.'
+    : 'Viewing the classic Seeley (1887) hip-bone split: Theropoda and Sauropodomorpha share the lizard-hipped Saurischia branch, opposite bird-hipped Ornithischia.';
+}
+
 function configureTimeTravelForData(data: FractalTreeData | null): void {
   closeTimeTravelBar();
   const supportsTime =
@@ -3089,6 +3113,7 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
   mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);
+  syncDinoHypothesisCard();
 
   tree2d.setUnitLabel(fractalData.unitLabel);
   tree2d.setFractalData(fractalData, 0);
@@ -3125,6 +3150,7 @@ function loadTreeFromText(content: string, filename = ''): void {
   fullSourceFractalData = null;
   restoreFullTreeBtn.classList.add('hidden');
   configureTimeTravelForData(null);
+  syncDinoHypothesisCard();
   clearFractalEngine();
   currentRootClade = parseTreeText(content, filename);
   allNamedClades = collectClades(currentRootClade).filter((c) => c.name.length > 0);
@@ -4190,6 +4216,28 @@ datasetSelect.addEventListener('change', () => {
   restoreFullTreeBtn.classList.add('hidden');
   void loadDatasetUrl(datasetSelect.value);
 });
+
+function switchDinosaurHypothesis(url: string): void {
+  if (currentDatasetUrl === url) return;
+  fullSourceFractalData = null;
+  prunerSelectedIds = [];
+  restoreFullTreeBtn.classList.add('hidden');
+  datasetSelect.value = url;
+  void loadDatasetUrl(url);
+}
+
+dinoHypClassicBtn.addEventListener('click', () =>
+  switchDinosaurHypothesis('/data/dinosaurs.fractal.json'),
+);
+dinoHypOrnithBtn.addEventListener('click', () =>
+  switchDinosaurHypothesis('/data/dinosaurs-ornithoscelida.fractal.json'),
+);
+dinoCardClassicEl.addEventListener('click', () =>
+  switchDinosaurHypothesis('/data/dinosaurs.fractal.json'),
+);
+dinoCardOrnithEl.addEventListener('click', () =>
+  switchDinosaurHypothesis('/data/dinosaurs-ornithoscelida.fractal.json'),
+);
 
 async function handleUploadedFile(file: File): Promise<void> {
   try {

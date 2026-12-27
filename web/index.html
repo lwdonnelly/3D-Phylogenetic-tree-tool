@@ -488,6 +488,60 @@
 
         <!-- Tab 1: Wikipedia Info + MRCA Compare -->
         <div id="tab-info" class="drawer-body">
+          <!-- Dinosaur Hypothesis Explainer & Switcher (shown only on Dinosaur datasets) -->
+          <section id="dino-hypothesis-section" class="card-section dino-hyp-card hidden">
+            <div class="section-header-row">
+              <span class="section-title">🦖 Dinosaur Tree Debate</span>
+              <span id="dino-hyp-badge" class="badge dino-hyp-badge">Classic 1887</span>
+            </div>
+
+            <div class="segmented dino-hyp-switch" role="group" aria-label="Switch Dinosaur Hypothesis">
+              <button id="dino-hyp-classic-btn" class="seg-btn active" type="button" title="Seeley (1887) / Langer et al. (2017): Saurischia + Ornithischia">
+                Classic (1887)
+              </button>
+              <button id="dino-hyp-ornith-btn" class="seg-btn" type="button" title="Baron, Norman &amp; Barrett (2017, Nature): Ornithoscelida + Saurischia">
+                Ornithoscelida (2017)
+              </button>
+            </div>
+
+            <div class="dino-hyp-grid">
+              <div id="dino-card-classic" class="dino-hyp-option active">
+                <div class="dino-hyp-opt-title">Classic · Hip-Bone Split</div>
+                <div class="dino-hyp-tree">
+                  <div><span class="dino-clade-tag saur">Saurischia</span> 🦖 Theropods + 🦕 Sauropods</div>
+                  <div><span class="dino-clade-tag orn">Ornithischia</span> 🦏 Horned, armored &amp; duckbills</div>
+                </div>
+              </div>
+              <div id="dino-card-ornith" class="dino-hyp-option">
+                <div class="dino-hyp-opt-title">Ornithoscelida · 2017 Nature</div>
+                <div class="dino-hyp-tree">
+                  <div><span class="dino-clade-tag ornsc">Ornithoscelida</span> 🦖 Theropods + 🦏 Ornithischians</div>
+                  <div><span class="dino-clade-tag saur">Saurischia*</span> 🦕 Sauropods + Herrerasaurids</div>
+                </div>
+              </div>
+            </div>
+
+            <p id="dino-hyp-active-summary" class="dino-hyp-summary"></p>
+
+            <details class="phyloguessr-guide dino-hyp-details">
+              <summary class="phyloguessr-guide-summary">
+                <span>Why do paleontologists debate this?</span>
+                <span class="phyloguessr-guide-chevron" aria-hidden="true">▾</span>
+              </summary>
+              <div class="phyloguessr-guide-body">
+                <p>
+                  <strong>Classic Hypothesis (Harry Seeley, 1887):</strong> For 130 years, dinosaurs were divided by pelvic structure into <em>lizard-hipped</em> <strong>Saurischia</strong> (meat-eating theropods + long-necked sauropods) and <em>bird-hipped</em> <strong>Ornithischia</strong> (<em>Triceratops</em>, <em>Stegosaurus</em>, <em>Ankylosaurus</em>, hadrosaurs). Ironically, birds evolved from lizard-hipped theropods and developed a bird-like hip independently.
+                </p>
+                <p>
+                  <strong>Ornithoscelida (Baron, Norman &amp; Barrett, 2017 <em>Nature</em>):</strong> By scoring 457 anatomical traits across 74 early dinosaurs, researchers found 21 skull, jaw, and limb traits uniting <strong>Theropoda + Ornithischia</strong> into <strong>Ornithoscelida</strong> (reviving a name coined by T. H. Huxley in 1870), leaving long-necked sauropods with early Triassic predators like <em>Herrerasaurus</em>.
+                </p>
+                <p class="phyloguessr-guide-note">
+                  <strong>Still an open question:</strong> Later in 2017, Langer et al. rescored contentious Triassic fossils (<em>Herrerasaurus</em>, <em>Pisanosaurus</em>, <em>Chilesaurus</em>) and recovered the classic tree — with narrow statistical margins. Both trees here contain the exact same <strong>1,602 real Paleobiology Database (PBDB) genera</strong>; only the deep ~235 Ma root split changes.
+                </p>
+              </div>
+            </details>
+          </section>
+
           <section class="card-section">
             <div class="section-title">Wikipedia Info</div>
             <div id="wiki-source-pill" class="wiki-source-pill hidden">

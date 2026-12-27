@@ -241,11 +241,11 @@ function computeMidControlPoint(
   isLeafTwig: boolean,
   isSideAttached = false,
 ): THREE.Vector3 {
-  // Side-attached branches (asymmetric minor branches & spiral shoots) depart crisply outward
-  // from their parent's bark shoulder so they are never swallowed by a thicker sibling trunk above!
-  const blend = isSideAttached ? (isLeafTwig ? 0.56 : 0.62) : isLeafTwig ? 0.24 : 0.30;
+  // Side-attached branches (asymmetric minor branches & spiral shoots) turn IMMEDIATELY outward
+  // through the parent's bark wall so they NEVER climb vertically up into the next child branch!
+  const blend = isSideAttached ? (isLeafTwig ? 0.86 : 0.90) : isLeafTwig ? 0.24 : 0.30;
   const midDir = startTangent.clone().lerp(targetDir, blend).normalize();
-  return startPos.clone().addScaledVector(midDir, segLength * (isLeafTwig ? 0.50 : 0.48));
+  return startPos.clone().addScaledVector(midDir, segLength * (isSideAttached ? 0.42 : isLeafTwig ? 0.50 : 0.48));
 }
 
 function buildCurvedTube(
@@ -336,7 +336,15 @@ function buildCurvedTube(
     }
     r = Math.max(0.015, r);
 
-    if (step > 0) {
+    if (step === 0 && isSideAttached) {
+      // Align Ring 0 directly to the outward departure tangent `d0` so side-attached shoots
+      // emerge as smooth, round cylinders instead of pinching flat against the parent bark!
+      tmpQuat.setFromUnitVectors(curTan, tmpTan);
+      curU.applyQuaternion(tmpQuat);
+      curU.addScaledVector(tmpTan, -curU.dot(tmpTan)).normalize();
+      curV.crossVectors(tmpTan, curU).normalize();
+      curTan.copy(tmpTan);
+    } else if (step > 0) {
       const arcStep = tmpPos.distanceTo(prevPos);
       curVCoord += arcStep / Math.max(0.001, r * 3.8);
 
@@ -1033,13 +1041,13 @@ export class FractalTreeEngine {
     return b.midPos.clone();
   }
 
-  /** Returns the visual midpoint parameter t along a branch (shifted outward past bark weld for side-attached shoots). */
+  /** Returns the visual midpoint parameter t along a branch (centered on the exposed limb outside parent bark). */
   private getVisibleMidT(nodeId: number): number {
     const parentId = this.data.parents[nodeId];
     if (parentId < 0) return 0.5;
     const layout = this.getSpiralChildLayout(parentId);
     const isSideAttached = (layout.attachTById.get(nodeId) ?? 1.0) < 0.995;
-    return isSideAttached ? 0.64 : 0.5;
+    return isSideAttached ? 0.66 : 0.5;
   }
 
   public getBranchWorldMid(nodeId: number): { pos: THREE.Vector3; radius: number; tangent: THREE.Vector3 } | null {
@@ -1599,11 +1607,11 @@ export class FractalTreeEngine {
     const goldenTwist = depth * 2.3999632;
     const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
     const sector = count > 0 ? (Math.PI * 2) / count : Math.PI * 2;
-    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (count - 4) * 0.028, 0.32, 0.56) : 0;
+    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (count - 4) * 0.025, 0.32, 0.52) : 0;
 
     // Only keep child #2 at the shoot tip (attachT = 1.0) if it is genuinely co-dominant with child #1.
-    // Otherwise (e.g. Sauropodomorpha 379 vs Herrerasauridae 4 on Ornithoscelida Saurischia),
-    // seat it cleanly on the parent's own upper shoulder (<= 0.86) so the huge continuation trunk never swallows it!
+    // All spiral side shoots attach at <= 0.78 (leaving >= 22% clean parent bark below the next branch!)
+    // so NO side shoot ever touches or hugs the continuation trunk above!
     const top0Leaves = count > 0 ? Math.max(1, this.data.leafCounts[ordered[0]]) : 1;
     const top1Leaves = count > 1 ? Math.max(1, this.data.leafCounts[ordered[1]]) : 0;
     const spiralCrownCount = isSpiral ? (top1Leaves >= top0Leaves * 0.38 ? 2 : 1) : 0;
@@ -1628,7 +1636,7 @@ export class FractalTreeEngine {
           attachTById.set(sid, 1.0);
         } else {
           const spiralIdx = i - spiralCrownCount;
-          attachTById.set(sid, 0.86 - ((spiralIdx + 0.5) / spiralTotal) * span);
+          attachTById.set(sid, 0.78 - ((spiralIdx + 0.5) / spiralTotal) * span);
         }
       } else {
         const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.18;
@@ -1637,7 +1645,7 @@ export class FractalTreeEngine {
         const isAsymmetricMinor = count >= 2 && myLeaves < maxLeaves * 0.38;
         if (isAsymmetricMinor) {
           // Anchor on the parent's own upper shoulder strictly below the dominant sibling's base
-          attachTById.set(sid, Math.max(0.62, 0.84 - minorIdx * 0.1));
+          attachTById.set(sid, Math.max(0.54, 0.76 - minorIdx * 0.1));
           minorIdx++;
         } else {
           attachTById.set(sid, 1.0);
@@ -1723,15 +1731,16 @@ export class FractalTreeEngine {
           const crownBase = isLeaf ? 34 : share > 0.72 ? 16 : 28;
           spreadAngle = THREE.MathUtils.degToRad(crownBase + hashFloat(this.seed, sid, 24) * 12);
         } else {
-          // Spiral side shoots depart cleanly outward down the parent's bark (52° -> 76°)
-          const frac = THREE.MathUtils.clamp((0.86 - attachTs[i]) / 0.56, 0, 1);
-          const baseDeg = 52 + frac * 22 + hashFloat(this.seed, sid, 24) * 8;
+          // Spiral side shoots depart boldly outward (68° -> 84°) directly through the parent's own bark
+          // so they stay 100% clear of the continuation trunk above!
+          const frac = THREE.MathUtils.clamp((0.78 - attachTs[i]) / 0.52, 0, 1);
+          const baseDeg = 68 + frac * 14 + hashFloat(this.seed, sid, 24) * 6;
           spreadAngle = THREE.MathUtils.degToRad(baseDeg);
         }
       } else if (isSideAttached) {
         // Asymmetric minor branch emerging from the parent's upper shoulder departs cleanly outward
-        // (58°–70°) so it clears the parent bark below the dominant trunk without ever overlapping it!
-        const baseDeg = isLeaf ? 56 : 58;
+        // (66°–78°) so it clears the parent bark well below the dominant trunk!
+        const baseDeg = isLeaf ? 64 : 66;
         spreadAngle = THREE.MathUtils.degToRad(baseDeg + hashFloat(this.seed, sid, 24) * 12);
       } else {
         // Natural broad oak-tree crown spread around startFrame.tangent:
@@ -1760,16 +1769,19 @@ export class FractalTreeEngine {
         .normalize();
 
       // Gentle phototropism lifting limbs into a rounded upward oak canopy
-      const liftFloor = isLeaf ? 0.10 : isSideAttached ? 0.20 : 0.34;
+      // (keep side-attached shoots free to depart cleanly outward without getting pushed back up into the trunk above!)
+      const liftFloor = isSideAttached ? 0.04 : isLeaf ? 0.10 : 0.34;
       const dir =
         spreadDir.y < liftFloor
           ? spreadDir
               .clone()
               .lerp(WORLD_UP, 0.16 + THREE.MathUtils.clamp((liftFloor - spreadDir.y) / 0.85, 0, 1) * 0.42)
               .normalize()
-          : spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
+          : isSideAttached
+            ? spreadDir.clone()
+            : spreadDir.clone().lerp(WORLD_UP, 0.04).normalize();
 
-      const hardMinY = isLeaf ? -0.02 : isSideAttached ? 0.10 : 0.24;
+      const hardMinY = isSideAttached ? -0.10 : isLeaf ? -0.02 : 0.24;
       minYs[i] = hardMinY;
       if (dir.y < hardMinY) {
         const horizLen = Math.hypot(dir.x, dir.z);
@@ -1958,10 +1970,10 @@ export class FractalTreeEngine {
       lenRatio *= 1 + Math.min(0.7, Math.log2(childCount / 4) * 0.26);
     }
 
-    // Side-attached branches start welded inside the parent's bark cylinder (collarOut <= 0.88*R - r),
-    // so add the short bark-exit clearance to lenRatio so the exposed visible limb stays full-length!
+    // Side-attached branches root dead-center on the parent's spine (`s.pos`) for a 100% watertight
+    // weld from every angle, so add the parent-radius clearance to lenRatio so the exposed limb is full-length!
     if (isSideAttached) {
-      lenRatio += 1.35;
+      lenRatio += 2.4;
     }
 
     const segLength = startFrame.radius * lenRatio;
@@ -2070,18 +2082,12 @@ export class FractalTreeEngine {
       }
       const childRadius = s.radius * ratio;
 
-      // Seat the entire circular base ring STRICTLY inside the parent's polygonal bark cylinder:
-      // collarOut + childRadius <= 0.85 * s.radius guarantees ZERO floating gaps from any angle!
+      // Root side-attached shoots directly on the parent's centerline `s.pos` (collarOut = 0).
+      // Because childRadius <= 0.68 * s.radius, Ring 0 is 100% mathematically guaranteed to sit
+      // inside the parent trunk from EVERY angle (zero floating gaps or cut-off base edges ever!).
       // Strictly linear in s.radius -> 100% fractal scale invariant across rebases.
-      const az = layout.azimuthById.get(childId) ?? 0;
-      const radial = new THREE.Vector3()
-        .addScaledVector(s.uAxis, Math.cos(az))
-        .addScaledVector(s.vAxis, Math.sin(az));
-      const collarOut = Math.max(0, s.radius * 0.85 - childRadius);
-      const startPos = s.pos.clone().addScaledVector(radial, collarOut);
-
       return {
-        pos: startPos,
+        pos: s.pos.clone(),
         tangent: s.tangent.clone(),
         uAxis: s.uAxis.clone(),
         vAxis: s.vAxis.clone(),

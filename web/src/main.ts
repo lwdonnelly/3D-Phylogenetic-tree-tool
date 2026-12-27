@@ -593,51 +593,19 @@ questBeaconRing.rotation.x = Math.PI / 2;
 questBeaconGroup.add(questBeaconCore, questBeaconRing);
 scene.add(questBeaconGroup);
 
-// Obvious 3D Best-MRCA Beacon + Vertical Sky Pillar + Floating Flag Sprite (for PhyloGuessr)
+// Refined, unobtrusive 3D Best-MRCA Marker + Compact Floating Tag (for PhyloGuessr)
 const bestMrcaBeaconGroup = new THREE.Group();
 bestMrcaBeaconGroup.visible = false;
 const bestMrcaCore = new THREE.Mesh(
-  new THREE.OctahedronGeometry(1.15, 0),
-  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.96 }),
-);
-const bestMrcaHalo = new THREE.Mesh(
-  new THREE.SphereGeometry(1.75, 20, 16),
-  new THREE.MeshBasicMaterial({
-    color: 0x10b981,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-  }),
+  new THREE.SphereGeometry(0.42, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 }),
 );
 const bestMrcaRingInner = new THREE.Mesh(
-  new THREE.TorusGeometry(2.35, 0.19, 12, 40),
-  new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.94 }),
+  new THREE.TorusGeometry(1.18, 0.075, 10, 40),
+  new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.8 }),
 );
 bestMrcaRingInner.rotation.x = Math.PI / 2;
-const bestMrcaRingOuter = new THREE.Mesh(
-  new THREE.TorusGeometry(3.25, 0.14, 12, 40),
-  new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 }),
-);
-bestMrcaRingOuter.rotation.x = Math.PI / 2;
-const bestMrcaBeamGeo = new THREE.CylinderGeometry(0.18, 0.65, 16, 12, 1, true);
-bestMrcaBeamGeo.translate(0, 8.2, 0);
-const bestMrcaBeam = new THREE.Mesh(
-  bestMrcaBeamGeo,
-  new THREE.MeshBasicMaterial({
-    color: 0x34d399,
-    transparent: true,
-    opacity: 0.24,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  }),
-);
-bestMrcaBeaconGroup.add(
-  bestMrcaCore,
-  bestMrcaHalo,
-  bestMrcaRingInner,
-  bestMrcaRingOuter,
-  bestMrcaBeam,
-);
+bestMrcaBeaconGroup.add(bestMrcaCore, bestMrcaRingInner);
 scene.add(bestMrcaBeaconGroup);
 
 let bestMrcaLabelSprite: THREE.Sprite | null = null;
@@ -658,46 +626,41 @@ function updateBestMrcaLabelTexture(text: string): void {
 
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d')!;
-  const label = `🎯 BEST MRCA · ${text}`;
-  const font = '800 34px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const label = `🎯 Best MRCA · ${text}`;
+  const font = '600 26px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.font = font;
   const textW = Math.ceil(ctx.measureText(label).width);
-  const padX = 28;
-  const pillH = 62;
-  const arrowH = 16;
-  c.width = Math.max(220, textW + padX * 2);
-  c.height = pillH + arrowH + 6;
+  const padX = 20;
+  const pillH = 44;
+  const arrowH = 9;
+  c.width = Math.max(170, textW + padX * 2);
+  c.height = pillH + arrowH + 4;
 
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   const w = c.width;
-  const r = 18;
-  // Dark high-contrast pill with glowing gold/emerald border
-  ctx.fillStyle = 'rgba(6, 22, 24, 0.94)';
+  const r = 14;
+  ctx.fillStyle = 'rgba(10, 18, 28, 0.88)';
   ctx.beginPath();
-  ctx.roundRect(3, 3, w - 6, pillH - 6, r);
+  ctx.roundRect(2, 2, w - 4, pillH - 4, r);
   ctx.fill();
-  const grad = ctx.createLinearGradient(0, 0, w, 0);
-  grad.addColorStop(0, '#fbbf24');
-  grad.addColorStop(0.5, '#34d399');
-  grad.addColorStop(1, '#fbbf24');
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.78)';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Downward pointer triangle
-  ctx.fillStyle = '#34d399';
+  // Subtle downward pointer
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.78)';
   ctx.beginPath();
-  ctx.moveTo(w / 2 - 14, pillH - 4);
-  ctx.lineTo(w / 2 + 14, pillH - 4);
-  ctx.lineTo(w / 2, pillH + arrowH - 2);
+  ctx.moveTo(w / 2 - 7, pillH - 2);
+  ctx.lineTo(w / 2 + 7, pillH - 2);
+  ctx.lineTo(w / 2, pillH + arrowH - 1);
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#fef08a';
-  ctx.fillText(label, w / 2, pillH / 2 + 1);
+  ctx.fillStyle = '#e2f7ec';
+  ctx.fillText(label, w / 2, pillH / 2 + 0.5);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -742,31 +705,25 @@ function updateBestMrcaBeacon(elapsed: number): void {
   }
 
   const distToCam = camera.position.distanceTo(tip.pos);
-  // Keep beacon bold and unmistakable both up close while flying and from overview distance
-  const baseScale = Math.max(tip.radius * 1.85, THREE.MathUtils.clamp(distToCam * 0.017, 1.4, 8.5));
+  // Subtle, branch-proportioned ring & pin that stays clear without overpowering the canopy
+  const baseScale = Math.max(tip.radius * 1.12, THREE.MathUtils.clamp(distToCam * 0.008, 0.75, 3.0));
   bestMrcaBeaconGroup.position.copy(tip.pos);
   bestMrcaBeaconGroup.scale.setScalar(baseScale);
   bestMrcaBeaconGroup.visible = true;
 
-  const pulse = 1 + Math.sin(elapsed * 4.4) * 0.16;
+  const pulse = 1 + Math.sin(elapsed * 2.4) * 0.08;
   bestMrcaCore.scale.setScalar(pulse);
-  bestMrcaCore.rotation.y = elapsed * 2.1;
-  bestMrcaCore.rotation.x = Math.sin(elapsed * 1.5) * 0.28;
-  bestMrcaHalo.scale.setScalar(1 + Math.sin(elapsed * 3.0) * 0.22);
-  bestMrcaRingInner.rotation.z = elapsed * 1.7;
-  bestMrcaRingInner.rotation.x = Math.PI / 2 + Math.sin(elapsed * 2.2) * 0.32;
-  bestMrcaRingOuter.rotation.z = -elapsed * 1.25;
-  bestMrcaRingOuter.rotation.y = Math.cos(elapsed * 1.8) * 0.28;
+  bestMrcaRingInner.scale.setScalar(1 + Math.sin(elapsed * 2.4 - 0.6) * 0.06);
+  bestMrcaRingInner.rotation.z = elapsed * 0.45;
 
   const name = fractalData.getFriendlyName(mrcaId);
   updateBestMrcaLabelTexture(name);
   if (bestMrcaLabelSprite) {
     bestMrcaLabelSprite.visible = true;
-    // Place crisp flag snugly above the pulsing beacon so it stays squarely in view while flying
-    const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.056, 2.8, 20);
+    const labelHeightWorld = THREE.MathUtils.clamp(distToCam * 0.032, 1.5, 9.5);
     bestMrcaLabelSprite.position.set(
       tip.pos.x,
-      tip.pos.y + baseScale * 2.1 + labelHeightWorld * 0.52,
+      tip.pos.y + baseScale * 1.35 + labelHeightWorld * 0.55,
       tip.pos.z,
     );
     bestMrcaLabelSprite.scale.set(labelHeightWorld * bestMrcaLabelAspect, labelHeightWorld, 1);

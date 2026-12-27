@@ -20,6 +20,12 @@ export type AncestorAvatarId =
   | 'penguin'
   | 'bird'
   | 'dinosaur'
+  | 'sauropod'
+  | 'ceratopsian'
+  | 'stegosaur'
+  | 'ankylosaur'
+  | 'hadrosaur'
+  | 'pterosaur'
   | 'croc'
   | 'turtle'
   | 'snake'
@@ -30,6 +36,7 @@ export type AncestorAvatarId =
   | 'shark'
   | 'fish'
   | 'octopus'
+  | 'trilobite'
   | 'spider'
   | 'crustacean'
   | 'butterfly'
@@ -84,7 +91,13 @@ const AVATAR_META: Record<AncestorAvatarId, { emoji: string; label: string }> = 
   mammal: { emoji: '🦡', label: 'Early Mammal' },
   penguin: { emoji: '🐧', label: 'Penguin' },
   bird: { emoji: '🐦', label: 'Ancestral Bird' },
-  dinosaur: { emoji: '🦖', label: 'Dinosaur' },
+  dinosaur: { emoji: '🦖', label: 'Theropod Dinosaur' },
+  sauropod: { emoji: '🦕', label: 'Sauropod' },
+  ceratopsian: { emoji: '🦏', label: 'Ceratopsian' },
+  stegosaur: { emoji: '🦕', label: 'Stegosaur' },
+  ankylosaur: { emoji: '🛡️', label: 'Ankylosaur' },
+  hadrosaur: { emoji: '🦆', label: 'Hadrosaur' },
+  pterosaur: { emoji: '🪽', label: 'Pterosaur' },
   croc: { emoji: '🐊', label: 'Crocodilian' },
   turtle: { emoji: '🐢', label: 'Turtle' },
   snake: { emoji: '🐍', label: 'Serpent' },
@@ -95,6 +108,7 @@ const AVATAR_META: Record<AncestorAvatarId, { emoji: string; label: string }> = 
   shark: { emoji: '🦈', label: 'Ancestral Shark' },
   fish: { emoji: '🐟', label: 'Ancestral Fish' },
   octopus: { emoji: '🐙', label: 'Mollusk' },
+  trilobite: { emoji: '🪲', label: 'Trilobite' },
   spider: { emoji: '🕷️', label: 'Arachnid' },
   crustacean: { emoji: '🦞', label: 'Crustacean' },
   butterfly: { emoji: '🦋', label: 'Butterfly' },
@@ -137,8 +151,13 @@ const CLADE_RULES: CladeRule[] = [
       'hyaenidae',
       'viverridae',
       'herpestidae',
+      'machairodontinae',
+      'smilodon',
+      'homotherium',
+      'nimravidae',
+      'barbourofelis',
     ],
-    keywords: ['lion', 'tiger', 'leopard', 'cheetah', 'jaguar', 'cougar', 'lynx', 'cat', 'hyena'],
+    keywords: ['lion', 'tiger', 'leopard', 'cheetah', 'jaguar', 'cougar', 'lynx', 'cat', 'hyena', 'saber-tooth', 'sabertooth'],
   },
   {
     id: 'seal',
@@ -163,8 +182,40 @@ const CLADE_RULES: CladeRule[] = [
       'procyonidae',
       'mephitidae',
       'ailuridae',
+      'canis lupus familiaris',
+      'aenocyon',
+      'epicyon',
+      'borophaginae',
     ],
-    keywords: ['wolf', 'fox', 'dog', 'coyote', 'jackal', 'dingo', 'otter', 'weasel', 'raccoon', 'badger'],
+    keywords: [
+      'wolf',
+      'fox',
+      'dog',
+      'coyote',
+      'jackal',
+      'dingo',
+      'otter',
+      'weasel',
+      'raccoon',
+      'badger',
+      'retriever',
+      'shepherd',
+      'terrier',
+      'hound',
+      'spaniel',
+      'poodle',
+      'bulldog',
+      'husky',
+      'spitz',
+      'mastiff',
+      'collie',
+      'corgi',
+      'beagle',
+      'dachshund',
+      'chihuahua',
+      'shiba',
+      'akita',
+    ],
   },
   {
     id: 'whale',
@@ -189,6 +240,11 @@ const CLADE_RULES: CladeRule[] = [
       'megaptera',
       'balaenoptera',
       'physeter',
+      'basilosaurus',
+      'dorudon',
+      'ambulocetus',
+      'pakicetus',
+      'livyatan',
     ],
     keywords: ['whale', 'dolphin', 'porpoise', 'orca', 'narwhal', 'beluga'],
   },
@@ -196,7 +252,23 @@ const CLADE_RULES: CladeRule[] = [
     id: 'elephant',
     emoji: '🐘',
     label: 'Proboscidean',
-    exact: ['proboscidea', 'elephantidae', 'elephas', 'loxodonta', 'tethytheria', 'paenungulata', 'sirenia'],
+    exact: [
+      'proboscidea',
+      'elephantidae',
+      'elephas',
+      'loxodonta',
+      'tethytheria',
+      'paenungulata',
+      'sirenia',
+      'mammuthus',
+      'mammut',
+      'deinotherium',
+      'gomphotherium',
+      'palaeoloxodon',
+      'stegodon',
+      'platybelodon',
+      'moeritherium',
+    ],
     keywords: ['elephant', 'mammoth', 'mastodon'],
   },
   {
@@ -228,6 +300,18 @@ const CLADE_RULES: CladeRule[] = [
       'camelus',
       'sus',
       'hippopotamus',
+      'paraceratherium',
+      'elasmotherium',
+      'megaloceros',
+      'chalicotherium',
+      'brontotheriidae',
+      'megacerops',
+      'entelodontidae',
+      'daeodon',
+      'macrauchenia',
+      'toxodon',
+      'andrewsarchus',
+      'uintatherium',
     ],
     keywords: [
       'deer',
@@ -273,8 +357,29 @@ const CLADE_RULES: CladeRule[] = [
     id: 'ape',
     emoji: '🦍',
     label: 'Great Ape',
-    exact: ['hominidae', 'hominoidea', 'homininae', 'hominini', 'homo', 'pan', 'gorilla', 'pongo', 'hylobatidae'],
-    keywords: ['human', 'chimpanzee', 'bonobo', 'gorilla', 'orangutan', 'gibbon', 'ape'],
+    exact: [
+      'hominidae',
+      'hominoidea',
+      'homininae',
+      'hominini',
+      'hominina',
+      'homo',
+      'pan',
+      'gorilla',
+      'pongo',
+      'hylobatidae',
+      'australopithecus',
+      'paranthropus',
+      'ardipithecus',
+      'sahelanthropus',
+      'orrorin',
+      'proconsul',
+      'kenyanthropus',
+      'dryopithecus',
+      'gigantopithecus',
+      'sivapithecus',
+    ],
+    keywords: ['human', 'chimpanzee', 'bonobo', 'gorilla', 'orangutan', 'gibbon', 'ape', 'hominin', 'neanderthal', 'denisovan'],
   },
   {
     id: 'primate',
@@ -347,8 +452,14 @@ const CLADE_RULES: CladeRule[] = [
       'dasyuridae',
       'macropus',
       'phascolarctos',
+      'diprotodon',
+      'thylacoleo',
+      'thylacinus',
+      'procoptodon',
+      'thylacosmilus',
+      'sparassodonta',
     ],
-    keywords: ['kangaroo', 'wallaby', 'koala', 'wombat', 'opossum', 'possum', 'tasmanian devil'],
+    keywords: ['kangaroo', 'wallaby', 'koala', 'wombat', 'opossum', 'possum', 'tasmanian devil', 'thylacine'],
   },
   {
     id: 'platypus',
@@ -382,8 +493,13 @@ const CLADE_RULES: CladeRule[] = [
       'dasypodidae',
       'bradypodidae',
       'myrmecophagidae',
+      'megatherium',
+      'glyptodon',
+      'doedicurus',
+      'mylodon',
+      'castoroides',
     ],
-    keywords: ['shrew', 'hedgehog', 'mole', 'sloth', 'armadillo', 'anteater', 'pangolin'],
+    keywords: ['shrew', 'hedgehog', 'mole', 'sloth', 'armadillo', 'anteater', 'pangolin', 'glyptodont'],
   },
 
   // --- Birds, Dinosaurs & Reptiles ---
@@ -423,6 +539,15 @@ const CLADE_RULES: CladeRule[] = [
       'anatidae',
       'accipitridae',
       'strigidae',
+      'phorusrhacidae',
+      'kelenken',
+      'titanis',
+      'gastornis',
+      'dinornis',
+      'aepyornis',
+      'raphus',
+      'argentavis',
+      'pelagornis',
     ],
     keywords: [
       'bird',
@@ -447,21 +572,242 @@ const CLADE_RULES: CladeRule[] = [
       'albatross',
       'woodpecker',
       'pigeon',
+      'terror bird',
+      'moa',
+      'dodo',
+      'elephant bird',
     ],
   },
   {
     id: 'croc',
     emoji: '🐊',
     label: 'Crocodilian',
-    exact: ['crocodylia', 'crocodilia', 'crocodylidae', 'alligatoridae', 'gavialidae', 'alligator', 'crocodylus', 'caiman'],
+    exact: [
+      'crocodylia',
+      'crocodilia',
+      'crocodylidae',
+      'alligatoridae',
+      'gavialidae',
+      'alligator',
+      'crocodylus',
+      'caiman',
+      'purussaurus',
+      'deinosuchus',
+      'sarcosuchus',
+      'quinkana',
+    ],
     keywords: ['crocodile', 'alligator', 'caiman', 'gharial'],
+  },
+  {
+    id: 'pterosaur',
+    emoji: '🪽',
+    label: 'Pterosaur',
+    exact: [
+      'pterosauria',
+      'pterodactyloidea',
+      'azhdarchidae',
+      'azhdarchoidea',
+      'pteranodontidae',
+      'pteranodontia',
+      'rhamphorhynchidae',
+      'rhamphorhynchoidea',
+      'dimorphodontidae',
+      'tapejaridae',
+      'dsungaripteridae',
+      'ornithocheiridae',
+      'anhangueridae',
+      'anurognathidae',
+      'ctenochasmatidae',
+      'nyctosauridae',
+      'pteranodon',
+      'quetzalcoatlus',
+      'pterodactylus',
+      'rhamphorhynchus',
+      'dimorphodon',
+      'hatzegopteryx',
+      'tapejara',
+      'anhanguera',
+      'nyctosaurus',
+    ],
+    keywords: ['pterosaur', 'pterodactyl', 'pteranodon', 'quetzalcoatlus'],
+  },
+  {
+    id: 'sauropod',
+    emoji: '🦕',
+    label: 'Sauropod',
+    exact: [
+      'sauropodomorpha',
+      'sauropoda',
+      'eusauropoda',
+      'neosauropoda',
+      'diplodocoidea',
+      'diplodocidae',
+      'dicraeosauridae',
+      'rebbachisauridae',
+      'macronaria',
+      'camarasauridae',
+      'brachiosauridae',
+      'titanosauriformes',
+      'titanosauria',
+      'saltasauridae',
+      'plateosauridae',
+      'massospondylidae',
+      'diplodocus',
+      'brachiosaurus',
+      'apatosaurus',
+      'brontosaurus',
+      'argentinosaurus',
+      'patagotitan',
+      'camarasaurus',
+      'dreadnoughtus',
+      'giraffatitan',
+      'plateosaurus',
+    ],
+    keywords: ['sauropod', 'diplodocus', 'brachiosaurus', 'apatosaurus', 'brontosaurus', 'titanosaur'],
+  },
+  {
+    id: 'ceratopsian',
+    emoji: '🦏',
+    label: 'Ceratopsian',
+    exact: [
+      'ceratopsia',
+      'marginocephalia',
+      'neoceratopsia',
+      'ceratopsidae',
+      'chasmosaurinae',
+      'centrosaurinae',
+      'protoceratopsidae',
+      'leptoceratopsidae',
+      'psittacosauridae',
+      'pachycephalosauria',
+      'pachycephalosauridae',
+      'triceratops',
+      'styracosaurus',
+      'torosaurus',
+      'chasmosaurus',
+      'centrosaurus',
+      'protoceratops',
+      'psittacosaurus',
+      'pachyrhinosaurus',
+      'pachycephalosaurus',
+    ],
+    keywords: ['ceratops', 'triceratops', 'styracosaurus', 'pachycephalosaurus'],
+  },
+  {
+    id: 'stegosaur',
+    emoji: '🦕',
+    label: 'Stegosaur',
+    exact: [
+      'stegosauria',
+      'stegosauridae',
+      'huayangosauridae',
+      'stegosaurus',
+      'kentrosaurus',
+      'tuojiangosaurus',
+      'dacentrurus',
+      'miragaia',
+      'huayangosaurus',
+      'lexovisaurus',
+      'hesperosaurus',
+    ],
+    keywords: ['stegosaur', 'stegosaurus'],
+  },
+  {
+    id: 'ankylosaur',
+    emoji: '🛡️',
+    label: 'Ankylosaur',
+    exact: [
+      'ankylosauria',
+      'ankylosauridae',
+      'nodosauridae',
+      'polacanthidae',
+      'thyreophora',
+      'eurypoda',
+      'ankylosaurus',
+      'euoplocephalus',
+      'edmontonia',
+      'nodosaurus',
+      'borealopelta',
+      'zuul',
+      'polacanthus',
+      'scelidosaurus',
+      'minmi',
+    ],
+    keywords: ['ankylosaur', 'ankylosaurus', 'nodosaur'],
+  },
+  {
+    id: 'hadrosaur',
+    emoji: '🦆',
+    label: 'Hadrosaur',
+    exact: [
+      'ornithopoda',
+      'euornithopoda',
+      'iguanodontia',
+      'iguanodontidae',
+      'hadrosauroidea',
+      'hadrosauridae',
+      'lambeosaurinae',
+      'saurolophinae',
+      'hadrosaurinae',
+      'camptosauridae',
+      'dryosauridae',
+      'hypsilophodontidae',
+      'heterodontosauridae',
+      'cerapoda',
+      'neornithischia',
+      'parasaurolophus',
+      'edmontosaurus',
+      'corythosaurus',
+      'maiasaura',
+      'lambeosaurus',
+      'iguanodon',
+      'hypsilophodon',
+      'dryosaurus',
+    ],
+    keywords: ['hadrosaur', 'iguanodon', 'parasaurolophus', 'edmontosaurus', 'duckbill'],
   },
   {
     id: 'dinosaur',
     emoji: '🦖',
-    label: 'Dinosaur',
-    exact: ['dinosauria', 'archosauria', 'theropoda', 'saurischia', 'ornithischia', 'avemetatarsalia', 'maniraptora'],
-    keywords: ['dinosaur', 'tyrannosaur', 'raptor', 'triceratops'],
+    label: 'Theropod Dinosaur',
+    exact: [
+      'dinosauria',
+      'archosauria',
+      'theropoda',
+      'saurischia',
+      'ornithischia',
+      'ornithoscelida',
+      'avemetatarsalia',
+      'maniraptora',
+      'coelurosauria',
+      'tetanurae',
+      'avetheropoda',
+      'neotheropoda',
+      'ceratosauria',
+      'abelisauridae',
+      'tyrannosauroidea',
+      'tyrannosauridae',
+      'dromaeosauridae',
+      'troodontidae',
+      'spinosauridae',
+      'megalosauroidea',
+      'allosauroidea',
+      'allosauridae',
+      'carcharodontosauridae',
+      'ornithomimosauria',
+      'therizinosauria',
+      'oviraptorosauria',
+      'herrerasauridae',
+      'tyrannosaurus',
+      'velociraptor',
+      'spinosaurus',
+      'allosaurus',
+      'deinonychus',
+      'carnotaurus',
+      'giganotosaurus',
+      'archaeopteryx',
+    ],
+    keywords: ['dinosaur', 'tyrannosaur', 'raptor', 'theropod'],
   },
   {
     id: 'turtle',
@@ -497,8 +843,10 @@ const CLADE_RULES: CladeRule[] = [
       'naja',
       'crotalus',
       'vipera',
+      'titanoboa',
+      'madtsoiidae',
     ],
-    keywords: ['snake', 'cobra', 'viper', 'python', 'boa', 'rattlesnake', 'mamba', 'anaconda'],
+    keywords: ['snake', 'cobra', 'viper', 'python', 'boa', 'rattlesnake', 'mamba', 'anaconda', 'titanoboa'],
   },
   {
     id: 'lizard',
@@ -582,8 +930,10 @@ const CLADE_RULES: CladeRule[] = [
       'carcharodon',
       'carcharhinus',
       'sphyrna',
+      'otodus',
+      'otodontidae',
     ],
-    keywords: ['shark', 'chimaera', 'dogfish', 'hammerhead'],
+    keywords: ['shark', 'chimaera', 'dogfish', 'hammerhead', 'megalodon'],
   },
   {
     id: 'fish',
@@ -625,6 +975,33 @@ const CLADE_RULES: CladeRule[] = [
     label: 'Mollusk',
     exact: ['cephalopoda', 'octopoda', 'decapodiformes', 'mollusca', 'gastropoda', 'bivalvia', 'coleoidea', 'octopus', 'sepia', 'loligo'],
     keywords: ['octopus', 'squid', 'cuttlefish', 'nautilus', 'snail', 'slug', 'clam', 'oyster', 'mussel'],
+  },
+  {
+    id: 'trilobite',
+    emoji: '🪲',
+    label: 'Trilobite',
+    exact: [
+      'trilobita',
+      'phacopida',
+      'ptychopariida',
+      'asaphida',
+      'redlichiida',
+      'agnostida',
+      'corynexochida',
+      'lichida',
+      'proetida',
+      'odontopleurida',
+      'harpetida',
+      'phacops',
+      'elrathia',
+      'isotelus',
+      'olenellus',
+      'calymene',
+      'paradoxides',
+      'walliserops',
+      'triarthrus',
+    ],
+    keywords: ['trilobite'],
   },
   {
     id: 'spider',
@@ -732,8 +1109,8 @@ const CLADE_RULES: CladeRule[] = [
     id: 'mushroom',
     emoji: '🍄',
     label: 'Fungus',
-    exact: ['fungi', 'holomycota', 'basidiomycota', 'ascomycota', 'agaricomycetes', 'saccharomycetales'],
-    keywords: ['mushroom', 'fungus', 'toadstool', 'yeast', 'mold', 'truffle'],
+    exact: ['fungi', 'holomycota', 'basidiomycota', 'ascomycota', 'agaricomycetes', 'saccharomycetales', 'saccharomyces', 'saccharomycetaceae'],
+    keywords: ['mushroom', 'fungus', 'toadstool', 'yeast', 'mold', 'truffle', 'ale', 'lager', 'saison', 'kveik', 'brewing'],
   },
   {
     id: 'plant',
@@ -757,8 +1134,13 @@ const CLADE_RULES: CladeRule[] = [
       'pinopsida',
       'polypodiopsida',
       'bryophyta',
+      'citrus',
+      'fortunella',
+      'microcitrus',
+      'eremocitrus',
+      'rutaceae',
     ],
-    keywords: ['oak', 'pine', 'fern', 'moss', 'rose', 'grass', 'tree', 'flower', 'palm', 'cactus', 'algae'],
+    keywords: ['oak', 'pine', 'fern', 'moss', 'rose', 'grass', 'tree', 'flower', 'palm', 'cactus', 'algae', 'citrus', 'lemon', 'lime', 'orange', 'mandarin', 'pomelo', 'citron', 'kumquat', 'grapefruit', 'yuzu'],
   },
   {
     id: 'microbe',
@@ -2812,6 +3194,425 @@ function buildMicrobe(): AncestorAvatarVisual {
   });
 }
 
+// --- 37. Sauropod Dinosaur (Diplodocus / Brachiosaurus / Titanosauria) ---
+function buildSauropod(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('sauropod');
+  const hide = ctx.mat(0x5f7d6e, { roughness: 0.72, emissive: 0x111e18, emissiveIntensity: 0.16 });
+  const ridge = ctx.mat(0x3f574b, { roughness: 0.65 });
+  const belly = ctx.mat(0xb8c4b0, { roughness: 0.82 });
+
+  // Massive barrel torso
+  const torsoGeo = ctx.geo(new THREE.SphereGeometry(0.32, 14, 12));
+  torsoGeo.scale(0.86, 0.92, 1.48);
+  ctx.addPart(ctx.bodyGroup, torsoGeo, hide, 0, 0.56, -0.02);
+
+  // Towering gracefully curved neck + tiny sauropod head
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 0.64, 0.36);
+  const neck1 = ctx.geo(new THREE.CylinderGeometry(0.11, 0.17, 0.54, 10));
+  ctx.addPart(neckPivot, neck1, hide, 0, 0.22, 0.14, 0.52);
+  const neck2 = ctx.geo(new THREE.CylinderGeometry(0.075, 0.11, 0.56, 10));
+  ctx.addPart(neckPivot, neck2, hide, 0, 0.64, 0.34, 0.32);
+  const headGeo = ctx.geo(new THREE.SphereGeometry(0.115, 10, 8));
+  headGeo.scale(0.82, 0.76, 1.38);
+  ctx.addPart(neckPivot, headGeo, hide, 0, 0.92, 0.48);
+  const eyeGeo = ctx.geo(new THREE.SphereGeometry(0.024, 8, 8));
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(neckPivot, eyeGeo, ctx.eyeMat, s * 0.075, 0.95, 0.52);
+  }
+  ctx.bodyGroup.add(neckPivot);
+
+  // Long counterbalancing whip tail
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.56, -0.44);
+  const tGeo = ctx.geo(new THREE.ConeGeometry(0.14, 1.15, 8));
+  tGeo.rotateX(-Math.PI * 0.5);
+  tGeo.translate(0, 0, -0.56);
+  ctx.addPart(tail, tGeo, hide, 0, 0, 0, 0.06);
+  ctx.bodyGroup.add(tail);
+
+  // Dorsal spine bumps
+  const bumpGeo = ctx.geo(new THREE.SphereGeometry(0.045, 6, 6));
+  for (let i = 0; i < 5; i++) {
+    ctx.addPart(ctx.bodyGroup, bumpGeo, ridge, 0, 0.84 - Math.abs(i - 2) * 0.025, 0.24 - i * 0.15);
+  }
+
+  const legs = addQuadrupedLegs(ctx, hide, belly, {
+    frontZ: 0.28,
+    backZ: -0.28,
+    spreadX: 0.22,
+    hipY: 0.48,
+    radiusTop: 0.11,
+    radiusBot: 0.09,
+    length: 0.48,
+  });
+
+  return finishVisual('sauropod', ctx, (gp, el, mv) => {
+    animateQuadruped(ctx, legs, tail, gp, el, mv, 0.42, 0.035, 0.34);
+    neckPivot.rotation.x = Math.sin(mv ? gp * 0.5 : el * 1.4) * (mv ? 0.09 : 0.04);
+    neckPivot.rotation.y = Math.sin(el * 1.1) * 0.08;
+  });
+}
+
+// --- 38. Ceratopsian (Triceratops / Styracosaurus) ---
+function buildCeratopsian(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('ceratopsian');
+  const hide = ctx.mat(0x8c6244, { roughness: 0.72, emissive: 0x22150c, emissiveIntensity: 0.16 });
+  const frillMat = ctx.mat(0xb84c2e, { roughness: 0.62, emissive: 0x2b1008, emissiveIntensity: 0.15 });
+  const hornMat = ctx.mat(0xf2e8cf, { roughness: 0.38 });
+
+  const torsoGeo = ctx.geo(new THREE.SphereGeometry(0.32, 14, 12));
+  torsoGeo.scale(0.95, 0.92, 1.38);
+  ctx.addPart(ctx.bodyGroup, torsoGeo, hide, 0, 0.42, -0.06);
+
+  // Iconic wide scalloped frill + 3 horns
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.46, 0.42);
+  const skullGeo = ctx.geo(new THREE.BoxGeometry(0.26, 0.22, 0.36));
+  ctx.addPart(headGroup, skullGeo, hide, 0, 0, 0.14);
+  const beakGeo = ctx.geo(new THREE.ConeGeometry(0.11, 0.22, 5));
+  beakGeo.rotateX(Math.PI * 0.55);
+  ctx.addPart(headGroup, beakGeo, hornMat, 0, -0.04, 0.36);
+
+  // Broad decorative neck frill
+  const frillGeo = ctx.geo(new THREE.CylinderGeometry(0.34, 0.34, 0.055, 14));
+  frillGeo.rotateX(Math.PI * 0.34);
+  frillGeo.scale(1.15, 1.0, 0.9);
+  ctx.addPart(headGroup, frillGeo, frillMat, 0, 0.22, -0.06);
+
+  // 2 long brow horns + 1 nasal horn
+  const browHorn = ctx.geo(new THREE.ConeGeometry(0.038, 0.38, 7));
+  browHorn.rotateX(Math.PI * 0.42);
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(headGroup, browHorn, hornMat, s * 0.11, 0.16, 0.24, 0, s * 0.12, 0);
+    ctx.addPart(headGroup, ctx.geo(new THREE.SphereGeometry(0.032, 8, 8)), ctx.eyeMat, s * 0.135, 0.04, 0.18);
+  }
+  const noseHorn = ctx.geo(new THREE.ConeGeometry(0.03, 0.16, 6));
+  noseHorn.rotateX(Math.PI * 0.18);
+  ctx.addPart(headGroup, noseHorn, hornMat, 0, 0.1, 0.34);
+  ctx.bodyGroup.add(headGroup);
+
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.38, -0.46);
+  const tGeo = ctx.geo(new THREE.ConeGeometry(0.11, 0.52, 7));
+  tGeo.rotateX(-Math.PI * 0.5);
+  tGeo.translate(0, 0, -0.25);
+  ctx.addPart(tail, tGeo, hide, 0, 0, 0, -0.14);
+  ctx.bodyGroup.add(tail);
+
+  const legs = addQuadrupedLegs(ctx, hide, hornMat, {
+    frontZ: 0.24,
+    backZ: -0.28,
+    spreadX: 0.25,
+    hipY: 0.32,
+    radiusTop: 0.095,
+    radiusBot: 0.075,
+    length: 0.32,
+  });
+
+  return finishVisual('ceratopsian', ctx, (gp, el, mv) => {
+    animateQuadruped(ctx, legs, tail, gp, el, mv, 0.48, 0.035, 0.22);
+    headGroup.rotation.x = Math.sin(mv ? gp : el * 1.6) * (mv ? 0.07 : 0.03);
+  });
+}
+
+// --- 39. Stegosaur (Stegosaurus / Kentrosaurus) ---
+function buildStegosaur(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('stegosaur');
+  const hide = ctx.mat(0x4b7454, { roughness: 0.7, emissive: 0x101f13, emissiveIntensity: 0.16 });
+  const plateMat = ctx.mat(0xc96c38, { roughness: 0.52, emissive: 0x331608, emissiveIntensity: 0.18 });
+  const spikeMat = ctx.mat(0xeae0c8, { roughness: 0.38 });
+
+  // High-arched back torso
+  const torsoGeo = ctx.geo(new THREE.SphereGeometry(0.3, 14, 12));
+  torsoGeo.scale(0.84, 1.05, 1.48);
+  ctx.addPart(ctx.bodyGroup, torsoGeo, hide, 0, 0.44, -0.02);
+
+  // Small low-slung head & neck
+  const neckGeo = ctx.geo(new THREE.CylinderGeometry(0.07, 0.11, 0.3, 8));
+  neckGeo.rotateX(Math.PI * 0.45);
+  ctx.addPart(ctx.bodyGroup, neckGeo, hide, 0, 0.34, 0.48);
+  const headGeo = ctx.geo(new THREE.SphereGeometry(0.1, 10, 8));
+  headGeo.scale(0.8, 0.72, 1.45);
+  ctx.addPart(ctx.bodyGroup, headGeo, hide, 0, 0.3, 0.68);
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.SphereGeometry(0.025, 8, 8)), ctx.eyeMat, s * 0.07, 0.33, 0.71);
+  }
+
+  // Two staggered rows of tall diamond dorsal plates!
+  const plateGeo = ctx.geo(new THREE.OctahedronGeometry(0.16, 0));
+  plateGeo.scale(0.22, 1.35, 0.85);
+  const plateZ = [0.34, 0.16, -0.02, -0.2, -0.36];
+  const plateScale = [0.68, 0.92, 1.15, 0.98, 0.72];
+  for (let i = 0; i < plateZ.length; i++) {
+    const s = i % 2 === 0 ? -1 : 1;
+    const p = ctx.addPart(ctx.bodyGroup, plateGeo, plateMat, s * 0.065, 0.74 + (plateScale[i] - 0.8) * 0.1, plateZ[i]);
+    p.scale.setScalar(plateScale[i]);
+  }
+
+  // Muscular tail with 4 thagomizer spikes!
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.44, -0.44);
+  const tGeo = ctx.geo(new THREE.ConeGeometry(0.12, 0.72, 7));
+  tGeo.rotateX(-Math.PI * 0.5);
+  tGeo.translate(0, 0, -0.36);
+  ctx.addPart(tail, tGeo, hide, 0, 0, 0);
+  const spikeGeo = ctx.geo(new THREE.ConeGeometry(0.026, 0.24, 6));
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(tail, spikeGeo, spikeMat, s * 0.08, 0.05, -0.52, -0.2, 0, -s * 0.85);
+    ctx.addPart(tail, spikeGeo, spikeMat, s * 0.06, 0.04, -0.64, -0.25, 0, -s * 0.95);
+  }
+  ctx.bodyGroup.add(tail);
+
+  const legs = addQuadrupedLegs(ctx, hide, spikeMat, {
+    frontZ: 0.24,
+    backZ: -0.24,
+    spreadX: 0.22,
+    hipY: 0.34,
+    radiusTop: 0.09,
+    radiusBot: 0.072,
+    length: 0.34,
+  });
+
+  return finishVisual('stegosaur', ctx, (gp, el, mv) =>
+    animateQuadruped(ctx, legs, tail, gp, el, mv, 0.45, 0.03, 0.36),
+  );
+}
+
+// --- 40. Ankylosaur (Ankylosaurus / Nodosauridae) ---
+function buildAnkylosaur(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('ankylosaur');
+  const armor = ctx.mat(0x6e6856, { roughness: 0.65, emissive: 0x1a1812, emissiveIntensity: 0.16 });
+  const spikeMat = ctx.mat(0xd6cbb2, { roughness: 0.45 });
+  const clubMat = ctx.mat(0x4f4a3d, { roughness: 0.6 });
+
+  // Wide low domed armored carapace
+  const shellGeo = ctx.geo(new THREE.SphereGeometry(0.38, 14, 10));
+  shellGeo.scale(1.12, 0.56, 1.42);
+  ctx.addPart(ctx.bodyGroup, shellGeo, armor, 0, 0.28, 0);
+
+  // Lateral perimeter spikes + dorsal osteoderm rows
+  const sideSpike = ctx.geo(new THREE.ConeGeometry(0.04, 0.16, 5));
+  for (let i = 0; i < 4; i++) {
+    const z = 0.28 - i * 0.19;
+    for (const s of [-1, 1] as const) {
+      ctx.addPart(ctx.bodyGroup, sideSpike, spikeMat, s * 0.42, 0.24, z, 0, 0, -s * Math.PI * 0.44);
+      ctx.addPart(ctx.bodyGroup, sideSpike, spikeMat, s * 0.16, 0.47, z, 0, 0, -s * 0.18);
+    }
+  }
+
+  // Boxy horned head
+  const headGeo = ctx.geo(new THREE.BoxGeometry(0.24, 0.16, 0.28));
+  ctx.addPart(ctx.bodyGroup, headGeo, armor, 0, 0.26, 0.6);
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, sideSpike, spikeMat, s * 0.14, 0.3, 0.5, -0.3, 0, -s * 0.9);
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.SphereGeometry(0.028, 8, 8)), ctx.eyeMat, s * 0.125, 0.29, 0.64);
+  }
+
+  // Heavy bony tail club!
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.24, -0.48);
+  const tShaft = ctx.geo(new THREE.CylinderGeometry(0.05, 0.095, 0.64, 7));
+  tShaft.rotateX(Math.PI * 0.5);
+  tShaft.translate(0, 0, -0.32);
+  ctx.addPart(tail, tShaft, armor, 0, 0, 0);
+  const clubGeo = ctx.geo(new THREE.SphereGeometry(0.14, 10, 8));
+  clubGeo.scale(1.35, 0.72, 1.15);
+  ctx.addPart(tail, clubGeo, clubMat, 0, 0, -0.68);
+  ctx.bodyGroup.add(tail);
+
+  const legs = addQuadrupedLegs(ctx, armor, spikeMat, {
+    frontZ: 0.26,
+    backZ: -0.26,
+    spreadX: 0.3,
+    hipY: 0.22,
+    radiusTop: 0.088,
+    radiusBot: 0.072,
+    length: 0.22,
+  });
+
+  return finishVisual('ankylosaur', ctx, (gp, el, mv) =>
+    animateQuadruped(ctx, legs, tail, gp, el, mv, 0.42, 0.022, 0.44),
+  );
+}
+
+// --- 41. Hadrosaur (Parasaurolophus / Ornithopoda) ---
+function buildHadrosaur(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('hadrosaur');
+  const hide = ctx.mat(0x5b8266, { roughness: 0.66, emissive: 0x112416, emissiveIntensity: 0.16 });
+  const crestMat = ctx.mat(0xd48b3b, { roughness: 0.52, emissive: 0x331c08, emissiveIntensity: 0.18 });
+  const belly = ctx.mat(0xd7d1a8, { roughness: 0.8 });
+
+  const torsoGeo = ctx.geo(new THREE.SphereGeometry(0.28, 14, 12));
+  torsoGeo.scale(0.8, 0.9, 1.52);
+  ctx.addPart(ctx.bodyGroup, torsoGeo, hide, 0, 0.52, 0);
+
+  // Curved neck + duck-billed head + iconic swept-back Parasaurolophus crest!
+  const neckGeo = ctx.geo(new THREE.CylinderGeometry(0.095, 0.14, 0.36, 8));
+  ctx.addPart(ctx.bodyGroup, neckGeo, hide, 0, 0.72, 0.36, 0.55);
+
+  const headGeo = ctx.geo(new THREE.SphereGeometry(0.125, 10, 8));
+  headGeo.scale(0.85, 0.78, 1.55);
+  ctx.addPart(ctx.bodyGroup, headGeo, hide, 0, 0.86, 0.58);
+
+  const billGeo = ctx.geo(new THREE.BoxGeometry(0.15, 0.07, 0.2));
+  ctx.addPart(ctx.bodyGroup, billGeo, belly, 0, 0.81, 0.75);
+
+  // Swept-back cranial trumpet crest
+  const crestGeo = ctx.geo(new THREE.CylinderGeometry(0.036, 0.055, 0.48, 8));
+  ctx.addPart(ctx.bodyGroup, crestGeo, crestMat, 0, 1.04, 0.38, -0.88);
+
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.SphereGeometry(0.032, 8, 8)), ctx.eyeMat, s * 0.095, 0.89, 0.62);
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.CylinderGeometry(0.042, 0.034, 0.32, 6)), hide, s * 0.19, 0.4, 0.28, 0.38);
+  }
+
+  // Deep flat ornithopod tail
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.52, -0.38);
+  const tGeo = ctx.geo(new THREE.ConeGeometry(0.14, 0.9, 8));
+  tGeo.rotateX(-Math.PI * 0.5);
+  tGeo.scale(0.62, 1.2, 1.0);
+  tGeo.translate(0, 0, -0.45);
+  ctx.addPart(tail, tGeo, hide, 0, 0, 0, 0.04);
+  ctx.bodyGroup.add(tail);
+
+  // Powerful bipedal legs
+  const legGeo = ctx.geo(new THREE.CylinderGeometry(0.11, 0.068, 0.5, 8));
+  legGeo.translate(0, -0.25, 0);
+  const legL = new THREE.Group();
+  legL.position.set(-0.17, 0.5, -0.05);
+  ctx.addPart(legL, legGeo, hide, 0, 0, 0);
+  const legR = new THREE.Group();
+  legR.position.set(0.17, 0.5, -0.05);
+  ctx.addPart(legR, legGeo, hide, 0, 0, 0);
+  ctx.bodyGroup.add(legL, legR);
+
+  return finishVisual('hadrosaur', ctx, (gp, el, mv) => {
+    legL.rotation.x = mv ? Math.sin(gp) * 0.52 : 0;
+    legR.rotation.x = mv ? -Math.sin(gp) * 0.52 : 0;
+    ctx.bodyGroup.position.y = mv ? Math.abs(Math.sin(gp)) * 0.055 : 0;
+    tail.rotation.y = Math.sin(mv ? gp : el * 2.0) * (mv ? 0.28 : 0.08);
+  });
+}
+
+// --- 42. Pterosaur (Pteranodon / Quetzalcoatlus) ---
+function buildPterosaur(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('pterosaur');
+  const bodyMat = ctx.mat(0x9a6d4b, { roughness: 0.65, emissive: 0x22150c, emissiveIntensity: 0.16 });
+  const wingMat = ctx.mat(0xc98a55, { roughness: 0.55, side: THREE.DoubleSide, emissive: 0x2b1a0c, emissiveIntensity: 0.14 });
+  const crestMat = ctx.mat(0xc94932, { roughness: 0.48 });
+
+  // Sleek aerodynamic torso
+  const torsoGeo = ctx.geo(new THREE.SphereGeometry(0.18, 12, 10));
+  torsoGeo.scale(0.82, 0.78, 1.55);
+  ctx.addPart(ctx.bodyGroup, torsoGeo, bodyMat, 0, 0.46, 0);
+
+  // Neck + sharp Pteranodon beak & swept cranial crest
+  const neckGeo = ctx.geo(new THREE.CylinderGeometry(0.065, 0.085, 0.34, 8));
+  ctx.addPart(ctx.bodyGroup, neckGeo, bodyMat, 0, 0.62, 0.24, 0.62);
+
+  const beakGeo = ctx.geo(new THREE.ConeGeometry(0.075, 0.56, 6));
+  beakGeo.rotateX(Math.PI * 0.5);
+  ctx.addPart(ctx.bodyGroup, beakGeo, crestMat, 0, 0.72, 0.64);
+
+  const crestGeo = ctx.geo(new THREE.ConeGeometry(0.06, 0.44, 5));
+  crestGeo.rotateX(-Math.PI * 0.42);
+  ctx.addPart(ctx.bodyGroup, crestGeo, crestMat, 0, 0.82, 0.16);
+
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.SphereGeometry(0.028, 8, 8)), ctx.eyeMat, s * 0.068, 0.74, 0.42);
+  }
+
+  // Dramatic wide leathery wings!
+  const wingGeo = ctx.geo(new THREE.BoxGeometry(0.88, 0.022, 0.34));
+  const sparGeo = ctx.geo(new THREE.CylinderGeometry(0.022, 0.014, 0.92, 6));
+  sparGeo.rotateZ(Math.PI * 0.5);
+
+  const wL = new THREE.Group();
+  wL.position.set(-0.14, 0.5, 0.08);
+  ctx.addPart(wL, wingGeo, wingMat, -0.44, 0, -0.04, 0, 0.16, 0);
+  ctx.addPart(wL, sparGeo, bodyMat, -0.44, 0.01, 0.1, 0, 0.16, 0);
+
+  const wR = new THREE.Group();
+  wR.position.set(0.14, 0.5, 0.08);
+  ctx.addPart(wR, wingGeo, wingMat, 0.44, 0, -0.04, 0, -0.16, 0);
+  ctx.addPart(wR, sparGeo, bodyMat, 0.44, 0.01, 0.1, 0, -0.16, 0);
+  ctx.bodyGroup.add(wL, wR);
+
+  // Rear trailing legs
+  const legGeo = ctx.geo(new THREE.CylinderGeometry(0.026, 0.02, 0.34, 6));
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, legGeo, bodyMat, s * 0.09, 0.36, -0.32, 1.18);
+  }
+
+  return finishVisual('pterosaur', ctx, (gp, el, mv) => {
+    const p = mv ? gp * 0.95 : el * 2.8;
+    const flap = Math.sin(p) * (mv ? 0.52 : 0.18);
+    wL.rotation.z = flap;
+    wR.rotation.z = -flap;
+    ctx.bodyGroup.position.y = 0.08 + Math.sin(p) * (mv ? 0.09 : 0.035);
+  });
+}
+
+// --- 43. Trilobite (Paleozoic 3-Lobed Marine Arthropod) ---
+function buildTrilobite(): AncestorAvatarVisual {
+  const ctx = makeBuilderCtx('trilobite');
+  const shell = ctx.mat(0x8a6f4e, { roughness: 0.42, metalness: 0.22, emissive: 0x241a0e, emissiveIntensity: 0.18 });
+  const axial = ctx.mat(0x634d34, { roughness: 0.38, metalness: 0.25 });
+  const spineMat = ctx.mat(0xb8996e, { roughness: 0.4 });
+
+  // Semicircular cephalon (head shield) + glabella + compound crescent eyes + swept genal spines
+  const cephGeo = ctx.geo(new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5));
+  cephGeo.scale(1.12, 0.42, 0.78);
+  ctx.addPart(ctx.bodyGroup, cephGeo, shell, 0, 0.08, 0.42);
+
+  const glabGeo = ctx.geo(new THREE.SphereGeometry(0.14, 10, 8));
+  glabGeo.scale(0.85, 0.65, 1.35);
+  ctx.addPart(ctx.bodyGroup, glabGeo, axial, 0, 0.18, 0.46);
+
+  const genalGeo = ctx.geo(new THREE.ConeGeometry(0.042, 0.48, 6));
+  genalGeo.rotateX(-Math.PI * 0.5);
+  for (const s of [-1, 1] as const) {
+    ctx.addPart(ctx.bodyGroup, genalGeo, spineMat, s * 0.38, 0.1, 0.12, 0, s * 0.12, 0);
+    // Raised schizochroal crescent eyes
+    ctx.addPart(ctx.bodyGroup, ctx.geo(new THREE.SphereGeometry(0.048, 8, 8)), ctx.eyeMat, s * 0.16, 0.22, 0.48);
+  }
+
+  // 7 articulated 3-lobed thoracic segments (axial central lobe + 2 pleural side lobes)
+  const segs: THREE.Group[] = [];
+  for (let i = 0; i < 7; i++) {
+    const g = new THREE.Group();
+    const taper = 1 - i * 0.085;
+    g.position.set(0, 0.08, 0.2 - i * 0.115);
+
+    const pleuralGeo = ctx.geo(new THREE.BoxGeometry(0.68 * taper, 0.075, 0.095));
+    ctx.addPart(g, pleuralGeo, shell, 0, 0.04, 0);
+
+    const axGeo = ctx.geo(new THREE.CylinderGeometry(0.11 * taper, 0.12 * taper, 0.1, 8));
+    axGeo.rotateX(Math.PI * 0.5);
+    ctx.addPart(g, axGeo, axial, 0, 0.09, 0);
+
+    ctx.bodyGroup.add(g);
+    segs.push(g);
+  }
+
+  // Rounded pygidium (tail shield)
+  const pygGeo = ctx.geo(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
+  pygGeo.scale(1.15, 0.4, 0.95);
+  ctx.addPart(ctx.bodyGroup, pygGeo, shell, 0, 0.08, -0.62);
+
+  return finishVisual('trilobite', ctx, (gp, el, mv) => {
+    const p = mv ? gp * 1.2 : el * 2.5;
+    const amp = mv ? 0.045 : 0.012;
+    for (let i = 0; i < segs.length; i++) {
+      segs[i].position.x = Math.sin(p - i * 0.55) * amp;
+      segs[i].rotation.y = Math.cos(p - i * 0.55) * amp * 1.5;
+    }
+    ctx.bodyGroup.position.y = mv ? Math.abs(Math.sin(gp)) * 0.025 : 0;
+  });
+}
+
 export function createAncestorAvatarVisual(id: AncestorAvatarId): AncestorAvatarVisual {
   switch (id) {
     case 'bear':
@@ -2850,6 +3651,18 @@ export function createAncestorAvatarVisual(id: AncestorAvatarId): AncestorAvatar
       return buildBird();
     case 'dinosaur':
       return buildDinosaur();
+    case 'sauropod':
+      return buildSauropod();
+    case 'ceratopsian':
+      return buildCeratopsian();
+    case 'stegosaur':
+      return buildStegosaur();
+    case 'ankylosaur':
+      return buildAnkylosaur();
+    case 'hadrosaur':
+      return buildHadrosaur();
+    case 'pterosaur':
+      return buildPterosaur();
     case 'croc':
       return buildCroc();
     case 'turtle':
@@ -2870,6 +3683,8 @@ export function createAncestorAvatarVisual(id: AncestorAvatarId): AncestorAvatar
       return buildFish();
     case 'octopus':
       return buildOctopus();
+    case 'trilobite':
+      return buildTrilobite();
     case 'spider':
       return buildSpider();
     case 'crustacean':

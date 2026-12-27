@@ -104,12 +104,18 @@ export class FractalTreeData {
     this.source = raw.source;
     this.isStreaming = Boolean(raw.isStreaming);
     this.unitLabel = raw.unitLabel ?? 'species';
-    this.unitSingular =
-      this.unitLabel === 'languages'
-        ? 'language'
-        : this.unitLabel === 'words'
-          ? 'word'
-          : 'species';
+    const singularMap: Record<string, string> = {
+      languages: 'language',
+      words: 'word',
+      genera: 'genus',
+      breeds: 'breed',
+      tales: 'tale',
+      scripts: 'script',
+      strains: 'strain',
+      cultivars: 'cultivar',
+      manuscripts: 'manuscript',
+    };
+    this.unitSingular = singularMap[this.unitLabel] ?? 'species';
     this.distanceUnit = raw.distanceUnit ?? (raw.ageMa ? 'ma' : 'none');
     this.hasRealDates = Boolean(raw.hasRealDates);
     this.speciesCount = raw.speciesCount;

@@ -217,6 +217,90 @@ const ICONIC_ETYMOLOGY_WORDS = [
   'orange',
 ];
 
+const ICONIC_DINOSAURS = [
+  'Tyrannosaurus',
+  'Triceratops',
+  'Velociraptor',
+  'Stegosaurus',
+  'Diplodocus',
+  'Brachiosaurus',
+  'Spinosaurus',
+  'Ankylosaurus',
+  'Allosaurus',
+  'Parasaurolophus',
+  'Archaeopteryx',
+  'Carnotaurus',
+  'Iguanodon',
+  'Pachycephalosaurus',
+  'Gallimimus',
+  'Therizinosaurus',
+  'Oviraptor',
+  'Argentinosaurus',
+  'Styracosaurus',
+  'Deinonychus',
+  'Apatosaurus',
+  'Brontosaurus',
+  'Giganotosaurus',
+  'Carcharodontosaurus',
+  'Ceratosaurus',
+  'Compsognathus',
+  'Coelophysis',
+  'Dilophosaurus',
+  'Baryonyx',
+  'Utahraptor',
+  'Microraptor',
+  'Troodon',
+  'Edmontosaurus',
+  'Corythosaurus',
+  'Maiasaura',
+  'Protoceratops',
+  'Psittacosaurus',
+  'Pachyrhinosaurus',
+  'Kentrosaurus',
+  'Euoplocephalus',
+  'Plateosaurus',
+  'Camarasaurus',
+  'Patagotitan',
+  'Dreadnoughtus',
+  'Herrerasaurus',
+];
+
+const ICONIC_PTEROSAURS = [
+  'Pteranodon',
+  'Quetzalcoatlus',
+  'Pterodactylus',
+  'Rhamphorhynchus',
+  'Dimorphodon',
+  'Hatzegopteryx',
+  'Tapejara',
+  'Anhanguera',
+  'Nyctosaurus',
+  'Dsungaripterus',
+  'Tupandactylus',
+  'Pterodaustro',
+  'Anurognathus',
+  'Ornithocheirus',
+  'Sordes',
+];
+
+const ICONIC_TRILOBITES = [
+  'Phacops',
+  'Elrathia',
+  'Isotelus',
+  'Olenellus',
+  'Calymene',
+  'Paradoxides',
+  'Walliserops',
+  'Triarthrus',
+  'Dalmanites',
+  'Flexicalymene',
+  'Asaphus',
+  'Eldredgeops',
+  'Redlichia',
+  'Agnostus',
+  'Ceraurus',
+];
+
 export function formatTimer(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(s / 60);
@@ -591,7 +675,23 @@ export class AntQuestGame {
   }
 
   private getCuratedPoolForFractal(data: FractalTreeData): number[] {
-    const curatedNames = data.unitLabel === 'words' ? ICONIC_ETYMOLOGY_WORDS : ICONIC_VERTEBRATES;
+    let curatedNames: string[];
+    if (data.unitLabel === 'words') {
+      curatedNames = ICONIC_ETYMOLOGY_WORDS;
+    } else if (data.unitLabel === 'genera') {
+      const lowerTitle = data.title.toLowerCase();
+      if (lowerTitle.includes('pterosaur')) {
+        curatedNames = ICONIC_PTEROSAURS;
+      } else if (lowerTitle.includes('trilobite')) {
+        curatedNames = ICONIC_TRILOBITES;
+      } else {
+        curatedNames = ICONIC_DINOSAURS;
+      }
+    } else if (data.unitLabel === 'species') {
+      curatedNames = ICONIC_VERTEBRATES;
+    } else {
+      return [];
+    }
     const pool: number[] = [];
     for (const name of curatedNames) {
       const id = data.findExactByName(name);

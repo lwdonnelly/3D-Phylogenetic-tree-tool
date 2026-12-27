@@ -1766,6 +1766,7 @@ function configureTimeTravelForData(data: FractalTreeData | null): void {
   if (supportsTime && data) {
     const maxMa = Math.ceil(data.maxAgeMa);
     timeSliderEl.max = String(maxMa);
+    timeSliderEl.step = maxMa <= 25 ? '0.1' : '1';
     timeSliderEl.value = '0';
   }
 }
@@ -1815,9 +1816,13 @@ function renderForkOptions(options: ForkOption[] | null): void {
 
 function isBiologicalDataset(): boolean {
   if (fractalData) {
-    return fractalData.unitLabel !== 'words' && fractalData.unitLabel !== 'languages';
+    return !['words', 'languages', 'tales', 'scripts', 'manuscripts'].includes(
+      fractalData.unitLabel,
+    );
   }
-  return !/etymology|language/i.test(currentDatasetUrl);
+  return !/etymology|language|folktale|writing-system|manuscript|programming/i.test(
+    currentDatasetUrl,
+  );
 }
 
 function getLineageNamesForBranch(branchId: number): string[] {
@@ -3059,17 +3064,38 @@ function loadFractalDatasetData(data: FractalTreeData): void {
 
   scene.add(fractalEngine.group);
   fractalBarEl.classList.toggle('hidden', tree2d.isActive());
+  const lowerTitle = fractalData.title.toLowerCase();
   const dateTag = fractalData.isStreaming
     ? 'Live API'
     : fractalData.distanceUnit === 'compression'
       ? 'Zipping (zlib)'
       : fractalData.unitLabel === 'words'
-        ? 'PIE Cognates'
+        ? lowerTitle.includes('world')
+          ? 'World Roots'
+          : 'PIE Cognates'
         : fractalData.unitLabel === 'languages'
-          ? 'Glottolog'
-          : fractalData.hasRealDates
-            ? 'Molecular Ma'
-            : 'Time-Calibrated';
+          ? fractalData.source.includes('Glottolog')
+            ? 'Glottolog'
+            : 'Genealogy'
+          : fractalData.unitLabel === 'genera'
+            ? 'PBDB Fossil Ma'
+            : fractalData.unitLabel === 'tales'
+              ? 'Cultural Phylogeny'
+              : fractalData.unitLabel === 'scripts'
+                ? 'Script Genealogy'
+                : fractalData.unitLabel === 'manuscripts'
+                  ? 'Stemmatology'
+                  : fractalData.unitLabel === 'breeds'
+                    ? 'Genomic Clades'
+                    : fractalData.unitLabel === 'strains'
+                      ? 'Genomic Clades'
+                      : fractalData.unitLabel === 'cultivars'
+                        ? 'Genomic Ma'
+                        : fractalData.hasRealDates
+                          ? lowerTitle.includes('hominin') || lowerTitle.includes('megafauna')
+                            ? 'Fossil Ma'
+                            : 'Molecular Ma'
+                          : 'Time-Calibrated';
   statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
   mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);
@@ -3921,25 +3947,57 @@ function renderPrunerPresets(): void {
   const src = getPrunerSourceData();
   prunerPresetsEl.innerHTML = '';
   if (!src) return;
-  const presets = src.unitLabel === 'words' ? PRUNED_PRESETS_ETYM : PRUNED_PRESETS_BIO;
-  for (const preset of presets) {
+  const dinoPresets = [
+    {
+      label: 'Iconic Dinosaurs',
+      names: [
+        'Tyrannosaurus',
+        'Velociraptor',
+        'Archaeopteryx',
+        'Spinosaurus',
+        'Diplodocus',
+        'Brachiosaurus',
+        'Triceratops',
+        'Stegosaurus',
+        'Ankylosaurus',
+        'Parasaurolophus',
+      ],
+    },
+    {
+      label: 'Apex Theropods',
+      names: [
+        'Tyrannosaurus',
+        'Giganotosaurus',
+        'Spinosaurus',
+        'Allosaurus',
+        'Carnotaurus',
+        'Velociraptor',
+        'Deinonychus',
+        'Dilophosaurus',
+      ],
+    },
+  ];
+  const candidatePresets =
+    src.unitLabel === 'words'
+      ? PRUNED_PRESETS_ETYM
+      : src.unitLabel === 'genera' && src.title.toLowerCase().includes('dinosaur')
+        ? dinoPresets
+        : PRUNED_PRESETS_BIO;
+  for (const preset of candidatePresets) {
+    const matchedIds: number[] = [];
+    for (const name of preset.names) {
+      const found = src.findExactByName(name);
+      if (found !== null && !matchedIds.includes(found)) matchedIds.push(found);
+    }
+    if (matchedIds.length < 2) continue;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-compact';
     btn.textContent = `✨ ${preset.label}`;
     btn.addEventListener('click', () => {
-      const ids: number[] = [];
-      for (const name of preset.names) {
-        const found = src.findExactByName(name);
-        if (found !== null && !ids.includes(found)) ids.push(found);
-      }
-      if (ids.length < 2) {
-        showToast('Try this preset on All Vertebrates, All Mammals, or Etymology!');
-        return;
-      }
-      prunerSelectedIds = ids;
+      prunerSelectedIds = [...matchedIds];
       renderPrunerChips();
-      showToast(`Loaded ${ids.length} picks from "${preset.label}"`);
+      showToast(`Loaded ${matchedIds.length} picks from "${preset.label}"`);
     });
     prunerPresetsEl.appendChild(btn);
   }
@@ -4863,9 +4921,10 @@ function animate(): void {
 
   if (timeTravelPlaying && fractalData) {
     const maxMa = Math.ceil(fractalData.maxAgeMa);
-    const speedMaPerSec = Math.max(18, maxMa / 12);
+    const speedMaPerSec = Math.max(0.8, maxMa / 12);
     timeTravelCurrentMa = Math.max(0, timeTravelCurrentMa - dt * speedMaPerSec);
-    timeSliderEl.value = String(Math.round(timeTravelCurrentMa));
+    timeSliderEl.value =
+      maxMa <= 25 ? timeTravelCurrentMa.toFixed(1) : String(Math.round(timeTravelCurrentMa));
     updateTimeTravelReadout(timeTravelCurrentMa);
     if (timeTravelCurrentMa <= 0.1) {
       timeTravelPlaying = false;

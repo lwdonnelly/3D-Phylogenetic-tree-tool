@@ -2147,7 +2147,7 @@ export class FractalTreeEngine {
       ? this.computeLeafSprayColor(nodeId)
       : this.computeCanopyPuffColor(nodeId);
 
-    const labelMeta = this.buildLabelMetaForNode(nodeId, endFrame, isLeaf, !isLeaf);
+    const labelMeta = this.buildLabelMetaForNode(nodeId, endFrame, midPos, curveParams, isLeaf, !isLeaf);
 
     const rec: ActiveBranch = {
       id: nodeId,
@@ -2179,6 +2179,8 @@ export class FractalTreeEngine {
   private buildLabelMetaForNode(
     nodeId: number,
     endFrame: BranchFrame,
+    midPos: THREE.Vector3,
+    curveParams: CurveSampleParams,
     isLeaf: boolean,
     isBud: boolean,
   ): FractalLabelMeta | null {
@@ -2188,13 +2190,33 @@ export class FractalTreeEngine {
 
     const count = this.data.leafCounts[nodeId];
     const subtext = !isLeaf && count > 1 ? formatCompactCount(count) : null;
-    const offsetDist = isLeaf
-      ? Math.max(endFrame.radius * 16, 4.5)
-      : endFrame.radius * 3.2 + 0.8;
-    const labelPos = endFrame.pos
-      .clone()
-      .addScaledVector(endFrame.tangent, offsetDist)
-      .add(new THREE.Vector3(0, endFrame.radius * 0.7, 0));
+
+    let labelPos: THREE.Vector3;
+    if (!isLeaf && !isBud) {
+      // Expanded internal branch: anchor directly on THIS segment's midpoint (never past the fork onto a child!)
+      const midSample = sampleBranchCurve(curveParams, 0.5);
+      labelPos = midSample.pos
+        .clone()
+        .add(new THREE.Vector3(0, Math.max(0.35, midSample.radius * 1.15), 0));
+    } else if (isBud) {
+      // Unexpanded frontier bud: sit cleanly on top of its leafy crown tip
+      const budOffset = endFrame.radius * 1.25 + 0.5;
+      labelPos = endFrame.pos
+        .clone()
+        .addScaledVector(endFrame.tangent, budOffset)
+        .add(new THREE.Vector3(0, endFrame.radius * 0.55, 0));
+    } else {
+      // Terminal species/genus leaf: sit just past the leaf spray tip (clamped so it never drifts onto neighbors)
+      const segApprox = midPos.distanceTo(endFrame.pos) * 2;
+      const leafOffset = Math.min(
+        Math.max(segApprox * 0.48, 1.4),
+        Math.max(endFrame.radius * 7.5, 2.2),
+      );
+      labelPos = endFrame.pos
+        .clone()
+        .addScaledVector(endFrame.tangent, leafOffset)
+        .add(new THREE.Vector3(0, endFrame.radius * 0.5, 0));
+    }
 
     // Fast aspect-ratio estimate for overlap decluttering before allocating a CanvasTexture
     const approxChars = displayName.length + (subtext ? subtext.length * 0.72 + 0.8 : 0);
@@ -2357,10 +2379,10 @@ export class FractalTreeEngine {
       this.ensureFadingPuffMesh(rec);
     }
 
-    // Refresh label metadata to non-bud style (keep only real named internal clade signposts once expanded)
+    // Refresh label metadata to non-bud style (anchored on this branch's midpoint, not past the fork)
     this.disposeBranchLabel(rec);
     rec.labelMeta = this.data.names[nodeId]
-      ? this.buildLabelMetaForNode(nodeId, rec.endFrame, false, false)
+      ? this.buildLabelMetaForNode(nodeId, rec.endFrame, rec.midPos, rec.curveParams, false, false)
       : null;
 
     for (const childId of children) {
@@ -2392,7 +2414,7 @@ export class FractalTreeEngine {
 
     // Restore bud label metadata (sprite materialized lazily if visible)
     this.disposeBranchLabel(rec);
-    rec.labelMeta = this.buildLabelMetaForNode(nodeId, rec.endFrame, false, true);
+    rec.labelMeta = this.buildLabelMetaForNode(nodeId, rec.endFrame, rec.midPos, rec.curveParams, false, true);
 
     this.finalizeTreeMutation();
   }

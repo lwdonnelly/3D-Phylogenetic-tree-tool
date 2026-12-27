@@ -630,9 +630,11 @@ export function buildFractalTree(
         !labeledInternalNames.has(clade.name)
       ) {
         labeledInternalNames.add(clade.name);
-        const labelPos = endFrame.pos
+        // Anchor internal clade signpost directly over THIS branch's midpoint (never past the fork onto a child!)
+        const midRadius = (startFrame.radius + endFrame.radius) * 0.5;
+        const labelPos = midPos
           .clone()
-          .add(new THREE.Vector3(0, endFrame.radius + 3.2, 0));
+          .add(new THREE.Vector3(0, midRadius * 1.1 + 1.4, 0));
         const entry = createLazyLabelEntry(clade.name, labelPos, clade, 'clade');
         labels.push(entry);
       }

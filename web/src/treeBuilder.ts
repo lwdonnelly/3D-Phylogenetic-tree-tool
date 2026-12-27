@@ -302,9 +302,10 @@ function buildCurvedBranchGeometry(
   startFrame: BranchFrame,
   targetDir: THREE.Vector3,
   segLength: number,
+  bodyRadius: number,
   endRadius: number,
   isRootTrunk: boolean,
-  capTip: boolean,
+  isLeaf: boolean,
 ): {
   geometry: THREE.BufferGeometry;
   endFrame: BranchFrame;
@@ -312,9 +313,13 @@ function buildCurvedBranchGeometry(
   curveParams: CurveSampleParams;
   triangleCount: number;
 } {
-  const p0 = startFrame.pos.clone();
-  const p1 = p0.clone().addScaledVector(startFrame.tangent, segLength * 0.45);
-  const p2 = p0.clone().addScaledVector(targetDir, segLength);
+  // Tuck every non-root child smoothly inside its parent's rounded bark knot so joints are 100% seamless!
+  const insetAlongParent = isRootTrunk
+    ? 0
+    : Math.min(segLength * 0.22, Math.max(startFrame.radius * 0.55, 0.25));
+  const p0 = startFrame.pos.clone().addScaledVector(startFrame.tangent, -insetAlongParent);
+  const p1 = startFrame.pos.clone().addScaledVector(startFrame.tangent, segLength * 0.45);
+  const p2 = startFrame.pos.clone().addScaledVector(targetDir, segLength);
   if (p2.y < 2.5) {
     p2.y = 2.5;
   }
@@ -382,7 +387,10 @@ function buildCurvedBranchGeometry(
 
     prevPos.copy(tmpPos);
 
-    let ringRadius = THREE.MathUtils.lerp(startFrame.radius, endRadius, t);
+    // Smooth collar at base (t = 0..0.28) flowing seamlessly from parent girth into continuous taper
+    const collarBlend = THREE.MathUtils.smoothstep(t, 0, 0.28);
+    const collared = THREE.MathUtils.lerp(startFrame.radius, bodyRadius, collarBlend);
+    let ringRadius = THREE.MathUtils.lerp(collared, endRadius, t);
     if (isRootTrunk && t < 0.35) {
       const flareT = 1 - t / 0.35;
       ringRadius *= 1 + 0.32 * flareT * flareT;
@@ -422,18 +430,48 @@ function buildCurvedBranchGeometry(
 
   let triangleCount = CURVE_STEPS * RADIAL_SEGMENTS * 2;
 
-  if (capTip) {
-    const tipIndex = positions.length / 3;
-    const tipPos = p2.clone().addScaledVector(curTangent, Math.max(0.05, endRadius * 0.6));
-    positions.push(tipPos.x, tipPos.y, tipPos.z);
-    normals.push(curTangent.x, curTangent.y, curTangent.z);
-    uvs.push(U_REPEATS * 0.5, curVCoord + 0.05);
+  // Smooth rounded hemispherical bark dome at the end of EVERY branch (no open hollow pipes or fork gaps!)
+  const domeRings = isLeaf ? 1 : 2;
+  let prevRow = CURVE_STEPS * stride;
+  const clampedEndR = Math.max(0.18, endRadius);
+  const tmpRadDir = new THREE.Vector3();
+  const domeCenter = new THREE.Vector3();
+  for (let dr = 1; dr <= domeRings; dr++) {
+    const phi = (dr / domeRings) * (Math.PI * 0.5);
+    const cosPhi = Math.cos(phi);
+    const sinPhi = Math.sin(phi);
+    const ringR = cosPhi * clampedEndR;
+    const axial = sinPhi * clampedEndR * (isLeaf ? 1.1 : 0.78);
+    domeCenter.copy(p2).addScaledVector(curTangent, axial);
+    const domeV = curVCoord + axial / Math.max(4.5, clampedEndR * 3.8);
+    const curRow = positions.length / 3;
 
-    const lastRow = CURVE_STEPS * stride;
-    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
-      indices.push(lastRow + i, lastRow + i + 1, tipIndex);
+    for (let i = 0; i <= RADIAL_SEGMENTS; i++) {
+      const theta = (i / RADIAL_SEGMENTS) * Math.PI * 2;
+      tmpRadDir
+        .set(0, 0, 0)
+        .addScaledVector(curU, Math.cos(theta))
+        .addScaledVector(curV, Math.sin(theta));
+      tmpNormal
+        .copy(tmpRadDir)
+        .multiplyScalar(cosPhi)
+        .addScaledVector(curTangent, sinPhi)
+        .normalize();
+      tmpVert.copy(domeCenter).addScaledVector(tmpRadDir, ringR);
+      positions.push(tmpVert.x, tmpVert.y, tmpVert.z);
+      normals.push(tmpNormal.x, tmpNormal.y, tmpNormal.z);
+      uvs.push((i / RADIAL_SEGMENTS) * U_REPEATS, domeV);
     }
-    triangleCount += RADIAL_SEGMENTS;
+
+    for (let i = 0; i < RADIAL_SEGMENTS; i++) {
+      const a = prevRow + i;
+      const b = prevRow + i + 1;
+      const c = curRow + i + 1;
+      const d = curRow + i;
+      indices.push(a, b, c, a, c, d);
+    }
+    triangleCount += RADIAL_SEGMENTS * 2;
+    prevRow = curRow;
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -447,7 +485,7 @@ function buildCurvedBranchGeometry(
     tangent: curTangent.clone(),
     uAxis: curU.clone(),
     vAxis: curV.clone(),
-    radius: Math.max(0.18, endRadius),
+    radius: clampedEndR,
     vCoord: curVCoord,
   };
 
@@ -458,8 +496,8 @@ function buildCurvedBranchGeometry(
     startTangent: startFrame.tangent.clone(),
     startU: startFrame.uAxis.clone(),
     startRadius: startFrame.radius,
-    bodyRadius: startFrame.radius,
-    endRadius: Math.max(0.18, endRadius),
+    bodyRadius,
+    endRadius: clampedEndR,
     isRootBase: isRootTrunk,
   };
 
@@ -589,10 +627,15 @@ export function buildFractalTree(
         : Math.min(startFrame.radius * 0.9, Math.max(0.36, targetNext));
     }
 
+    const bodyRadius = isLeaf
+      ? Math.max(0.24, startFrame.radius * 0.78)
+      : Math.max(0.32, startFrame.radius * 0.92);
+
     const { geometry, endFrame, midPos, curveParams, triangleCount } = buildCurvedBranchGeometry(
       startFrame,
       targetDir,
       segLength,
+      bodyRadius,
       endRadius,
       isRootTrunk,
       isLeaf,
@@ -653,7 +696,8 @@ export function buildFractalTree(
               }
             : {
                 ...endFrame,
-                radius: Math.max(0.32, endFrame.radius * (count > 2 ? 0.9 : 0.95)),
+                // Start flush with parent's endRadius so the collar blends smoothly with zero lip/seam!
+                radius: endFrame.radius,
               };
         recurse(child, childStartFrame, childDir, level + 1, false);
       }

@@ -1033,10 +1033,19 @@ export class FractalTreeEngine {
     return b.midPos.clone();
   }
 
+  /** Returns the visual midpoint parameter t along a branch (shifted outward past bark weld for side-attached shoots). */
+  private getVisibleMidT(nodeId: number): number {
+    const parentId = this.data.parents[nodeId];
+    if (parentId < 0) return 0.5;
+    const layout = this.getSpiralChildLayout(parentId);
+    const isSideAttached = (layout.attachTById.get(nodeId) ?? 1.0) < 0.995;
+    return isSideAttached ? 0.64 : 0.5;
+  }
+
   public getBranchWorldMid(nodeId: number): { pos: THREE.Vector3; radius: number; tangent: THREE.Vector3 } | null {
     const b = this.active.get(nodeId);
     if (b) {
-      const s = sampleBranchCurve(b.curveParams, 0.5);
+      const s = sampleBranchCurve(b.curveParams, this.getVisibleMidT(nodeId));
       return {
         pos: s.pos,
         radius: s.radius,
@@ -1881,10 +1890,10 @@ export class FractalTreeEngine {
 
     // If this branch is narrower than its parent (side branch or slender species twig),
     // tuck its collared base smoothly inside the parent's bark.
+    // Side-attached branches already have their base ring seated inside the parent cylinder at attachT,
+    // so keep insetAlongParent = 0 to prevent dragging the base ring outside curved parent bark.
     let insetAlongParent = 0;
-    if (isSideAttached) {
-      insetAlongParent = startFrame.radius * 0.18;
-    } else if (!isTrueRoot && parentId >= 0) {
+    if (!isSideAttached && !isTrueRoot && parentId >= 0) {
       const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
       const myLeaves = Math.max(1, this.data.leafCounts[nodeId]);
       const share = myLeaves / parentLeaves;
@@ -1947,6 +1956,12 @@ export class FractalTreeEngine {
     const childCount = this.data.getChildCount(nodeId);
     if (!isLeaf && !isTrueRoot && childCount >= 6) {
       lenRatio *= 1 + Math.min(0.7, Math.log2(childCount / 4) * 0.26);
+    }
+
+    // Side-attached branches start welded inside the parent's bark cylinder (collarOut <= 0.88*R - r),
+    // so add the short bark-exit clearance to lenRatio so the exposed visible limb stays full-length!
+    if (isSideAttached) {
+      lenRatio += 1.35;
     }
 
     const segLength = startFrame.radius * lenRatio;
@@ -2055,15 +2070,14 @@ export class FractalTreeEngine {
       }
       const childRadius = s.radius * ratio;
 
-      // Seat the branch collar right at the parent's outer bark surface (tucking only ~0.35× childRadius
-      // inside the bark for a seamless watertight weld so the branch is NOT halfway buried inside the trunk,
-      // and its t=0.5 midpoint highlight & label sit cleanly in the center of the visible branch!).
+      // Seat the entire circular base ring STRICTLY inside the parent's polygonal bark cylinder:
+      // collarOut + childRadius <= 0.85 * s.radius guarantees ZERO floating gaps from any angle!
       // Strictly linear in s.radius -> 100% fractal scale invariant across rebases.
       const az = layout.azimuthById.get(childId) ?? 0;
       const radial = new THREE.Vector3()
         .addScaledVector(s.uAxis, Math.cos(az))
         .addScaledVector(s.vAxis, Math.sin(az));
-      const collarOut = Math.max(0, s.radius - childRadius * 0.35);
+      const collarOut = Math.max(0, s.radius * 0.85 - childRadius);
       const startPos = s.pos.clone().addScaledVector(radial, collarOut);
 
       return {
@@ -2215,8 +2229,8 @@ export class FractalTreeEngine {
 
     let labelPos: THREE.Vector3;
     if (!isLeaf && !isBud) {
-      // Expanded internal branch: anchor directly on THIS segment's midpoint (never past the fork onto a child!)
-      const midSample = sampleBranchCurve(curveParams, 0.5);
+      // Expanded internal branch: anchor directly on THIS segment's visible midpoint (never past the fork onto a child!)
+      const midSample = sampleBranchCurve(curveParams, this.getVisibleMidT(nodeId));
       labelPos = midSample.pos
         .clone()
         .add(new THREE.Vector3(0, Math.max(0.35, midSample.radius * 1.15), 0));

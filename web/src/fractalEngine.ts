@@ -1590,8 +1590,15 @@ export class FractalTreeEngine {
     const goldenTwist = depth * 2.3999632;
     const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
     const sector = count > 0 ? (Math.PI * 2) / count : Math.PI * 2;
-    const span = isSpiral ? THREE.MathUtils.clamp(0.24 + (count - 4) * 0.024, 0.28, 0.58) : 0;
-    const spiralTotal = Math.max(1, count - 2);
+    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (count - 4) * 0.028, 0.32, 0.56) : 0;
+
+    // Only keep child #2 at the shoot tip (attachT = 1.0) if it is genuinely co-dominant with child #1.
+    // Otherwise (e.g. Sauropodomorpha 379 vs Herrerasauridae 4 on Ornithoscelida Saurischia),
+    // seat it cleanly on the parent's own upper shoulder (<= 0.86) so the huge continuation trunk never swallows it!
+    const top0Leaves = count > 0 ? Math.max(1, this.data.leafCounts[ordered[0]]) : 1;
+    const top1Leaves = count > 1 ? Math.max(1, this.data.leafCounts[ordered[1]]) : 0;
+    const spiralCrownCount = isSpiral ? (top1Leaves >= top0Leaves * 0.38 ? 2 : 1) : 0;
+    const spiralTotal = Math.max(1, count - spiralCrownCount);
 
     // Detect strongly asymmetric 2–4 way splits (e.g. dominant continuation trunk + small sister clade)
     let maxLeaves = 1;
@@ -1608,11 +1615,11 @@ export class FractalTreeEngine {
       if (isSpiral) {
         const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * 0.2;
         azimuthById.set(sid, azOffset + i * GOLDEN_ANGLE + jitter);
-        if (i < 2) {
+        if (i < spiralCrownCount) {
           attachTById.set(sid, 1.0);
         } else {
-          const spiralIdx = i - 2;
-          attachTById.set(sid, 0.95 - ((spiralIdx + 0.5) / spiralTotal) * span);
+          const spiralIdx = i - spiralCrownCount;
+          attachTById.set(sid, 0.86 - ((spiralIdx + 0.5) / spiralTotal) * span);
         }
       } else {
         const jitter = (hashFloat(this.seed, sid, 23) - 0.5) * sector * 0.18;
@@ -1702,14 +1709,14 @@ export class FractalTreeEngine {
       const isSideAttached = attachTs[i] < 0.995;
       let spreadAngle: number;
       if (layout.isSpiral) {
-        if (i < 2) {
-          // Top 2 richest clades crown the shoot tip cleanly upward
-          const crownBase = isLeaf ? 34 : 28;
-          spreadAngle = THREE.MathUtils.degToRad(crownBase + hashFloat(this.seed, sid, 24) * 14);
+        if (!isSideAttached) {
+          // Crown continuation limb(s) rise cleanly from the shoot tip
+          const crownBase = isLeaf ? 34 : share > 0.72 ? 16 : 28;
+          spreadAngle = THREE.MathUtils.degToRad(crownBase + hashFloat(this.seed, sid, 24) * 12);
         } else {
-          // Spiral side shoots open progressively wider down the bark (48° -> 74°)
-          const frac = (i - 2) / Math.max(1, count - 3);
-          const baseDeg = 48 + frac * 24 + hashFloat(this.seed, sid, 24) * 8;
+          // Spiral side shoots depart cleanly outward down the parent's bark (52° -> 76°)
+          const frac = THREE.MathUtils.clamp((0.86 - attachTs[i]) / 0.56, 0, 1);
+          const baseDeg = 52 + frac * 22 + hashFloat(this.seed, sid, 24) * 8;
           spreadAngle = THREE.MathUtils.degToRad(baseDeg);
         }
       } else if (isSideAttached) {

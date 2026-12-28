@@ -683,7 +683,7 @@ export class FractalTreeEngine {
       false,
     );
 
-    this.phylogenomicsOverlay = new PhylogenomicsOverlay(data, this.windTimeUniform);
+    this.phylogenomicsOverlay = new PhylogenomicsOverlay(data, this.windTimeUniform, this.materials.baseBark);
     this.spanishMoss = new SpanishMossSystem(this.group, this.windTimeUniform);
     this.ancestorStubs.add(this.lodCanopyInstancedMesh);
     this.group.add(this.ancestorStubs);

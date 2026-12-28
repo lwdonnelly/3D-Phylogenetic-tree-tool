@@ -2144,7 +2144,7 @@ function renderWgdBlockHtml(idx: number): string {
   const nodeName = fractalData.getDisplayName(ev.node);
   return (
     `<div class="phylo-ev-header">` +
-    `<span class="phylo-ev-tag wgd">💍 Whole-Genome Duplication</span>` +
+    `<span class="phylo-ev-tag wgd">🪵 Whole-Genome Duplication</span>` +
     `<span class="fractal-meta">${escapeHtml(formatEventAge(ev.ageMa))}</span>` +
     `</div>` +
     `<div class="phylo-ev-title">${escapeHtml(ev.label)}</div>` +
@@ -2249,8 +2249,8 @@ function renderPhylogenomicSpotlight(): void {
 
   phyloEventSpotlightEl.innerHTML =
     `<div class="phylo-spotlight-hint">` +
-    `Click any twisting <strong>liana vine</strong>, <strong>golden WGD ring</strong>, <strong>ghost ILS filament</strong>, or landmark below to inspect whole-genome events. ` +
-    `<strong>Heavy Spanish moss</strong> = high gene concordance (gCF &ge;90%); <strong>bare wood</strong> = rapid-radiation discordance.` +
+    `Click any twisting <strong>liana vine</strong>, <strong>swollen WGD bark burl</strong>, <strong>ghost ILS filament</strong>, or landmark below to inspect whole-genome events. ` +
+    `<strong>Clean bare wood</strong> = high gene concordance (gCF &ge;90%); <strong>heavy Spanish moss</strong> = lower confidence / rapid-radiation discordance.` +
     `</div>`;
 }
 
@@ -2375,10 +2375,10 @@ function renderPhylogenomicStoryChips(): void {
   addReticStory('🐺 Black Wolf Coat', 'black coat');
   addReticStory('🐻‍❄️ Polar → Brown Bear', 'polar → brown bear');
 
-  addWgdStory('💍 2R Vertebrate WGD', '2r');
-  addWgdStory('💍 Bread Wheat 6n WGD', 'bread wheat');
-  addWgdStory('💍 Xenopus 4n WGD', 'xenopus');
-  addWgdStory('💍 4R Salmon WGD', '4r salmonid');
+  addWgdStory('🪵 2R Vertebrate WGD', '2r');
+  addWgdStory('🪵 Bread Wheat 6n WGD', 'bread wheat');
+  addWgdStory('🪵 Xenopus 4n WGD', 'xenopus');
+  addWgdStory('🪵 4R Salmon WGD', '4r salmonid');
 
   addAltStory('🦍 Ape ILS (70/15/15%)', 'homininae');
   addAltStory('🐦 K-Pg Bird Burst (36%)', 'neoaves');
@@ -2853,7 +2853,7 @@ function setHoveredPhylogenomic(
   } else if (ev.kind === 'wgd') {
     const w = fractalData.wgdEvents[ev.index];
     if (w) {
-      text = `💍 ${w.label} · ${fractalData.getDisplayName(w.node)} · click to inspect`;
+      text = `🪵 ${w.label} · ${fractalData.getDisplayName(w.node)} · click to inspect`;
     }
   } else if (ev.kind === 'altTopology') {
     const a = fractalData.altTopologies[ev.index];
@@ -3915,7 +3915,7 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   syncPhylogenomicsCard();
   renderSourcesTab();
   if (fractalData.hasPhylogenomics()) {
-    showToast('Phylogenomics Mode: 3D Spanish Moss (gCF), Organic Liana Vines, WGD Rings & Ghost Trees');
+    showToast('Phylogenomics Mode: 3D Spanish Moss (gCF), Organic Liana Vines, WGD Bark Burls & Ghost Trees');
   }
 
   tree2d.setUnitLabel(fractalData.unitLabel);

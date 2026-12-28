@@ -517,8 +517,8 @@
               <button id="phylo-toggle-retics" class="btn btn-compact phylo-pill active" type="button" title="Toggle organic Retroviral, Endosymbiosis &amp; Hybrid vines">
                 🌱 Liana Vines
               </button>
-              <button id="phylo-toggle-wgd" class="btn btn-compact phylo-pill active" type="button" title="Toggle Whole-Genome Duplication golden bark collars">
-                💍 WGDs
+              <button id="phylo-toggle-wgd" class="btn btn-compact phylo-pill active" type="button" title="Toggle Whole-Genome Duplication wooden bark burls / knots">
+                🪵 WGD Burls
               </button>
               <button id="phylo-toggle-ghosts" class="btn btn-compact phylo-pill active" type="button" title="Toggle 3D Ghost Gene-Tree Filaments (Incomplete Lineage Sorting)">
                 👻 Ghost Trees
@@ -548,9 +548,9 @@
               </summary>
               <div class="phyloguessr-guide-body">
                 <ul>
-                  <li><strong>🌿 Hanging Spanish Moss = Whole-Genome Consensus (gCF):</strong> Heavy silvery-sage moss (&ge;90% gCF) means almost all genes agree on that evolutionary split. Sparse moss (55–74%) means growing conflict; <strong>bare wood (&lt;55%)</strong> marks rapid radiations (like the 66 Ma K-Pg asteroid burst) where thousands of gene trees disagree!</li>
-                  <li><strong>🌱 Hanging Liana Vines = Reticulate Gene Flow:</strong> Gravity-draped vines connect separate limbs where genes jumped horizontally — <em>mahogany-plum</em> = Endogenous Retroviruses (ERVs), <em>mossy jade</em> = Endosymbiosis (mitochondria &amp; chloroplasts), <em>cedar / russet</em> = Archaic Introgression &amp; Hybrid Speciation, <em>lichen-slate</em> = Horizontal Gene Transfer (HGT). Slow drifting motes move from <strong>donor &rarr; recipient</strong>.</li>
-                  <li><strong>💍 Golden Collar Rings = Whole-Genome Duplications (WGDs):</strong> Twin golden rings mark branches where an ancestor doubled its entire genome (1R/2R vertebrates, 3R teleosts, 4R salmon, 6n wheat, flowering plants, yeast).</li>
+                  <li><strong>🌿 Hanging Spanish Moss = Uncertainty / Gene Discordance (gCF):</strong> Clean bare oak wood (&ge;90% gCF) means almost all genes clearly agree on that split. Light moss (75–89%) signals mild conflict; <strong>heavy, tangled curtains of Spanish moss (&lt;55%)</strong> drape over rapid radiations (like the 66 Ma K-Pg asteroid burst) where thousands of gene trees disagree!</li>
+                  <li><strong>🌱 Hanging Liana Vines = Reticulate Gene Flow:</strong> Gravity-draped woody vines connect separate limbs where genes jumped horizontally — Endogenous Retroviruses (ERVs), Endosymbiosis (mitochondria &amp; chloroplasts), Archaic Introgression &amp; Hybrid Speciation, and Horizontal Gene Transfer (HGT). Slow drifting motes move from <strong>donor &rarr; recipient</strong>.</li>
+                  <li><strong>🪵 Swollen Bark Burls / Knots = Whole-Genome Duplications (WGDs):</strong> Gnarled wooden burls bursting out of a limb mark polyploid explosions where an ancestor doubled its entire genome (1R/2R vertebrates, 3R teleosts, 4R salmon, 6n wheat, flowering plants, yeast).</li>
                   <li><strong>👻 Translucent Ghost Filaments = Incomplete Lineage Sorting (ILS):</strong> Wispy 3D cloudogram strands trace the top competing gene-tree topologies (e.g., 70% Human+Chimp vs. 15% Human+Gorilla vs. 15% Chimp+Gorilla).</li>
                 </ul>
                 <p class="phyloguessr-guide-note">
@@ -706,10 +706,10 @@
             </div>
 
             <div id="moss-legend" class="confidence-legend hidden">
-              <span class="leg-item"><i style="background:#94ad88"></i>Heavy Spanish Moss &ge;90% gCF</span>
-              <span class="leg-item"><i style="background:#a9b898"></i>Medium 75–89%</span>
-              <span class="leg-item"><i style="background:#b59457"></i>Sparse 55–74%</span>
-              <span class="leg-item"><i style="background:#6e5038"></i>Bare Wood &lt;55% (ILS)</span>
+              <span class="leg-item"><i style="background:#9c7856"></i>Bare Wood &ge;90% gCF (Clear)</span>
+              <span class="leg-item"><i style="background:#b59a68"></i>Light Moss 75–89%</span>
+              <span class="leg-item"><i style="background:#a4b592"></i>Medium 55–74%</span>
+              <span class="leg-item"><i style="background:#7fa676"></i>Heavy Moss &lt;55% (Discordant)</span>
             </div>
           </section>
 
@@ -778,22 +778,22 @@
               <div class="guide-key-item">
                 <span class="guide-swatch" style="background:#94ad88"></span>
                 <div>
-                  <strong>Hanging Spanish Moss (gCF Consensus)</strong>
-                  <p>Measures what % of whole-genome gene trees agree with a branch. Lush curtains (&ge;90%) = strong consensus; bare wood (&lt;55%) = rapid-radiation discordance.</p>
+                  <strong>Hanging Spanish Moss (Gene Discordance / gCF)</strong>
+                  <p>Shows how much whole-genome gene trees disagree on a branch. Clean bare oak wood (&ge;90% gCF) = high confidence &amp; clear consensus; heavy tangled Spanish moss (&lt;55%) = low confidence &amp; rapid-radiation discordance.</p>
                 </div>
               </div>
               <div class="guide-key-item">
-                <span class="guide-swatch" style="background:#705158"></span>
+                <span class="guide-swatch" style="background:#6b5846"></span>
                 <div>
                   <strong>Hanging Liana Vines &amp; Drifting Motes</strong>
                   <p>Genes jumping across separate branches (ERV retroviruses, endosymbiosis, archaic introgression, hybrid speciation, HGT). Slow motes drift from <em>donor &rarr; recipient</em>. Click any vine to inspect.</p>
                 </div>
               </div>
               <div class="guide-key-item">
-                <span class="guide-swatch" style="background:#fbbf24"></span>
+                <span class="guide-swatch" style="background:#b0804c"></span>
                 <div>
-                  <strong>Golden Collar Rings (WGDs)</strong>
-                  <p>Marks Whole-Genome Duplications where an ancestor doubled its entire set of chromosomes.</p>
+                  <strong>Swollen Bark Burls / Knots (WGDs)</strong>
+                  <p>Gnarled wooden burls bursting from a branch mark polyploid / Whole-Genome Duplication explosions where an ancestor doubled its entire chromosome set.</p>
                 </div>
               </div>
               <div class="guide-key-item">

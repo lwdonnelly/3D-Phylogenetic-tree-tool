@@ -5,7 +5,6 @@ import {
   ReticulationKind,
 } from './fractalData';
 import { CurveSampleParams, sampleBranchCurve } from './crawlAdapter';
-import { attachLeafWindShader } from './foliage';
 
 // ============================================================================
 // 1. SPANISH MOSS (Tillandsia usneoides) 3D DRAPERY & DISCORDANCE BARK
@@ -22,34 +21,32 @@ export interface SpanishMossParams {
 
 /**
  * Maps a gCF / bootstrap confidence percentage (0..100, or null) to 3D hanging
- * Spanish Moss drapery density/length + bark discordance glow:
- * - >= 90%: Heavy cascading curtains of silvery-sage Spanish moss (high consensus)
- * - 75-89%: Moderate hanging moss beards
- * - 55-74%: Sparse short moss wisps + faint amber bark fissures
- * - < 55%: Bare weathered bark with warm glowing fissures (rapid radiation / heavy ILS!)
+ * Spanish Moss drapery density & length (INVERTED: heavy moss = less confidence / tangled discordance):
+ * - >= 92%: Clean bare oak bark (clear, unambiguous whole-genome consensus)
+ * - 75-91%: Light sparse Spanish moss wisps
+ * - 55-74%: Medium cascading moss beards (growing gene-tree conflict)
+ * - < 55%: Heavy, dense curtains of hanging Spanish moss (rapid radiation / heavy ILS / low confidence!)
  */
 export function confidenceToSpanishMossParams(conf: number | null): SpanishMossParams {
   if (conf === null) return { density: 0, lengthScale: 0, discordance: 0 };
   const pct = THREE.MathUtils.clamp(conf > 1 ? conf : conf * 100, 0, 100);
 
-  const mossT = THREE.MathUtils.smoothstep(pct, 56, 98);
-  const density = Math.pow(mossT, 0.9);
-  const lengthScale = density > 0.01 ? THREE.MathUtils.lerp(0.45, 1.32, mossT) : 0;
+  // Inverted: 0 moss above ~93% consensus, building smoothly to heavy thick curtains below 55%
+  const uncertaintyT = 1.0 - THREE.MathUtils.smoothstep(pct, 42, 93);
+  const density = Math.pow(uncertaintyT, 0.85);
+  const lengthScale = density > 0.01 ? THREE.MathUtils.lerp(0.48, 1.45, uncertaintyT) : 0;
 
-  // Bare discordant branches (<70%) softly reveal warm glowing fissures along bark cracks
-  const discordance = 1.0 - THREE.MathUtils.smoothstep(pct, 34, 70);
-
-  return { density, lengthScale, discordance };
+  return { density, lengthScale, discordance: uncertaintyT };
 }
 
-/** Representative silvery-sage to warm bare-bark hex color for 2D tree view. */
+/** Representative hex color for 2D tree view (bare oak wood = high consensus, silvery-sage moss = low confidence). */
 export function confidenceToMossHex(conf: number | null): string {
   if (conf === null) return '#8b735a';
   const pct = conf > 1 ? conf : conf * 100;
-  if (pct >= 90) return '#94ad88'; // lush silvery-sage Spanish moss
-  if (pct >= 75) return '#a9b898'; // medium pale sage moss
-  if (pct >= 55) return '#b59457'; // sparse moss & warm oak bark
-  return '#e06c42'; // bare bark with amber-coral rapid-radiation glow
+  if (pct >= 90) return '#9c7856'; // clean bare oak wood (high consensus)
+  if (pct >= 75) return '#b59a68'; // light sparse moss
+  if (pct >= 55) return '#a4b592'; // medium silvery-sage moss
+  return '#7fa676'; // heavy dense Spanish moss (low confidence / heavy ILS)
 }
 
 /**
@@ -411,8 +408,8 @@ export class SpanishMossSystem {
       const chordLen = b.curveParams.p0.distanceTo(b.curveParams.p2);
       if (chordLen < 0.08) continue;
 
-      // More curtains on thick/long high-gCF boughs, fewer on slender twigs
-      const maxCurtains = b.isLeaf ? 2 : 5;
+      // More curtains on low-confidence / discordant boughs so rapid radiations stand out immediately
+      const maxCurtains = b.isLeaf ? 3 : 7;
       const count = Math.max(1, Math.round(density * maxCurtains));
 
       for (let k = 0; k < count; k++) {
@@ -512,31 +509,23 @@ export type PhylogenomicSelection =
   | { kind: 'altTopology'; index: number; altSubIndex?: number };
 
 export const RETICULATION_COLORS: Record<ReticulationKind, number> = {
-  retrovirus: 0x705158, // natural weathered mahogany-plum woody liana (wild grapevine)
-  endosymbiosis: 0x546b58, // natural mossy olive-jade banyan root
-  introgression: 0x826a4a, // natural warm cedar-tan liana
-  hgt: 0x566970, // natural lichen-slate woody vine
-  hybrid: 0x7f5c41, // natural russet-cinnamon climbing vine
+  retrovirus: 0x6b5846, // natural dark walnut woody liana
+  endosymbiosis: 0x5c634d, // natural mossy-olive banyan root
+  introgression: 0x7c6449, // natural warm cedar woody vine
+  hgt: 0x666158, // natural weathered ash-brown liana
+  hybrid: 0x755942, // natural warm chestnut woody vine
 };
 
 export const RETICULATION_SAP_COLORS: Record<ReticulationKind, number> = {
-  retrovirus: 0xc084b8, // soft muted dusky-orchid dew/mote
-  endosymbiosis: 0x7ab8a8, // soft muted seafoam-jade mote
-  introgression: 0xd4b06a, // soft warm honey-pollen mote
-  hgt: 0x7eaec4, // soft mist-blue mote
-  hybrid: 0xd19466, // soft warm apricot-pollen mote
-};
-
-export const RETICULATION_LEAF_COLORS: Record<ReticulationKind, number> = {
-  retrovirus: 0x597d42, // natural woodland ivy green
-  endosymbiosis: 0x4f7c54, // natural deep forest jade leaf
-  introgression: 0x6f8540, // natural olive-meadow vine leaf
-  hgt: 0x4d7868, // natural muted blue-green ivy leaf
-  hybrid: 0x69823f, // natural orchard-ivy leaf
+  retrovirus: 0xe6d2a8, // soft warm pale-gold pollen mote
+  endosymbiosis: 0xc9d9b8, // soft pale-sage dew mote
+  introgression: 0xe5c88c, // soft warm honey mote
+  hgt: 0xc8d2cc, // soft warm mist mote
+  hybrid: 0xe0be8c, // soft warm amber-pollen mote
 };
 
 export const RETICULATION_HEX: Record<ReticulationKind, string> = {
-  retrovirus: '#e879f9',
+  retrovirus: '#c084fc',
   endosymbiosis: '#2dd4bf',
   introgression: '#fbbf24',
   hgt: '#38bdf8',
@@ -547,10 +536,9 @@ const ALT_FILAMENT_COLORS = [0xf59e0b, 0x22d3ee, 0xc084fc];
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-// Shared procedural organic vine bark & ivy leaf assets
+// Shared procedural organic vine bark & curved briar thorn assets
 let sharedVineBarkTex: THREE.CanvasTexture | null = null;
-let sharedVineLeafTex: THREE.CanvasTexture | null = null;
-let sharedVineLeafGeo: THREE.BufferGeometry | null = null;
+let sharedVineThornGeo: THREE.BufferGeometry | null = null;
 
 function getVineBarkTexture(): THREE.CanvasTexture {
   if (sharedVineBarkTex) return sharedVineBarkTex;
@@ -602,108 +590,56 @@ function getVineBarkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Procedural crisp heart-shaped botanical vine leaf texture (bright neutral base for clean tinting!). */
-function getVineLeafTexture(): THREE.CanvasTexture {
-  if (sharedVineLeafTex) return sharedVineLeafTex;
-  const s = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = s;
-  canvas.height = s;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, s, s);
+/**
+ * Sculpted curved woody briar thorn (rose/bramble prickle):
+ * broad elliptical base anchored at y = 0, curving gracefully backward (+Z)
+ * as it tapers to a sharp needle point at y = 1.0.
+ */
+function getVineThornGeometry(): THREE.BufferGeometry {
+  if (sharedVineThornGeo) return sharedVineThornGeo;
 
-  // Bright luminous neutral-celadon gradient so instanceColor tinting stays vibrant and never muddies!
-  const grad = ctx.createLinearGradient(64, 118, 64, 10);
-  grad.addColorStop(0, '#c8d6bc');
-  grad.addColorStop(0.55, '#eaf4df');
-  grad.addColorStop(1, '#ffffff');
-
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(64, 114);
-  ctx.bezierCurveTo(20, 108, 10, 60, 34, 32);
-  ctx.bezierCurveTo(46, 16, 58, 14, 64, 6);
-  ctx.bezierCurveTo(70, 14, 82, 16, 94, 32);
-  ctx.bezierCurveTo(118, 60, 108, 108, 64, 114);
-  ctx.closePath();
-  ctx.fill();
-
-  // Crisp botanical midrib & lateral leaf veins
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(64, 116);
-  ctx.lineTo(64, 16);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(130, 150, 115, 0.42)';
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 4; i++) {
-    const y = 92 - i * 18;
-    const span = 27 - i * 4.5;
-    ctx.beginPath();
-    ctx.moveTo(64, y);
-    ctx.quadraticCurveTo(64 - span * 0.5, y - 6, 64 - span, y - 14);
-    ctx.moveTo(64, y);
-    ctx.quadraticCurveTo(64 + span * 0.5, y - 6, 64 + span, y - 14);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  sharedVineLeafTex = tex;
-  return tex;
-}
-
-/** Slightly cupped 3D heart-leaf sprig (pair of angled botanical leaves) for vines. */
-function getVineLeafGeometry(): THREE.BufferGeometry {
-  if (sharedVineLeafGeo) return sharedVineLeafGeo;
-
+  const rings = 6;
+  const radialSegs = 8;
+  const stride = radialSegs + 1;
   const positions: number[] = [];
-  const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  // Two opposing angled leaves per vine-node cluster so it looks lush from any angle
-  const configs = [
-    { rotY: 0.25, tiltZ: 0.42, tiltX: 0.22, scale: 1.0 },
-    { rotY: Math.PI + 0.35, tiltZ: -0.38, tiltX: -0.18, scale: 0.84 },
-  ];
+  for (let iy = 0; iy <= rings; iy++) {
+    const t = iy / rings; // 0 = flared woody base, 1 = sharp tip
+    // Graceful recurved briar hook along +Z and rising along +Y
+    const y = t * 1.0;
+    const zCurve = Math.pow(t, 1.85) * 0.34;
+    // Broad flared base pinching smoothly into a sharp tapered spine
+    const rMain = Math.pow(1 - t, 1.35) * 0.34;
+    // Slightly laterally flattened along Z (like real rose/bramble prickles!)
+    const rx = rMain * 0.78;
+    const rz = rMain * (1.28 - t * 0.25);
 
-  const v = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  const euler = new THREE.Euler();
-  const quat = new THREE.Quaternion();
-
-  for (const cfg of configs) {
-    euler.set(cfg.tiltX, cfg.rotY, cfg.tiltZ);
-    quat.setFromEuler(euler);
-    const base = positions.length / 3;
-    const s = cfg.scale;
-
-    // 4-vert gently arched leaf quad (stem at y=0, tip at y=1)
-    const rawVerts: Array<[number, number, number, number, number]> = [
-      [-0.45 * s, 0.0, 0.04 * s, 0, 0],
-      [0.45 * s, 0.0, 0.04 * s, 1, 0],
-      [-0.45 * s, 1.0 * s, -0.08 * s, 0, 1],
-      [0.45 * s, 1.0 * s, -0.08 * s, 1, 1],
-    ];
-    for (const [x, y, z, uvx, uvy] of rawVerts) {
-      v.set(x, y, z).applyQuaternion(quat);
-      n.set(0, 0.3, 1).normalize().applyQuaternion(quat);
-      positions.push(v.x, v.y, v.z);
-      normals.push(n.x, n.y, n.z);
-      uvs.push(uvx, uvy);
+    for (let ir = 0; ir <= radialSegs; ir++) {
+      const u = ir / radialSegs;
+      const theta = u * Math.PI * 2;
+      const x = Math.cos(theta) * rx;
+      const z = zCurve + Math.sin(theta) * rz;
+      positions.push(x, y, z);
+      uvs.push(u, t);
     }
-    indices.push(base, base + 1, base + 3, base, base + 3, base + 2);
+  }
+
+  for (let iy = 0; iy < rings; iy++) {
+    const r0 = iy * stride;
+    const r1 = (iy + 1) * stride;
+    for (let ir = 0; ir < radialSegs; ir++) {
+      indices.push(r0 + ir, r0 + ir + 1, r1 + ir + 1, r0 + ir, r1 + ir + 1, r1 + ir);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  sharedVineLeafGeo = geo;
+  geo.computeVertexNormals();
+  sharedVineThornGeo = geo;
   return geo;
 }
 
@@ -930,6 +866,92 @@ function buildHelicalClaspGeometry(
   return new THREE.TubeGeometry(curve, 32, tubeRadius, 6, false);
 }
 
+/**
+ * Sculpts an organic, gnarly wooden tree burl / polyploid bark knot wrapping seamlessly
+ * around the local Z-axis (branch tangent). Features swirled burl UV grain, asymmetric
+ * protruding wooden bosses/nodules, and smooth tapered collars that blend into the bark.
+ */
+function buildWgdBurlGeometry(
+  branchRadius: number,
+  seedIdx: number,
+): THREE.BufferGeometry {
+  const axialSegs = 18;
+  const radialSegs = 24;
+  const stride = radialSegs + 1;
+  const halfLen = Math.max(branchRadius * 1.45, 0.72);
+
+  // 4 deterministic asymmetric burl bosses/knobs around the circumference
+  const knobs: Array<{ angle: number; zNorm: number; amp: number; width: number }> = [];
+  for (let k = 0; k < 4; k++) {
+    knobs.push({
+      angle: (k / 4) * Math.PI * 2 + (deterministicHash(seedIdx * 13 + k, 7) - 0.5) * 0.9,
+      zNorm: (deterministicHash(seedIdx * 19 + k, 23) - 0.5) * 0.75,
+      amp: 0.24 + deterministicHash(seedIdx * 29 + k, 41) * 0.30,
+      width: 0.55 + deterministicHash(seedIdx * 37 + k, 53) * 0.35,
+    });
+  }
+
+  const phaseA = deterministicHash(seedIdx, 71) * Math.PI * 2;
+  const phaseB = deterministicHash(seedIdx, 89) * Math.PI * 2;
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iz = 0; iz <= axialSegs; iz++) {
+    const v = iz / axialSegs; // 0..1 along branch
+    const zNorm = v * 2 - 1; // -1..1
+    const z = zNorm * halfLen;
+    // Smooth organic bell swell tapering flush into the branch bark at both ends
+    const endTaper = Math.sin(v * Math.PI);
+    const swell = Math.pow(endTaper, 0.72);
+
+    for (let ir = 0; ir <= radialSegs; ir++) {
+      const u = ir / radialSegs;
+      const theta = u * Math.PI * 2;
+
+      // Base swollen burl collar (tucks cleanly inside branch at ends, bulges ~1.58x in middle)
+      let rMul = 0.90 + swell * 0.66;
+
+      // Asymmetric wooden burl lobes & gnarled knobs
+      for (const kb of knobs) {
+        let dAng = theta - kb.angle;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        const dZ = zNorm - kb.zNorm;
+        const distSq = (dAng * dAng) / (kb.width * kb.width) + (dZ * dZ) / 0.32;
+        rMul += Math.exp(-distSq * 1.4) * kb.amp * swell;
+      }
+
+      // Fine organic gnarled ridges & burled wood whorls
+      const ridge1 = Math.sin(theta * 5.0 + zNorm * 3.4 + phaseA) * 0.085 * swell;
+      const ridge2 = Math.cos(theta * 9.0 - zNorm * 5.2 + phaseB) * 0.045 * swell;
+      const r = Math.max(branchRadius * 0.85, branchRadius * (rMul + ridge1 + ridge2));
+
+      positions.push(Math.cos(theta) * r, Math.sin(theta) * r, z);
+      // Swirl UVs organically around the burl swell so the oak bark grain whorls like real burl wood!
+      const swirlU = u * 2.4 + Math.sin(v * Math.PI) * 0.22 * Math.sin(theta * 2.0 + phaseA);
+      const swirlV = v * 1.45 + Math.cos(theta * 3.0 + phaseB) * 0.08 * swell;
+      uvs.push(swirlU, swirlV);
+    }
+  }
+
+  for (let iz = 0; iz < axialSegs; iz++) {
+    const r0 = iz * stride;
+    const r1 = (iz + 1) * stride;
+    for (let ir = 0; ir < radialSegs; ir++) {
+      indices.push(r0 + ir, r0 + ir + 1, r1 + ir + 1, r0 + ir, r1 + ir + 1, r1 + ir);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface PulseTrack {
   curve: THREE.CatmullRomCurve3;
   color: THREE.Color;
@@ -941,11 +963,13 @@ interface PulseTrack {
   dimmed: boolean;
 }
 
-interface VineLeafPlacement {
+interface VineThornPlacement {
   reticVisualIdx: number;
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
-  scale: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
   color: THREE.Color;
 }
 
@@ -963,10 +987,8 @@ interface WgdVisual {
   index: number;
   nodeId: number;
   group: THREE.Group;
-  outerRing: THREE.Mesh;
-  innerRing: THREE.Mesh;
-  outerMat: THREE.MeshStandardMaterial;
-  innerMat: THREE.MeshStandardMaterial;
+  burlMesh: THREE.Mesh;
+  burlMat: THREE.MeshStandardMaterial;
   pos: THREE.Vector3;
   baseRadius: number;
   ageMa: number;
@@ -1015,7 +1037,7 @@ export class PhylogenomicsOverlay {
   private wgdVisuals: WgdVisual[] = [];
   private ghostVisuals: GhostVisual[] = [];
   private pulseTracks: PulseTrack[] = [];
-  private vineLeaves: VineLeafPlacement[] = [];
+  private vineThorns: VineThornPlacement[] = [];
 
   private ownedGeometries: THREE.BufferGeometry[] = [];
   private ownedMaterials: THREE.Material[] = [];
@@ -1030,9 +1052,13 @@ export class PhylogenomicsOverlay {
   });
   private pulseInstancedMesh: THREE.InstancedMesh;
 
-  private readonly vineLeafMat: THREE.MeshStandardMaterial;
-  private vineLeafInstancedMesh: THREE.InstancedMesh;
-  private vineLeavesDirty = true;
+  private readonly vineThornMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  private vineThornInstancedMesh: THREE.InstancedMesh;
+  private vineThornsDirty = true;
 
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpTan = new THREE.Vector3();
@@ -1045,7 +1071,8 @@ export class PhylogenomicsOverlay {
 
   constructor(
     private readonly data: FractalTreeData,
-    windTimeUniform: { value: number },
+    _windTimeUniform: { value: number },
+    private readonly baseBarkMaterial: THREE.MeshStandardMaterial,
   ) {
     this.group.name = 'PhylogenomicsOverlay';
 
@@ -1055,20 +1082,13 @@ export class PhylogenomicsOverlay {
     this.pulseInstancedMesh.setColorAt(0, new THREE.Color(0xffffff));
     this.group.add(this.pulseInstancedMesh);
 
-    this.vineLeafMat = new THREE.MeshStandardMaterial({
-      map: getVineLeafTexture(),
-      alphaTest: 0.28,
-      side: THREE.DoubleSide,
-      roughness: 0.65,
-      metalness: 0.0,
-    });
-    attachLeafWindShader(this.vineLeafMat, windTimeUniform, 1.65, 0.07, { sunlitShading: true });
-
-    this.vineLeafInstancedMesh = new THREE.InstancedMesh(getVineLeafGeometry(), this.vineLeafMat, 512);
-    this.vineLeafInstancedMesh.count = 0;
-    this.vineLeafInstancedMesh.frustumCulled = false;
-    this.vineLeafInstancedMesh.setColorAt(0, new THREE.Color(0xffffff));
-    this.group.add(this.vineLeafInstancedMesh);
+    this.vineThornInstancedMesh = new THREE.InstancedMesh(getVineThornGeometry(), this.vineThornMat, 1024);
+    this.vineThornInstancedMesh.count = 0;
+    this.vineThornInstancedMesh.castShadow = false;
+    this.vineThornInstancedMesh.receiveShadow = true;
+    this.vineThornInstancedMesh.frustumCulled = false;
+    this.vineThornInstancedMesh.setColorAt(0, new THREE.Color(0xffffff));
+    this.group.add(this.vineThornInstancedMesh);
   }
 
   public getSettings(): PhylogenomicLayerSettings {
@@ -1125,7 +1145,7 @@ export class PhylogenomicsOverlay {
   private clearVisuals(): void {
     for (let i = this.group.children.length - 1; i >= 0; i--) {
       const ch = this.group.children[i];
-      if (ch === this.pulseInstancedMesh || ch === this.vineLeafInstancedMesh) continue;
+      if (ch === this.pulseInstancedMesh || ch === this.vineThornInstancedMesh) continue;
       this.group.remove(ch);
     }
     for (const g of this.ownedGeometries) g.dispose();
@@ -1136,10 +1156,10 @@ export class PhylogenomicsOverlay {
     this.wgdVisuals.length = 0;
     this.ghostVisuals.length = 0;
     this.pulseTracks.length = 0;
-    this.vineLeaves.length = 0;
+    this.vineThorns.length = 0;
     this.pickables.length = 0;
     this.pulseInstancedMesh.count = 0;
-    this.vineLeafInstancedMesh.count = 0;
+    this.vineThornInstancedMesh.count = 0;
   }
 
   private matchesFilter(kind: ReticulationKind): boolean {
@@ -1247,15 +1267,15 @@ export class PhylogenomicsOverlay {
       const vineGeo = buildBraidedVineGeometry(curve, baseTubeR, segs, i);
       this.ownedGeometries.push(vineGeo);
 
-      const woodyCol = new THREE.Color(RETICULATION_COLORS[ev.kind] ?? 0x705158).lerp(
+      const woodyCol = new THREE.Color(RETICULATION_COLORS[ev.kind] ?? 0x6b5846).lerp(
         new THREE.Color(0x635443),
-        0.48,
+        0.45,
       );
-      const sapCol = RETICULATION_SAP_COLORS[ev.kind] ?? 0xc084b8;
+      const sapCol = RETICULATION_SAP_COLORS[ev.kind] ?? 0xe6d2a8;
       const mat = new THREE.MeshStandardMaterial({
         map: vineBarkTex,
         color: woodyCol,
-        emissive: sapCol,
+        emissive: 0xd97706,
         emissiveIntensity: 0.0,
         roughness: 0.90,
         metalness: 0.01,
@@ -1308,52 +1328,56 @@ export class PhylogenomicsOverlay {
         ageMa: ev.ageMa,
       });
 
-      // Sprout abundant heart-shaped botanical ivy leaves (plus occasional orchid/golden blossom tints) along the liana!
-      const leafCount = isPortalStub
-        ? 8
-        : Math.min(26, Math.max(12, Math.round(dist / Math.max(8, baseTubeR * 12))));
-      const baseLeafCol = new THREE.Color(RETICULATION_LEAF_COLORS[ev.kind] ?? 0x6cb852);
-      const blossomCol = new THREE.Color(sapCol);
+      // Sprout curved woody briar thorns spiraling organically along the liana stem!
+      const thornCount = isPortalStub
+        ? 10
+        : Math.min(34, Math.max(14, Math.round(dist / Math.max(6.5, baseTubeR * 9.5))));
       const tan = new THREE.Vector3();
       const perp = new THREE.Vector3();
-      const leafUp = new THREE.Vector3();
-      const twistQ = new THREE.Quaternion();
+      const binorm = new THREE.Vector3();
+      const radial = new THREE.Vector3();
+      const basisMat = new THREE.Matrix4();
+      const xAxis = new THREE.Vector3();
+      const thornBaseCol = woodyCol.clone().multiplyScalar(0.76);
 
-      for (let l = 0; l < leafCount; l++) {
-        const lt = THREE.MathUtils.clamp((l + 0.35 + deterministicHash(i * 19 + l, 11) * 0.45) / leafCount, 0.06, 0.94);
-        const lp = curve.getPointAt(lt);
-        curve.getTangentAt(lt, tan);
+      for (let k = 0; k < thornCount; k++) {
+        const kt = THREE.MathUtils.clamp((k + 0.35 + deterministicHash(i * 23 + k, 13) * 0.45) / thornCount, 0.05, 0.95);
+        const kp = curve.getPointAt(kt);
+        curve.getTangentAt(kt, tan);
         perp.crossVectors(tan, UP_AXIS);
         if (perp.lengthSq() < 1e-4) perp.set(1, 0, 0);
         perp.normalize();
-        const az = l * 2.39996 + deterministicHash(i, l) * 1.4;
-        const binorm = new THREE.Vector3().crossVectors(tan, perp).normalize();
-        const radial = perp
-          .clone()
-          .multiplyScalar(Math.cos(az))
+        binorm.crossVectors(tan, perp).normalize();
+
+        const az = k * 2.39996 + deterministicHash(i, k) * 0.9;
+        radial
+          .set(0, 0, 0)
+          .addScaledVector(perp, Math.cos(az))
           .addScaledVector(binorm, Math.sin(az))
           .normalize();
 
-        const leafPos = lp.clone().addScaledVector(radial, baseTubeR * 1.05);
-        leafUp.copy(radial).addScaledVector(UP_AXIS, 0.32).normalize();
-        const q = new THREE.Quaternion().setFromUnitVectors(UP_AXIS, leafUp);
-        twistQ.setFromAxisAngle(UP_AXIS, az * 1.3);
-        q.multiply(twistQ);
+        // Anchor slightly inside vine surface so the flared thorn base fuses seamlessly into bark!
+        const thornPos = kp.clone().addScaledVector(radial, baseTubeR * 0.72);
+        // Orient thorn: local +Y points radially outward, local +Z (hook direction) points backward along -tan!
+        const hookDir = tan.clone().negate();
+        xAxis.crossVectors(radial, hookDir).normalize();
+        const alignedHook = new THREE.Vector3().crossVectors(xAxis, radial).normalize();
+        basisMat.makeBasis(xAxis, radial, alignedHook);
+        const q = new THREE.Quaternion().setFromRotationMatrix(basisMat);
 
-        const isBlossomAccent = l % 6 === 2;
-        const lScale = Math.max(baseTubeR * 3.8, 0.65) * (0.78 + deterministicHash(i * 7 + l, 37) * 0.52);
-        const lCol = (
-          isBlossomAccent
-            ? baseLeafCol.clone().lerp(blossomCol, 0.48)
-            : baseLeafCol.clone().lerp(new THREE.Color(0x4a6b35), 0.25 + deterministicHash(i, l + 5) * 0.25)
-        ).multiplyScalar(0.86 + deterministicHash(l, i + 17) * 0.24);
+        const sizeVar = 0.78 + deterministicHash(i * 11 + k, 41) * 0.48;
+        const len = Math.max(baseTubeR * 2.15, 0.24) * sizeVar;
+        const girth = Math.max(baseTubeR * 1.15, 0.14) * sizeVar;
+        const col = thornBaseCol.clone().multiplyScalar(0.86 + deterministicHash(k, i + 19) * 0.28);
 
-        this.vineLeaves.push({
+        this.vineThorns.push({
           reticVisualIdx: visualIdx,
-          pos: leafPos,
+          pos: thornPos,
           quat: q,
-          scale: lScale,
-          color: lCol,
+          scaleX: girth,
+          scaleY: len,
+          scaleZ: girth,
+          color: col,
         });
       }
 
@@ -1369,52 +1393,59 @@ export class PhylogenomicsOverlay {
         dimmed: false,
       });
     }
-    this.vineLeavesDirty = true;
+    this.vineThornsDirty = true;
   }
 
-  private rebuildVineLeafInstances(): void {
-    this.vineLeavesDirty = false;
+  private rebuildVineThornInstances(): void {
+    this.vineThornsDirty = false;
     let visibleCount = 0;
-    for (let i = 0; i < this.vineLeaves.length; i++) {
-      const vl = this.vineLeaves[i];
-      if (this.reticVisuals[vl.reticVisualIdx]?.mesh.visible) visibleCount++;
+    for (let i = 0; i < this.vineThorns.length; i++) {
+      const vt = this.vineThorns[i];
+      if (this.reticVisuals[vt.reticVisualIdx]?.mesh.visible) visibleCount++;
     }
 
     if (visibleCount === 0) {
-      this.vineLeafInstancedMesh.count = 0;
-      this.vineLeafInstancedMesh.visible = false;
+      this.vineThornInstancedMesh.count = 0;
+      this.vineThornInstancedMesh.visible = false;
       return;
     }
 
-    if (visibleCount > this.vineLeafInstancedMesh.instanceMatrix.count) {
-      const newCap = Math.max(visibleCount + 256, this.vineLeafInstancedMesh.instanceMatrix.count * 2);
-      this.group.remove(this.vineLeafInstancedMesh);
-      this.vineLeafInstancedMesh.dispose();
-      this.vineLeafInstancedMesh = new THREE.InstancedMesh(getVineLeafGeometry(), this.vineLeafMat, newCap);
-      this.vineLeafInstancedMesh.frustumCulled = false;
-      this.vineLeafInstancedMesh.setColorAt(0, new THREE.Color(0xffffff));
-      this.group.add(this.vineLeafInstancedMesh);
+    if (visibleCount > this.vineThornInstancedMesh.instanceMatrix.count) {
+      const newCap = Math.max(visibleCount + 256, this.vineThornInstancedMesh.instanceMatrix.count * 2);
+      this.group.remove(this.vineThornInstancedMesh);
+      this.vineThornInstancedMesh.dispose();
+      this.vineThornInstancedMesh = new THREE.InstancedMesh(getVineThornGeometry(), this.vineThornMat, newCap);
+      this.vineThornInstancedMesh.castShadow = false;
+      this.vineThornInstancedMesh.receiveShadow = true;
+      this.vineThornInstancedMesh.frustumCulled = false;
+      this.vineThornInstancedMesh.setColorAt(0, new THREE.Color(0xffffff));
+      this.group.add(this.vineThornInstancedMesh);
     }
 
     let idx = 0;
-    for (let i = 0; i < this.vineLeaves.length; i++) {
-      const vl = this.vineLeaves[i];
-      const rv = this.reticVisuals[vl.reticVisualIdx];
+    for (let i = 0; i < this.vineThorns.length; i++) {
+      const vt = this.vineThorns[i];
+      const rv = this.reticVisuals[vt.reticVisualIdx];
       if (!rv || !rv.mesh.visible) continue;
-      const dimMul = rv.material.opacity < 0.5 ? 0.45 : 1.0;
-      this.tmpScale.setScalar(vl.scale * (dimMul < 0.8 ? 0.78 : 1.0));
-      this.tmpMat.compose(vl.pos, vl.quat, this.tmpScale);
-      this.vineLeafInstancedMesh.setMatrixAt(idx, this.tmpMat);
-      this.tmpColor.copy(vl.color).multiplyScalar(dimMul);
-      this.vineLeafInstancedMesh.setColorAt(idx, this.tmpColor);
+      // Hide thorns on heavily dimmed background vines when inspecting a single selected vine
+      if (rv.material.opacity < 0.5) continue;
+      const isLit = rv.material.emissiveIntensity > 0.1;
+      this.tmpScale.set(vt.scaleX, vt.scaleY, vt.scaleZ);
+      this.tmpMat.compose(vt.pos, vt.quat, this.tmpScale);
+      this.vineThornInstancedMesh.setMatrixAt(idx, this.tmpMat);
+      this.tmpColor.copy(vt.color);
+      if (isLit) this.tmpColor.lerp(new THREE.Color(0xd99b43), 0.45);
+      this.vineThornInstancedMesh.setColorAt(idx, this.tmpColor);
       idx++;
     }
 
-    this.vineLeafInstancedMesh.count = idx;
-    this.vineLeafInstancedMesh.visible = idx > 0;
-    this.vineLeafInstancedMesh.instanceMatrix.needsUpdate = true;
-    if (this.vineLeafInstancedMesh.instanceColor) {
-      this.vineLeafInstancedMesh.instanceColor.needsUpdate = true;
+    this.vineThornInstancedMesh.count = idx;
+    this.vineThornInstancedMesh.visible = idx > 0;
+    if (idx > 0) {
+      this.vineThornInstancedMesh.instanceMatrix.needsUpdate = true;
+      if (this.vineThornInstancedMesh.instanceColor) {
+        this.vineThornInstancedMesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -1430,65 +1461,44 @@ export class PhylogenomicsOverlay {
       const anchor = resolveAnchor(ev.node, false);
       if (!anchor || !anchor.isExact) continue;
 
-      const r = Math.max(anchor.radius * 1.22, 0.45);
-      const tubeR = Math.max(r * 0.14, 0.12);
-
+      const r = Math.max(anchor.radius, 0.42);
       const wgdGroup = new THREE.Group();
       wgdGroup.position.copy(anchor.pos);
       wgdGroup.quaternion.setFromUnitVectors(Z_AXIS, anchor.tangent);
 
-      const outerGeo = new THREE.TorusGeometry(r, tubeR, 12, 36);
-      const innerGeo = new THREE.TorusGeometry(r * 1.14, tubeR * 0.56, 10, 36);
-      this.ownedGeometries.push(outerGeo, innerGeo);
+      const burlGeo = buildWgdBurlGeometry(r, i + ev.node * 7);
+      this.ownedGeometries.push(burlGeo);
 
-      const outerMat = new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 0.95,
-        roughness: 0.22,
-        metalness: 0.65,
-        transparent: true,
-        opacity: 0.92,
-      });
-      const innerMat = new THREE.MeshStandardMaterial({
-        color: 0xfef08a,
-        emissive: 0xfde047,
-        emissiveIntensity: 1.15,
-        roughness: 0.18,
-        metalness: 0.45,
-        transparent: true,
-        opacity: 0.78,
-      });
-      this.ownedMaterials.push(outerMat, innerMat);
+      // Use the tree's real PBR oak bark maps tinted slightly richer warm burled heartwood
+      const burlMat = this.baseBarkMaterial.clone();
+      burlMat.color = new THREE.Color(0xcfa778);
+      burlMat.emissive = new THREE.Color(0xd97706);
+      burlMat.emissiveIntensity = 0.0;
+      burlMat.normalScale = new THREE.Vector2(1.85, 1.85);
+      burlMat.roughness = 0.94;
+      this.ownedMaterials.push(burlMat);
 
-      const outerRing = new THREE.Mesh(outerGeo, outerMat);
-      outerRing.userData = {
-        isPhylogenomic: true,
-        phylogenomicKind: 'wgd',
-        wgdIndex: i,
-      };
-      const innerRing = new THREE.Mesh(innerGeo, innerMat);
-      innerRing.rotation.x = 0.28;
-      innerRing.userData = {
+      const burlMesh = new THREE.Mesh(burlGeo, burlMat);
+      burlMesh.castShadow = true;
+      burlMesh.receiveShadow = true;
+      burlMesh.userData = {
         isPhylogenomic: true,
         phylogenomicKind: 'wgd',
         wgdIndex: i,
       };
 
-      wgdGroup.add(outerRing, innerRing);
+      wgdGroup.add(burlMesh);
       this.group.add(wgdGroup);
-      this.pickables.push(outerRing);
+      this.pickables.push(burlMesh);
 
       this.wgdVisuals.push({
         index: i,
         nodeId: ev.node,
         group: wgdGroup,
-        outerRing,
-        innerRing,
-        outerMat,
-        innerMat,
+        burlMesh,
+        burlMat,
         pos: anchor.pos.clone(),
-        baseRadius: r,
+        baseRadius: r * 1.65,
         ageMa: ev.ageMa,
       });
     }
@@ -1640,8 +1650,8 @@ export class PhylogenomicsOverlay {
         if (this.pulseTracks[i]) this.pulseTracks[i].dimmed = false;
       }
     }
-    this.vineLeavesDirty = true;
-    this.rebuildVineLeafInstances();
+    this.vineThornsDirty = true;
+    this.rebuildVineThornInstances();
 
     for (const wv of this.wgdVisuals) {
       const visible = this.settings.showWgd && this.isTimeVisible(wv.ageMa);
@@ -1652,8 +1662,8 @@ export class PhylogenomicsOverlay {
         this.selectedNodeId === wv.nodeId;
       const isHovered = this.hoveredEvent?.kind === 'wgd' && this.hoveredEvent.index === wv.index;
 
-      wv.outerMat.emissiveIntensity = isSelected ? 1.85 : isHovered ? 1.45 : 0.95;
-      wv.innerMat.emissiveIntensity = isSelected ? 2.1 : isHovered ? 1.6 : 1.15;
+      wv.burlMat.emissiveIntensity = isSelected ? 0.42 : isHovered ? 0.22 : 0.0;
+      wv.burlMat.color.setHex(isSelected ? 0xf3cf98 : isHovered ? 0xe5be88 : 0xcfa778);
     }
 
     for (const gv of this.ghostVisuals) {
@@ -1678,8 +1688,8 @@ export class PhylogenomicsOverlay {
   }
 
   public update(elapsed: number): void {
-    if (this.vineLeavesDirty) {
-      this.rebuildVineLeafInstances();
+    if (this.vineThornsDirty) {
+      this.rebuildVineThornInstances();
     }
 
     // 1. Subtle bioluminescent sap-pollen motes spiraling along visible vines from donor -> recipient
@@ -1742,17 +1752,7 @@ export class PhylogenomicsOverlay {
       }
     }
 
-    // 2. Subtle twin-ring shimmer & rotation on WGD golden bark collars
-    for (let i = 0; i < this.wgdVisuals.length; i++) {
-      const wv = this.wgdVisuals[i];
-      if (!wv.group.visible) continue;
-      wv.outerRing.rotation.z = elapsed * 0.45 + i;
-      wv.innerRing.rotation.z = -elapsed * 0.65 - i;
-      const pulse = 1.0 + Math.sin(elapsed * 2.6 + i * 1.4) * 0.045;
-      wv.innerRing.scale.setScalar(pulse);
-    }
-
-    // 3. Subtle ethereal shimmer on 3D Ghost Gene-Tree filaments
+    // 2. Subtle ethereal shimmer on 3D Ghost Gene-Tree filaments
     if (this.ghostVisuals.length > 0) {
       for (let i = 0; i < this.ghostVisuals.length; i++) {
         const gv = this.ghostVisuals[i];
@@ -1771,12 +1771,12 @@ export class PhylogenomicsOverlay {
   public dispose(): void {
     this.clearVisuals();
     this.group.remove(this.pulseInstancedMesh);
-    this.group.remove(this.vineLeafInstancedMesh);
+    this.group.remove(this.vineThornInstancedMesh);
     this.pulseInstancedMesh.dispose();
-    this.vineLeafInstancedMesh.dispose();
+    this.vineThornInstancedMesh.dispose();
     this.pulseSphereGeo.dispose();
     this.pulseMat.dispose();
-    this.vineLeafMat.dispose();
+    this.vineThornMat.dispose();
   }
 }
 

@@ -474,6 +474,15 @@ export class FractalTreeEngine {
   public readonly pickables: THREE.Object3D[] = [];
 
   private readonly active = new Map<number, ActiveBranch>();
+  private readonly spiralLayoutCache = new Map<
+    number,
+    {
+      isSpiral: boolean;
+      ordered: number[];
+      attachTById: Map<number, number>;
+      azimuthById: Map<number, number>;
+    }
+  >();
   private readonly ancestorStubs = new THREE.Group();
   private readonly ancestorLodMeshes = new Map<
     number,
@@ -857,6 +866,7 @@ export class FractalTreeEngine {
 
   public setSeed(seed: number): void {
     this.seed = seed;
+    this.spiralLayoutCache.clear();
     this.resetToRoot();
   }
 
@@ -1288,6 +1298,14 @@ export class FractalTreeEngine {
         this.expandNode(id, true, true, true);
         expandedAny = true;
       }
+      // If `b` is an already-expanded mega-polytomy (>36 children) and the searched child
+      // was outside the initial top-36 render slice, sprout that child directly onto `b`!
+      const nextId = anc[i + 1];
+      if (b && b.expanded && nextId !== undefined && !this.active.has(nextId)) {
+        const childStart = this.computeChildStartFrame(id, nextId, b.endFrame, b.curveParams);
+        this.createActiveBranch(nextId, id, childStart, true);
+        expandedAny = true;
+      }
     }
     if (expandedAny) {
       this.finalizeTreeMutation();
@@ -1629,6 +1647,9 @@ export class FractalTreeEngine {
     attachTById: Map<number, number>;
     azimuthById: Map<number, number>;
   } {
+    const cached = this.spiralLayoutCache.get(parentId);
+    if (cached) return cached;
+
     const rawSibs = this.data.getChildren(parentId);
     const count = rawSibs.length;
     const isSpiral = count >= 5;
@@ -1645,7 +1666,8 @@ export class FractalTreeEngine {
     const goldenTwist = depth * 2.3999632;
     const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
     const sector = count > 0 ? (Math.PI * 2) / count : Math.PI * 2;
-    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (count - 4) * 0.025, 0.32, 0.52) : 0;
+    const renderCount = Math.min(count, MAX_3D_CHILDREN_PER_NODE);
+    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (renderCount - 4) * 0.025, 0.32, 0.52) : 0;
 
     // Only keep child #2 at the shoot tip (attachT = 1.0) if it is genuinely co-dominant with child #1.
     // All spiral side shoots attach at <= 0.78 (leaving >= 22% clean parent bark below the next branch!)
@@ -1653,7 +1675,7 @@ export class FractalTreeEngine {
     const top0Leaves = count > 0 ? Math.max(1, this.data.leafCounts[ordered[0]]) : 1;
     const top1Leaves = count > 1 ? Math.max(1, this.data.leafCounts[ordered[1]]) : 0;
     const spiralCrownCount = isSpiral ? (top1Leaves >= top0Leaves * 0.38 ? 2 : 1) : 0;
-    const spiralTotal = Math.max(1, count - spiralCrownCount);
+    const spiralTotal = Math.max(1, renderCount - spiralCrownCount);
 
     // Detect strongly asymmetric 2–4 way splits (e.g. dominant continuation trunk + small sister clade)
     let maxLeaves = 1;
@@ -1673,7 +1695,7 @@ export class FractalTreeEngine {
         if (i < spiralCrownCount) {
           attachTById.set(sid, 1.0);
         } else {
-          const spiralIdx = i - spiralCrownCount;
+          const spiralIdx = (i - spiralCrownCount) % spiralTotal;
           attachTById.set(sid, 0.78 - ((spiralIdx + 0.5) / spiralTotal) * span);
         }
       } else {
@@ -1691,7 +1713,9 @@ export class FractalTreeEngine {
       }
     }
 
-    return { isSpiral, ordered, attachTById, azimuthById };
+    const result = { isSpiral, ordered, attachTById, azimuthById };
+    this.spiralLayoutCache.set(parentId, result);
+    return result;
   }
 
   private computeSiblingTargetDirs(
@@ -1854,7 +1878,8 @@ export class FractalTreeEngine {
     const pushI = new THREE.Vector3();
     const pushJ = new THREE.Vector3();
 
-    for (let iter = 0; iter < 8; iter++) {
+    const repulseIters = layout.isSpiral && count > 24 ? 0 : 8;
+    for (let iter = 0; iter < repulseIters; iter++) {
       let anyTooClose = false;
       for (let i = 0; i < count; i++) {
         for (let j = i + 1; j < count; j++) {
@@ -2375,6 +2400,7 @@ export class FractalTreeEngine {
    * and for partially stitched search ancestors).
    */
   public notifyNodeStreamed(nodeId: number): void {
+    this.spiralLayoutCache.delete(nodeId);
     const rec = this.active.get(nodeId);
     if (!rec) return;
     const children = this.data.getChildren(nodeId);

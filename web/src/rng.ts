@@ -32,7 +32,7 @@ export interface UrlAppState {
   clade?: string;
   lengthMode?: 'organic' | 'branchLength';
   thicknessMode?: 'depth' | 'richness';
-  colorMode?: 'bark' | 'clade' | 'confidence';
+  colorMode?: 'bark' | 'clade' | 'confidence' | 'moss';
   tod?: number;
   foliage?: boolean;
   labels?: 'lod' | 'all' | 'off';
@@ -65,7 +65,12 @@ export function readUrlState(): UrlAppState {
   }
 
   const colorMode = params.get('color');
-  if (colorMode === 'bark' || colorMode === 'clade' || colorMode === 'confidence') {
+  if (
+    colorMode === 'bark' ||
+    colorMode === 'clade' ||
+    colorMode === 'confidence' ||
+    colorMode === 'moss'
+  ) {
     state.colorMode = colorMode;
   }
 

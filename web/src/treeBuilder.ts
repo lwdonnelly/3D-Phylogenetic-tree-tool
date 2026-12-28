@@ -9,6 +9,12 @@ import {
   estimateCurveLength,
   sampleBranchCurve,
 } from './crawlAdapter';
+import {
+  confidenceToSpanishMossParams,
+  createSpanishMossBarkMaterial,
+  SpanishMossBranchSpec,
+  SpanishMossSystem,
+} from './phylogenomics';
 
 /**
  * Right-handed orthonormal frame along a branch:
@@ -25,7 +31,7 @@ interface BranchFrame {
 
 export type LengthMode = 'organic' | 'branchLength';
 export type ThicknessMode = 'depth' | 'richness';
-export type ColorMode = 'bark' | 'clade' | 'confidence';
+export type ColorMode = 'bark' | 'clade' | 'confidence' | 'moss';
 export type LabelMode = 'lod' | 'all' | 'off';
 
 export interface TreeBuildOptions {
@@ -523,10 +529,26 @@ export function buildFractalTree(
   const texturesToDispose: THREE.Texture[] = [];
   const materialsToDispose: THREE.Material[] = [];
 
-  // Pool tinted materials by hex color so we only create ~10 materials max
+  // Pool tinted materials by hex color (or moss bucket) so we only create ~12 materials max
   const tintedMatPool = new Map<string, THREE.MeshStandardMaterial>();
+  const mossTimeUniform = { value: 0 };
   function getBranchMaterial(clade: Clade): THREE.MeshStandardMaterial {
     if (options.colorMode === 'bark') return baseBarkMaterial;
+
+    if (options.colorMode === 'moss') {
+      const conf = clade.confidence;
+      const { discordance } = confidenceToSpanishMossParams(conf);
+      if (discordance <= 0.01) return baseBarkMaterial;
+      const pct = conf === null ? -1 : Math.round((conf > 1 ? conf : conf * 100) / 5) * 5;
+      const key = `moss:${pct}`;
+      let mat = tintedMatPool.get(key);
+      if (!mat) {
+        mat = createSpanishMossBarkMaterial(baseBarkMaterial, discordance, mossTimeUniform);
+        tintedMatPool.set(key, mat);
+        materialsToDispose.push(mat);
+      }
+      return mat;
+    }
 
     const hex =
       options.colorMode === 'clade'
@@ -749,6 +771,25 @@ export function buildFractalTree(
   foliage.setVisible(options.showFoliage);
   group.add(foliage.mesh);
 
+  const spanishMoss = new SpanishMossSystem(group, mossTimeUniform);
+  if (options.colorMode === 'moss') {
+    const specs: SpanishMossBranchSpec[] = [];
+    for (const rec of branches.values()) {
+      specs.push({
+        id: rec.clade.id,
+        curveParams: {
+          ...rec.curveParams,
+          worldOffset: undefined,
+        },
+        confidence: rec.clade.confidence,
+        visible: true,
+        growProgress: 1.0,
+        isLeaf: rec.clade.children.length === 0,
+      });
+    }
+    spanishMoss.rebuild(true, specs, options.seed);
+  }
+
   const tmpWorld = new THREE.Vector3();
   const tmpProjected = new THREE.Vector3();
 
@@ -933,6 +974,7 @@ export function buildFractalTree(
     },
     dispose: () => {
       foliage.dispose();
+      spanishMoss.dispose();
       for (const g of geometriesToDispose) g.dispose();
       for (const t of texturesToDispose) t.dispose();
       for (const m of materialsToDispose) m.dispose();

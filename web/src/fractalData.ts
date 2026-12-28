@@ -215,11 +215,44 @@ function isExtinctTaxonMetadata(
 }
 
 export type DistanceUnit = 'ma' | 'compression' | 'none';
+export type ReticulationKind = 'retrovirus' | 'endosymbiosis' | 'introgression' | 'hgt' | 'hybrid';
+
+export interface ReticulationEvent {
+  from: number;
+  to: number;
+  kind: ReticulationKind;
+  label: string;
+  percent: number | null;
+  ageMa: number | null;
+  summary: string;
+}
+
+export interface WgdEvent {
+  node: number;
+  label: string;
+  ageMa: number;
+  summary: string;
+}
+
+export interface AltTopologyBranch {
+  from: number;
+  to: number;
+  pct: number;
+  label: string;
+}
+
+export interface AltTopologySet {
+  node: number;
+  primaryPct: number;
+  summary: string;
+  alternatives: AltTopologyBranch[];
+}
 
 export interface RawFractalDataset {
   title: string;
   source: string;
   isStreaming?: boolean;
+  isPhylogenomic?: boolean;
   unitLabel?: string;
   distanceUnit?: DistanceUnit;
   hasRealDates?: boolean;
@@ -238,6 +271,9 @@ export interface RawFractalDataset {
   commonNames?: string[];
   ottNodeIds?: string[];
   loadedFlags?: boolean[];
+  reticulations?: ReticulationEvent[];
+  wgdEvents?: WgdEvent[];
+  altTopologies?: AltTopologySet[];
 }
 
 export interface StreamingNodeSpec {
@@ -273,6 +309,7 @@ export class FractalTreeData {
   public readonly title: string;
   public readonly source: string;
   public readonly isStreaming: boolean;
+  public readonly isPhylogenomic: boolean;
   public readonly unitLabel: string;
   public readonly unitSingular: string;
   public readonly distanceUnit: DistanceUnit;
@@ -280,6 +317,9 @@ export class FractalTreeData {
   public readonly speciesCount: number;
   public nodeCount: number;
   public readonly palette: string[];
+  public readonly reticulations: ReticulationEvent[];
+  public readonly wgdEvents: WgdEvent[];
+  public readonly altTopologies: AltTopologySet[];
 
   public readonly names: string[];
   public readonly ranks: string[];
@@ -315,10 +355,37 @@ export class FractalTreeData {
   private readonly lowerCommonAliases: string[][] | null;
   private readonly commonNamedIndices: number[];
 
+  // Fast phylogenomic event lookups by node ID
+  private readonly reticByNode = new Map<number, number[]>();
+  private readonly wgdByNode = new Map<number, number>();
+  private readonly altByNode = new Map<number, number>();
+
   constructor(raw: RawFractalDataset) {
     this.title = raw.title;
     this.source = raw.source;
     this.isStreaming = Boolean(raw.isStreaming);
+    this.isPhylogenomic = Boolean(raw.isPhylogenomic);
+    this.reticulations = raw.reticulations ? [...raw.reticulations] : [];
+    this.wgdEvents = raw.wgdEvents ? [...raw.wgdEvents] : [];
+    this.altTopologies = raw.altTopologies ? [...raw.altTopologies] : [];
+
+    for (let i = 0; i < this.reticulations.length; i++) {
+      const r = this.reticulations[i];
+      const fromList = this.reticByNode.get(r.from);
+      if (fromList) fromList.push(i);
+      else this.reticByNode.set(r.from, [i]);
+      if (r.to !== r.from) {
+        const toList = this.reticByNode.get(r.to);
+        if (toList) toList.push(i);
+        else this.reticByNode.set(r.to, [i]);
+      }
+    }
+    for (let i = 0; i < this.wgdEvents.length; i++) {
+      this.wgdByNode.set(this.wgdEvents[i].node, i);
+    }
+    for (let i = 0; i < this.altTopologies.length; i++) {
+      this.altByNode.set(this.altTopologies[i].node, i);
+    }
     this.unitLabel = raw.unitLabel ?? 'species';
     const singularMap: Record<string, string> = {
       languages: 'language',
@@ -778,6 +845,29 @@ export class FractalTreeData {
 
   public hasConfidences(): boolean {
     return this.confidences !== null;
+  }
+
+  public hasPhylogenomics(): boolean {
+    return (
+      this.isPhylogenomic ||
+      this.reticulations.length > 0 ||
+      this.wgdEvents.length > 0 ||
+      this.altTopologies.length > 0
+    );
+  }
+
+  public getReticulationIndicesForNode(id: number): number[] {
+    return this.reticByNode.get(id) ?? [];
+  }
+
+  public getWgdIndexForNode(id: number): number | null {
+    const idx = this.wgdByNode.get(id);
+    return idx !== undefined ? idx : null;
+  }
+
+  public getAltTopologyIndexForNode(id: number): number | null {
+    const idx = this.altByNode.get(id);
+    return idx !== undefined ? idx : null;
   }
 
   public findMrca(a: number, b: number): FractalMrcaResult {

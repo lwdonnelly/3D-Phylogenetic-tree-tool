@@ -17,6 +17,16 @@ import {
   sampleBranchCurve,
 } from './crawlAdapter';
 import { ExportBranchSpec } from './treeExport';
+import {
+  confidenceToSpanishMossParams,
+  createSpanishMossBarkMaterial,
+  PhylogenomicAnchor,
+  PhylogenomicLayerSettings,
+  PhylogenomicsOverlay,
+  PhylogenomicSelection,
+  SpanishMossBranchSpec,
+  SpanishMossSystem,
+} from './phylogenomics';
 
 interface BranchFrame {
   pos: THREE.Vector3;
@@ -500,6 +510,8 @@ export class FractalTreeEngine {
   private readonly tintedBarkPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly lodBarkMatPool = new Map<string, THREE.MeshStandardMaterial>();
   private readonly rebaseStack: RebaseRecord[] = [];
+  private readonly phylogenomicsOverlay: PhylogenomicsOverlay;
+  private readonly spanishMoss: SpanishMossSystem;
 
   // Shared GPU-instanced foliage & decorative frontier twig systems (3 draw calls total!)
   private readonly windTimeUniform = { value: 0 };
@@ -671,11 +683,20 @@ export class FractalTreeEngine {
       false,
     );
 
+    this.phylogenomicsOverlay = new PhylogenomicsOverlay(data, this.windTimeUniform);
+    this.spanishMoss = new SpanishMossSystem(this.group, this.windTimeUniform);
     this.ancestorStubs.add(this.lodCanopyInstancedMesh);
     this.group.add(this.ancestorStubs);
     this.group.add(this.frontierTwigInstancedMesh);
     this.group.add(this.puffInstancedMesh);
     this.group.add(this.sprayInstancedMesh);
+    this.group.add(this.phylogenomicsOverlay.group);
+
+    // For curated phylogenomic showcase trees (<=350 nodes), open the full tree immediately
+    // so every retroviral vine, endosymbiosis arc, WGD collar, and ILS ghost filament is visible!
+    if (this.data.hasPhylogenomics() && this.data.nodeCount <= 350) {
+      this.displayDepth = Math.max(DEFAULT_DISPLAY_DEPTH, this.data.maxDepth + 1);
+    }
 
     this.focusRootFrame = this.makeDefaultRootFrame();
     this.rebuildFromFocusRoot(new Set<number>(), this.displayDepth);
@@ -928,7 +949,30 @@ export class FractalTreeEngine {
   public setSelection(selectedId: number | null, mrca: FractalMrcaResult | null): void {
     this.selectedId = selectedId;
     this.activeMrca = mrca;
+    this.phylogenomicsOverlay.setSelectedNodeId(selectedId);
     this.refreshHighlights();
+  }
+
+  public setPhylogenomicSettings(partial: Partial<PhylogenomicLayerSettings>): void {
+    this.phylogenomicsOverlay.setSettings(partial);
+  }
+
+  public getPhylogenomicSettings(): PhylogenomicLayerSettings {
+    return this.phylogenomicsOverlay.getSettings();
+  }
+
+  public setPhylogenomicSelection(sel: PhylogenomicSelection | null): void {
+    this.phylogenomicsOverlay.setSelectedEvent(sel);
+  }
+
+  public setPhylogenomicHover(hov: PhylogenomicSelection | null): void {
+    this.phylogenomicsOverlay.setHoveredEvent(hov);
+  }
+
+  public getPhylogenomicEventWorldFocus(
+    sel: PhylogenomicSelection,
+  ): { pos: THREE.Vector3; radius: number } | null {
+    return this.phylogenomicsOverlay.getEventWorldFocus(sel);
   }
 
   public setHover(hoveredId: number | null): void {
@@ -1010,6 +1054,7 @@ export class FractalTreeEngine {
       }
     }
 
+    this.phylogenomicsOverlay.setTimeCutMa(this.timeCutMa);
     this.foliageInstancesDirty = true;
     this.rebuildFoliageInstances();
     this.labelVersion++;
@@ -1334,6 +1379,26 @@ export class FractalTreeEngine {
   private getBarkMaterialForNode(nodeId: number): THREE.MeshStandardMaterial {
     if (this.colorMode === 'bark') return this.materials.baseBark;
 
+    if (this.colorMode === 'moss') {
+      const conf = this.data.getConfidence(nodeId);
+      const { discordance } = confidenceToSpanishMossParams(conf);
+      if (discordance <= 0.01) return this.materials.baseBark;
+      const bucket = conf === null ? -1 : Math.round(conf / 5) * 5;
+      const cacheKey = `moss:${bucket}`;
+      let mat = this.tintedBarkPool.get(cacheKey);
+      if (!mat) {
+        mat = createSpanishMossBarkMaterial(
+          this.materials.baseBark,
+          discordance,
+          this.windTimeUniform,
+          true,
+          1.0,
+        );
+        this.tintedBarkPool.set(cacheKey, mat);
+      }
+      return mat;
+    }
+
     const hex =
       this.colorMode === 'confidence'
         ? this.getConfidenceHex(this.data.getConfidence(nodeId))
@@ -1620,6 +1685,26 @@ export class FractalTreeEngine {
       if (twigMesh.instanceColor) twigMesh.instanceColor.needsUpdate = true;
       twigMesh.boundingBox = null;
       twigMesh.computeBoundingSphere();
+    }
+
+    // Rebuild 3D hanging Spanish Moss curtains draped from branch undersides when in Spanish Moss mode
+    if (this.colorMode === 'moss' && this.data.hasConfidences()) {
+      const specs: SpanishMossBranchSpec[] = [];
+      for (const rec of this.active.values()) {
+        if (!rec.mesh.visible) continue;
+        if (this.timeCutMa !== null && rec.mesh.scale.x < 0.999) continue;
+        specs.push({
+          id: rec.id,
+          curveParams: rec.curveParams,
+          confidence: this.data.getConfidence(rec.id),
+          visible: rec.mesh.visible,
+          growProgress: rec.growProgress,
+          isLeaf: this.data.isLeaf(rec.id),
+        });
+      }
+      this.spanishMoss.rebuild(true, specs, this.seed);
+    } else {
+      this.spanishMoss.rebuild(false, [], this.seed);
     }
   }
 
@@ -2028,18 +2113,19 @@ export class FractalTreeEngine {
     // Progressive botanical taper: sturdy lower trunk tapering gracefully through
     // sweeping primary boughs into slender pre-leaf limbs so the crown never looks like a fat log!
     const myLeaves = Math.max(1, this.data.leafCounts[nodeId]);
-    let internalTaper = 0.80;
+    const isSmallPhylogenomic = this.data.isPhylogenomic && this.data.nodeCount <= 350;
+    let internalTaper = isSmallPhylogenomic ? 0.90 : 0.80;
     if (!isLeaf) {
       const children = this.data.getChildren(nodeId);
       const allChildrenAreLeaves = children.length > 0 && children.every((c) => this.data.isLeaf(c));
       if (allChildrenAreLeaves) {
-        internalTaper = 0.54;
+        internalTaper = isSmallPhylogenomic ? 0.72 : 0.54;
       } else if (myLeaves <= 10) {
-        internalTaper = 0.62;
+        internalTaper = isSmallPhylogenomic ? 0.82 : 0.62;
       } else if (myLeaves <= 40) {
-        internalTaper = 0.70;
+        internalTaper = isSmallPhylogenomic ? 0.87 : 0.70;
       } else if (myLeaves <= 200) {
-        internalTaper = 0.76;
+        internalTaper = isSmallPhylogenomic ? 0.89 : 0.76;
       }
     }
 
@@ -2222,15 +2308,28 @@ export class FractalTreeEngine {
     }
 
     // Smooth step-down ratio (no abrupt cliff), with gentle crowd slimming only on 4+ way polytomies
+    const isSmallPhylogenomic = this.data.isPhylogenomic && this.data.nodeCount <= 350;
     let ratio: number;
     if (isLeaf) {
       const crowdScale = sibCount >= 4 ? Math.min(1, Math.sqrt(3.0 / sibCount)) : 1.0;
-      ratio = THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.20) * crowdScale, 0.44, 0.84);
+      ratio = THREE.MathUtils.clamp(
+        Math.pow(1 / parentLeaves, 0.20) * crowdScale,
+        isSmallPhylogenomic ? 0.58 : 0.44,
+        0.86,
+      );
     } else if (sibCount >= 4 && share < 0.65) {
       const crowdCap = Math.sqrt(1.65 / sibCount);
-      ratio = THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.46, 0.96);
+      ratio = THREE.MathUtils.clamp(
+        Math.min(Math.pow(share, 0.24), crowdCap),
+        isSmallPhylogenomic ? 0.62 : 0.46,
+        0.96,
+      );
     } else {
-      ratio = THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.56, 1.0);
+      ratio = THREE.MathUtils.clamp(
+        Math.pow(share, isSmallPhylogenomic ? 0.16 : 0.24),
+        isSmallPhylogenomic ? 0.72 : 0.56,
+        1.0,
+      );
     }
 
     return {
@@ -2410,9 +2509,72 @@ export class FractalTreeEngine {
     }
   }
 
+  private resolvePhylogenomicAnchor(nodeId: number, preferTip = false): PhylogenomicAnchor | null {
+    const activeRec = this.active.get(nodeId);
+    if (activeRec) {
+      if (preferTip) {
+        return {
+          pos: activeRec.endFrame.pos.clone(),
+          radius: Math.max(activeRec.endFrame.radius, activeRec.startFrame.radius * 0.45),
+          tangent: activeRec.endFrame.tangent.clone(),
+          isActive: true,
+          isExact: true,
+        };
+      }
+      const s = sampleBranchCurve(activeRec.curveParams, this.getVisibleMidT(nodeId));
+      return {
+        pos: s.pos,
+        radius: s.radius,
+        tangent: s.tangent,
+        isActive: true,
+        isExact: true,
+      };
+    }
+
+    const lod = this.ancestorLodMeshes.get(nodeId);
+    if (lod) {
+      const tan = new THREE.Vector3().subVectors(lod.endPos, lod.startPos);
+      if (tan.lengthSq() < 1e-6) tan.set(0, 1, 0);
+      else tan.normalize();
+      return {
+        pos: (preferTip ? lod.endPos : lod.midPos).clone(),
+        radius: lod.radius,
+        tangent: tan,
+        isActive: false,
+        isExact: true,
+      };
+    }
+
+    // If this node is currently collapsed inside an unexpanded frontier bud, anchor to its nearest active ancestor tip
+    let cur = this.data.parents[nodeId];
+    while (cur >= 0) {
+      const anc = this.active.get(cur);
+      if (anc) {
+        return {
+          pos: anc.endFrame.pos.clone(),
+          radius: anc.endFrame.radius,
+          tangent: anc.endFrame.tangent.clone(),
+          isActive: true,
+          isExact: false,
+        };
+      }
+      cur = this.data.parents[cur];
+    }
+    return null;
+  }
+
+  private rebuildPhylogenomicsOverlay(): void {
+    if (!this.data.hasPhylogenomics()) return;
+    this.phylogenomicsOverlay.rebuild(
+      (nodeId, preferTip) => this.resolvePhylogenomicAnchor(nodeId, preferTip),
+      (nodeId) => this.active.get(nodeId)?.mesh.visible ?? true,
+    );
+  }
+
   private finalizeTreeMutation(): void {
     this.foliageInstancesDirty = true;
     this.rebuildFoliageInstances();
+    this.rebuildPhylogenomicsOverlay();
     this.rebuildPickables();
     this.refreshHighlights();
     if (this.timeCutMa !== null) {
@@ -2630,16 +2792,37 @@ export class FractalTreeEngine {
     nodeId: number,
     depthFade: number,
   ): THREE.MeshStandardMaterial {
-    const srcMat = this.getBarkMaterialForNode(nodeId);
     // Bucket fade into 3 subtle depth tiers (0 = near, 1 = mid, 2 = far) so distant LOD
     // branches keep natural bark tones without washing out to bright white horizon fog!
     const tier = depthFade < 0.35 ? 0 : depthFade < 0.7 ? 1 : 2;
+    const dim = tier === 0 ? 0.96 : tier === 1 ? 0.84 : 0.72;
+
+    if (this.colorMode === 'moss') {
+      const conf = this.data.getConfidence(nodeId);
+      const { discordance } = confidenceToSpanishMossParams(conf);
+      const bucket = discordance <= 0.01 ? -1 : Math.round((conf ?? 0) / 5) * 5;
+      const key = `moss_${bucket}_${tier}`;
+      let mat = this.lodBarkMatPool.get(key);
+      if (!mat) {
+        mat = createSpanishMossBarkMaterial(
+          this.materials.baseBark,
+          discordance,
+          this.windTimeUniform,
+          false,
+          dim,
+        );
+        mat.roughness = 0.96;
+        this.lodBarkMatPool.set(key, mat);
+      }
+      return mat;
+    }
+
+    const srcMat = this.getBarkMaterialForNode(nodeId);
     const key = `${srcMat.color.getHexString()}_${tier}`;
     let mat = this.lodBarkMatPool.get(key);
     if (!mat) {
       mat = srcMat.clone();
       mat.fog = false;
-      const dim = tier === 0 ? 0.96 : tier === 1 ? 0.84 : 0.72;
       mat.color.multiplyScalar(dim);
       mat.roughness = 0.96;
       this.lodBarkMatPool.set(key, mat);
@@ -2982,6 +3165,9 @@ export class FractalTreeEngine {
 
   private rebuildPickables(): void {
     this.pickables.length = 0;
+    for (const p of this.phylogenomicsOverlay.pickables) {
+      this.pickables.push(p);
+    }
     for (const rec of this.ancestorLodMeshes.values()) {
       this.pickables.push(rec.mesh);
     }
@@ -3223,6 +3409,7 @@ export class FractalTreeEngine {
   ): void {
     this.lastElapsed = elapsed;
     this.windTimeUniform.value = elapsed;
+    this.phylogenomicsOverlay.update(elapsed);
     if (this.rebaseCooldown > 0) this.rebaseCooldown = Math.max(0, this.rebaseCooldown - dt);
 
     // 1. Animate sprouting branches & temporary parting cross-fade on actively blooming/collapsing puffs
@@ -3348,9 +3535,11 @@ export class FractalTreeEngine {
           }
         } else if (!protectedForLod.has(rec.id)) {
           evictCands.push({ id: rec.id, score });
+          const keepFullPhylogenomicOverview =
+            this.data.isPhylogenomic && this.data.nodeCount <= 350 && this.rebaseStack.length === 0;
           const strictlyBehindAndFar =
             isFlyMode && facing < -0.35 && dist > Math.max(65, rec.startFrame.radius * 9.5);
-          if (score < collapseThresh || strictlyBehindAndFar) {
+          if (!keepFullPhylogenomicOverview && (score < collapseThresh || strictlyBehindAndFar)) {
             collapseCands.push({ id: rec.id, score });
           }
         }
@@ -3949,6 +4138,9 @@ export class FractalTreeEngine {
 
   public dispose(): void {
     this.clearAllActive();
+    this.spanishMoss.dispose();
+    this.phylogenomicsOverlay.dispose();
+    this.group.remove(this.phylogenomicsOverlay.group);
     this.group.remove(this.puffInstancedMesh);
     this.group.remove(this.sprayInstancedMesh);
     this.group.remove(this.frontierTwigInstancedMesh);

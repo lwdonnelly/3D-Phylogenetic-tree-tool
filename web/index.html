@@ -58,6 +58,12 @@
               <option value="/data/primates.nwk">Primates (Newick)</option>
               <option value="/data/apaf.xml">Apaf (Test XML)</option>
             </optgroup>
+            <optgroup label="Phylogenomics, Retroviruses &amp; Genome Networks">
+              <option value="/data/phylogenomics.fractal.json">Tree of Life &amp; Retroviral DNA — ERVs, Endosymbiosis, WGDs &amp; ILS</option>
+              <option value="/data/phylogenomics-hominins.fractal.json">Great Apes, Archaic Hominins &amp; Human Retroviruses — HERVs &amp; Introgression</option>
+              <option value="/data/phylogenomics-amniotes.fractal.json">363-Bird &amp; Zoonomia Mammalian Radiations — K-Pg ILS, Syncytins &amp; HGT</option>
+              <option value="/data/phylogenomics-hybrids.fractal.json">Hybrid Speciation &amp; Polyploidy Network — Citrus, Wheat 6n, Heliconius &amp; Big Cats</option>
+            </optgroup>
             <optgroup label="Prehistoric Life &amp; Paleontology">
               <option value="/data/dinosaurs.fractal.json">Extinct Dinosaurs — Classic Saurischia/Ornithischia (1,499 Genera, PBDB)</option>
               <option value="/data/dinosaurs-ornithoscelida.fractal.json">Extinct Dinosaurs — Ornithoscelida Hypothesis (Baron et al. 2017, 1,499 Genera)</option>
@@ -489,13 +495,75 @@
       <aside id="right-drawer" class="side-drawer right-drawer hud-glass">
         <div class="sheet-handle mobile-only" aria-hidden="true"></div>
         <div class="drawer-tabs">
-          <button id="tab-info-btn" class="tab-btn active" type="button">Info &amp; MRCA</button>
+          <button id="tab-info-btn" class="tab-btn active" type="button">Info</button>
           <button id="tab-controls-btn" class="tab-btn" type="button">Tree &amp; Sky</button>
+          <button id="tab-sources-btn" class="tab-btn" type="button">Guide &amp; Sources</button>
           <button id="close-right-btn" class="icon-close" type="button" aria-label="Close Panel">&times;</button>
         </div>
 
         <!-- Tab 1: Wikipedia Info + MRCA Compare -->
         <div id="tab-info" class="drawer-body">
+          <!-- Phylogenomics & Retroviral DNA Explorer Card (shown on Phylogenomic datasets) -->
+          <section id="phylogenomics-section" class="card-section phylo-genomics-card hidden">
+            <div class="section-header-row">
+              <span class="section-title">🧬 Phylogenomics &amp; Retroviral DNA</span>
+              <span id="phylo-genomics-badge" class="badge phylo-genomics-badge">21 vines · 6 WGDs</span>
+            </div>
+
+            <div class="phylo-layer-toggles" role="group" aria-label="Phylogenomic 3D Layers">
+              <button id="phylo-toggle-moss" class="btn btn-compact phylo-pill active" type="button" title="Toggle 3D Hanging Spanish Moss (Gene Concordance / gCF)">
+                🌿 Spanish Moss
+              </button>
+              <button id="phylo-toggle-retics" class="btn btn-compact phylo-pill active" type="button" title="Toggle organic Retroviral, Endosymbiosis &amp; Hybrid vines">
+                🌱 Liana Vines
+              </button>
+              <button id="phylo-toggle-wgd" class="btn btn-compact phylo-pill active" type="button" title="Toggle Whole-Genome Duplication golden bark collars">
+                💍 WGDs
+              </button>
+              <button id="phylo-toggle-ghosts" class="btn btn-compact phylo-pill active" type="button" title="Toggle 3D Ghost Gene-Tree Filaments (Incomplete Lineage Sorting)">
+                👻 Ghost Trees
+              </button>
+            </div>
+
+            <div class="segmented phylo-filter-seg" role="group" aria-label="Filter Reticulation Vines">
+              <button class="seg-btn active" data-retic-filter="all" type="button">All</button>
+              <button class="seg-btn" data-retic-filter="retrovirus" type="button">Retroviruses</button>
+              <button class="seg-btn" data-retic-filter="endosymbiosis" type="button">Symbiosis</button>
+              <button class="seg-btn" data-retic-filter="introgression" type="button">Hybrid / HGT</button>
+            </div>
+
+            <div id="phylo-event-spotlight" class="phylo-event-spotlight">
+              <div class="phylo-spotlight-hint">
+                Click any glowing <strong>vine</strong>, <strong>golden WGD ring</strong>, <strong>ghost filament</strong>, or highlight below to inspect whole-genome events.
+              </div>
+            </div>
+
+            <div class="phylo-highlights-label">Featured Genomic Landmarks</div>
+            <div id="phylo-story-chips" class="phylo-story-chips"></div>
+
+            <details class="phyloguessr-guide phylo-howto-details">
+              <summary class="phyloguessr-guide-summary">
+                <span>📖 How to Read Phylogenomic Trees</span>
+                <span class="phyloguessr-guide-chevron" aria-hidden="true">▾</span>
+              </summary>
+              <div class="phyloguessr-guide-body">
+                <ul>
+                  <li><strong>🌿 Hanging Spanish Moss = Whole-Genome Consensus (gCF):</strong> Heavy silvery-sage moss (&ge;90% gCF) means almost all genes agree on that evolutionary split. Sparse moss (55–74%) means growing conflict; <strong>bare wood (&lt;55%)</strong> marks rapid radiations (like the 66 Ma K-Pg asteroid burst) where thousands of gene trees disagree!</li>
+                  <li><strong>🌱 Hanging Liana Vines = Reticulate Gene Flow:</strong> Gravity-draped vines connect separate limbs where genes jumped horizontally — <em>mahogany-plum</em> = Endogenous Retroviruses (ERVs), <em>mossy jade</em> = Endosymbiosis (mitochondria &amp; chloroplasts), <em>cedar / russet</em> = Archaic Introgression &amp; Hybrid Speciation, <em>lichen-slate</em> = Horizontal Gene Transfer (HGT). Slow drifting motes move from <strong>donor &rarr; recipient</strong>.</li>
+                  <li><strong>💍 Golden Collar Rings = Whole-Genome Duplications (WGDs):</strong> Twin golden rings mark branches where an ancestor doubled its entire genome (1R/2R vertebrates, 3R teleosts, 4R salmon, 6n wheat, flowering plants, yeast).</li>
+                  <li><strong>👻 Translucent Ghost Filaments = Incomplete Lineage Sorting (ILS):</strong> Wispy 3D cloudogram strands trace the top competing gene-tree topologies (e.g., 70% Human+Chimp vs. 15% Human+Gorilla vs. 15% Chimp+Gorilla).</li>
+                </ul>
+                <p class="phyloguessr-guide-note">
+                  Click any vine, ring, or filament to inspect it, double-click any limb to zoom in fractally, or open <strong>⏳ Time Travel</strong> to watch retroviruses and endosymbioses appear across geological time.
+                </p>
+              </div>
+            </details>
+
+            <div class="phylo-card-footer">
+              <button id="phylo-open-sources-btn" class="link-btn" type="button">📚 View peer-reviewed sources &amp; full reading guide &rarr;</button>
+            </div>
+          </section>
+
           <!-- Dinosaur Hypothesis Explainer & Switcher (shown only on Dinosaur datasets) -->
           <section id="dino-hypothesis-section" class="card-section dino-hyp-card hidden">
             <div class="section-header-row">
@@ -623,6 +691,7 @@
               <label for="color-mode">Branch Coloring</label>
               <select id="color-mode">
                 <option value="bark">Natural Bark</option>
+                <option value="moss">Spanish Moss (Gene Concordance / gCF)</option>
                 <option value="clade">Major Clade Colors</option>
                 <option value="confidence">Bootstrap Confidence</option>
               </select>
@@ -634,6 +703,13 @@
               <span class="leg-item"><i style="background:#f59e0b"></i>55–74%</span>
               <span class="leg-item"><i style="background:#ef4444"></i>&lt;55%</span>
               <span class="leg-item"><i style="background:#8b7e74"></i>N/A</span>
+            </div>
+
+            <div id="moss-legend" class="confidence-legend hidden">
+              <span class="leg-item"><i style="background:#94ad88"></i>Heavy Spanish Moss &ge;90% gCF</span>
+              <span class="leg-item"><i style="background:#a9b898"></i>Medium 75–89%</span>
+              <span class="leg-item"><i style="background:#b59457"></i>Sparse 55–74%</span>
+              <span class="leg-item"><i style="background:#6e5038"></i>Bare Wood &lt;55% (ILS)</span>
             </div>
           </section>
 
@@ -686,6 +762,92 @@
               <div><kbd>Q</kbd> New Seed &middot; <kbd>T</kbd> Plant Subtree &middot; <kbd>/</kbd> Jump</div>
               <div><kbd>WASD</kbd> + <kbd>Space</kbd>/<kbd>Shift</kbd> Fly &middot; <kbd>Esc</kbd> Unlock</div>
             </div>
+          </section>
+        </div>
+
+        <!-- Tab 3: How to Read + Scientific Sources -->
+        <div id="tab-sources" class="drawer-body hidden">
+          <section class="card-section">
+            <div class="section-header-row">
+              <span class="section-title">📖 How to Read This Tree</span>
+              <span id="guide-mode-badge" class="badge">3D Phylogeny</span>
+            </div>
+
+            <div id="guide-phylogenomic-block" class="guide-visual-key hidden">
+              <div class="guide-subhead">Phylogenomic Layers (Whole Genomes)</div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#94ad88"></span>
+                <div>
+                  <strong>Hanging Spanish Moss (gCF Consensus)</strong>
+                  <p>Measures what % of whole-genome gene trees agree with a branch. Lush curtains (&ge;90%) = strong consensus; bare wood (&lt;55%) = rapid-radiation discordance.</p>
+                </div>
+              </div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#705158"></span>
+                <div>
+                  <strong>Hanging Liana Vines &amp; Drifting Motes</strong>
+                  <p>Genes jumping across separate branches (ERV retroviruses, endosymbiosis, archaic introgression, hybrid speciation, HGT). Slow motes drift from <em>donor &rarr; recipient</em>. Click any vine to inspect.</p>
+                </div>
+              </div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#fbbf24"></span>
+                <div>
+                  <strong>Golden Collar Rings (WGDs)</strong>
+                  <p>Marks Whole-Genome Duplications where an ancestor doubled its entire set of chromosomes.</p>
+                </div>
+              </div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#22d3ee"></span>
+                <div>
+                  <strong>3D Ghost Filaments (ILS Cloudogram)</strong>
+                  <p>Translucent alternative strands weaving around contentious forks, showing Incomplete Lineage Sorting percentages.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="guide-visual-key">
+              <div class="guide-subhead">Tree Structure &amp; Navigation</div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#8b6343"></span>
+                <div>
+                  <strong>Trunk &rarr; Tips = Deep Time &rarr; Present</strong>
+                  <p>Every fork represents a <em>Most Recent Common Ancestor (MRCA)</em>. Select two clades with <strong>Set A</strong> &amp; <strong>Set B</strong> to illuminate their shared ancestor and divergence time.</p>
+                </div>
+              </div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:linear-gradient(135deg,#4ade80 50%,#d94814 50%)"></span>
+                <div>
+                  <strong>Green vs. Autumn Foliage</strong>
+                  <p>Lush green crowns mark living lineages; warm crimson &amp; amber autumn foliage marks extinct fossil species and clades.</p>
+                </div>
+              </div>
+              <div class="guide-key-item">
+                <span class="guide-swatch" style="background:#38bdf8"></span>
+                <div>
+                  <strong>Infinite Fractal Zoom &amp; Time Travel</strong>
+                  <p>Double-click or scroll into any leafy canopy bud to bloom deeper branches seamlessly, or use <strong>⏳ Time Travel</strong> to scrub evolutionary history in millions of years (Ma).</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-header-row">
+              <span class="section-title">📚 Dataset Sources</span>
+              <span id="sources-count-badge" class="badge">0 refs</span>
+            </div>
+            <div id="sources-dataset-title" class="sources-dataset-title">—</div>
+            <p id="sources-overview" class="sources-overview"></p>
+            <div id="sources-list" class="sources-list"></div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-title">🌐 Platform &amp; Media Credits</div>
+            <ul class="sources-credits-list">
+              <li><strong>Species Summaries &amp; Photos:</strong> Wikipedia REST API (<a href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer">en.wikipedia.org</a>, CC BY-SA).</li>
+              <li><strong>Common Names &amp; Live Tree Streaming:</strong> NCBI Taxonomy &amp; Open Tree of Life API (<a href="https://tree.opentreeoflife.org" target="_blank" rel="noopener noreferrer">opentreeoflife.org</a>).</li>
+              <li><strong>PBR Meadow, Rock &amp; Sky HDRI Assets:</strong> Poly Haven (<a href="https://polyhaven.com" target="_blank" rel="noopener noreferrer">polyhaven.com</a>, CC0).</li>
+            </ul>
           </section>
         </div>
       </aside>

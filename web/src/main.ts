@@ -29,6 +29,12 @@ import {
   RawFractalDataset,
 } from './fractalData';
 import { FractalStatus, FractalTreeEngine } from './fractalEngine';
+import {
+  formatReticulationKindLabel,
+  PhylogenomicSelection,
+  ReticulationFilter,
+} from './phylogenomics';
+import { getDatasetSources } from './sources';
 import { formatMa, getGeologicalPeriod } from './geology';
 import { estimateFractalCousinship } from './cousinship';
 import { Tree2DView } from './tree2d';
@@ -238,8 +244,17 @@ const closeRightBtn = document.getElementById('close-right-btn') as HTMLButtonEl
 const rightDrawer = document.getElementById('right-drawer') as HTMLElement;
 const tabInfoBtn = document.getElementById('tab-info-btn') as HTMLButtonElement;
 const tabControlsBtn = document.getElementById('tab-controls-btn') as HTMLButtonElement;
+const tabSourcesBtn = document.getElementById('tab-sources-btn') as HTMLButtonElement;
 const tabInfoEl = document.getElementById('tab-info') as HTMLDivElement;
 const tabControlsEl = document.getElementById('tab-controls') as HTMLDivElement;
+const tabSourcesEl = document.getElementById('tab-sources') as HTMLDivElement;
+const guideModeBadgeEl = document.getElementById('guide-mode-badge') as HTMLSpanElement;
+const guidePhylogenomicBlockEl = document.getElementById('guide-phylogenomic-block') as HTMLDivElement;
+const sourcesCountBadgeEl = document.getElementById('sources-count-badge') as HTMLSpanElement;
+const sourcesDatasetTitleEl = document.getElementById('sources-dataset-title') as HTMLDivElement;
+const sourcesOverviewEl = document.getElementById('sources-overview') as HTMLParagraphElement;
+const sourcesListEl = document.getElementById('sources-list') as HTMLDivElement;
+const phyloOpenSourcesBtn = document.getElementById('phylo-open-sources-btn') as HTMLButtonElement;
 
 // Mobile sheets, compact controls & Ant Touch Gamepad
 const mobileSheetBackdropEl = document.getElementById('mobile-sheet-backdrop') as HTMLDivElement;
@@ -329,6 +344,18 @@ const dinoHypOrnithBtn = document.getElementById('dino-hyp-ornith-btn') as HTMLB
 const dinoCardClassicEl = document.getElementById('dino-card-classic') as HTMLDivElement;
 const dinoCardOrnithEl = document.getElementById('dino-card-ornith') as HTMLDivElement;
 const dinoHypActiveSummaryEl = document.getElementById('dino-hyp-active-summary') as HTMLParagraphElement;
+
+const phylogenomicsSectionEl = document.getElementById('phylogenomics-section') as HTMLElement;
+const phyloGenomicsBadgeEl = document.getElementById('phylo-genomics-badge') as HTMLSpanElement;
+const phyloToggleMossBtn = document.getElementById('phylo-toggle-moss') as HTMLButtonElement;
+const phyloToggleReticsBtn = document.getElementById('phylo-toggle-retics') as HTMLButtonElement;
+const phyloToggleWgdBtn = document.getElementById('phylo-toggle-wgd') as HTMLButtonElement;
+const phyloToggleGhostsBtn = document.getElementById('phylo-toggle-ghosts') as HTMLButtonElement;
+const phyloFilterBtns = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('.phylo-filter-seg [data-retic-filter]'),
+);
+const phyloEventSpotlightEl = document.getElementById('phylo-event-spotlight') as HTMLDivElement;
+const phyloStoryChipsEl = document.getElementById('phylo-story-chips') as HTMLDivElement;
 const mrcaALabel = document.getElementById('mrca-a-label') as HTMLSpanElement;
 const mrcaBLabel = document.getElementById('mrca-b-label') as HTMLSpanElement;
 const mrcaClearBtn = document.getElementById('mrca-clear-btn') as HTMLButtonElement;
@@ -343,6 +370,7 @@ const lengthModeSelect = document.getElementById('length-mode') as HTMLSelectEle
 const thicknessModeSelect = document.getElementById('thickness-mode') as HTMLSelectElement;
 const colorModeSelect = document.getElementById('color-mode') as HTMLSelectElement;
 const confidenceLegend = document.getElementById('confidence-legend') as HTMLDivElement;
+const mossLegend = document.getElementById('moss-legend') as HTMLDivElement;
 const labelModeSelect = document.getElementById('label-mode') as HTMLSelectElement;
 const qualityModeSelect = document.getElementById('quality-mode') as HTMLSelectElement;
 const foliageToggle = document.getElementById('foliage-toggle') as HTMLInputElement;
@@ -775,6 +803,10 @@ qualityModeSelect.value = qualitySetting;
 foliageToggle.checked = showFoliage;
 subtreeGlowToggle.checked = highlightSubtree;
 confidenceLegend.classList.toggle('hidden', colorMode !== 'confidence');
+mossLegend.classList.toggle('hidden', colorMode !== 'moss');
+const hasExplicitInitialColorMode = initialUrlState.colorMode !== undefined;
+let selectedPhylogenomicEvent: PhylogenomicSelection | null = null;
+let hoveredPhylogenomicEvent: PhylogenomicSelection | null = null;
 if (initialUrlState.tod !== undefined) {
   environment.setTimeOfDay(initialUrlState.tod);
   todSlider.value = String(initialUrlState.tod);
@@ -1018,15 +1050,50 @@ function raycastClassic(ndc: THREE.Vector2): Clade | null {
   return null;
 }
 
-function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vector3 } | null {
+type FractalSceneHit =
+  | { kind: 'node'; id: number; point: THREE.Vector3 }
+  | { kind: 'phylogenomic'; event: PhylogenomicSelection; point: THREE.Vector3 };
+
+function raycastFractalSceneHit(ndc: THREE.Vector2): FractalSceneHit | null {
   if (!fractalEngine || fractalEngine.pickables.length === 0) return null;
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(fractalEngine.pickables, false);
   for (const hit of hits) {
     if (!hit.object.visible) continue;
+    if (hit.object.userData.isPhylogenomic) {
+      const pKind = hit.object.userData.phylogenomicKind as string | undefined;
+      if (pKind === 'reticulation' && typeof hit.object.userData.reticulationIndex === 'number') {
+        return {
+          kind: 'phylogenomic',
+          event: { kind: 'reticulation', index: hit.object.userData.reticulationIndex },
+          point: hit.point.clone(),
+        };
+      }
+      if (pKind === 'wgd' && typeof hit.object.userData.wgdIndex === 'number') {
+        return {
+          kind: 'phylogenomic',
+          event: { kind: 'wgd', index: hit.object.userData.wgdIndex },
+          point: hit.point.clone(),
+        };
+      }
+      if (pKind === 'altTopology' && typeof hit.object.userData.altIndex === 'number') {
+        return {
+          kind: 'phylogenomic',
+          event: {
+            kind: 'altTopology',
+            index: hit.object.userData.altIndex,
+            altSubIndex:
+              typeof hit.object.userData.altSubIndex === 'number'
+                ? hit.object.userData.altSubIndex
+                : undefined,
+          },
+          point: hit.point.clone(),
+        };
+      }
+    }
     const directId = hit.object.userData.fractalNodeId as number | undefined;
     if (typeof directId === 'number') {
-      return { id: directId, point: hit.point.clone() };
+      return { kind: 'node', id: directId, point: hit.point.clone() };
     }
     const getInstId = hit.object.userData.getInstanceNodeId as
       | ((instanceId: number) => number | undefined)
@@ -1034,10 +1101,16 @@ function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vecto
     if (getInstId && typeof hit.instanceId === 'number') {
       const instNodeId = getInstId(hit.instanceId);
       if (typeof instNodeId === 'number') {
-        return { id: instNodeId, point: hit.point.clone() };
+        return { kind: 'node', id: instNodeId, point: hit.point.clone() };
       }
     }
   }
+  return null;
+}
+
+function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vector3 } | null {
+  const hit = raycastFractalSceneHit(ndc);
+  if (hit && hit.kind === 'node') return { id: hit.id, point: hit.point };
   return null;
 }
 
@@ -2004,6 +2077,387 @@ function syncDinoHypothesisCard(): void {
     : 'Viewing the classic Seeley (1887) hip-bone split: Theropoda and Sauropodomorpha share the lizard-hipped Saurischia branch, opposite bird-hipped Ornithischia.';
 }
 
+function applyColorMode(nextMode: ColorMode, notifyMissing = true): void {
+  colorMode = nextMode;
+  colorModeSelect.value = nextMode;
+  tree2d.setColorMode(nextMode);
+  confidenceLegend.classList.toggle('hidden', nextMode !== 'confidence');
+  mossLegend.classList.toggle('hidden', nextMode !== 'moss');
+  phyloToggleMossBtn.classList.toggle('active', nextMode === 'moss');
+  if (fractalEngine) {
+    if (
+      notifyMissing &&
+      (nextMode === 'confidence' || nextMode === 'moss') &&
+      fractalData &&
+      !fractalData.hasConfidences()
+    ) {
+      showToast('No concordance/confidence scores in this dataset — try Phylogenomic Tree or All Mammals');
+    }
+    fractalEngine.setColorMode(nextMode);
+  } else {
+    if (
+      notifyMissing &&
+      currentRootClade &&
+      (nextMode === 'confidence' || nextMode === 'moss') &&
+      !hasConfidences(currentRootClade)
+    ) {
+      showToast('This dataset has no confidence values — try Phylogenomic Tree or Tree of Life');
+    }
+    rebuildPrimaryTree();
+  }
+}
+
+function formatEventAge(ageMa: number | null): string {
+  if (ageMa === null) return '';
+  if (ageMa >= 1000) return `~${(ageMa / 1000).toFixed(1)} Ga`;
+  if (ageMa < 0.1) return `~${Math.round(ageMa * 1000)} ka`;
+  return `~${formatMa(ageMa)}`;
+}
+
+function renderReticulationBlockHtml(idx: number): string {
+  if (!fractalData) return '';
+  const ev = fractalData.reticulations[idx];
+  if (!ev) return '';
+  const fromName = fractalData.getDisplayName(ev.from);
+  const toName = fractalData.getDisplayName(ev.to);
+  const ageStr = formatEventAge(ev.ageMa);
+  const pctStr = ev.percent !== null ? ` · ~${ev.percent}% genome` : '';
+  return (
+    `<div class="phylo-ev-header">` +
+    `<span class="phylo-ev-tag ${ev.kind}">${escapeHtml(formatReticulationKindLabel(ev.kind))}</span>` +
+    (ageStr || pctStr ? `<span class="fractal-meta">${escapeHtml(ageStr + pctStr)}</span>` : '') +
+    `</div>` +
+    `<div class="phylo-ev-title">${escapeHtml(ev.label)}</div>` +
+    `<div class="phylo-ev-route">` +
+    `<button class="phylo-node-jump" data-jump-node="${ev.from}" type="button" title="Jump to donor branch">${escapeHtml(fromName)}</button>` +
+    `<span>&rarr;</span>` +
+    `<button class="phylo-node-jump" data-jump-node="${ev.to}" type="button" title="Jump to recipient branch">${escapeHtml(toName)}</button>` +
+    `</div>` +
+    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>`
+  );
+}
+
+function renderWgdBlockHtml(idx: number): string {
+  if (!fractalData) return '';
+  const ev = fractalData.wgdEvents[idx];
+  if (!ev) return '';
+  const nodeName = fractalData.getDisplayName(ev.node);
+  return (
+    `<div class="phylo-ev-header">` +
+    `<span class="phylo-ev-tag wgd">💍 Whole-Genome Duplication</span>` +
+    `<span class="fractal-meta">${escapeHtml(formatEventAge(ev.ageMa))}</span>` +
+    `</div>` +
+    `<div class="phylo-ev-title">${escapeHtml(ev.label)}</div>` +
+    `<div class="phylo-ev-route">` +
+    `<button class="phylo-node-jump" data-jump-node="${ev.node}" type="button">Inspect ${escapeHtml(nodeName)}</button>` +
+    `</div>` +
+    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>`
+  );
+}
+
+function renderAltTopologyBlockHtml(idx: number): string {
+  if (!fractalData) return '';
+  const set = fractalData.altTopologies[idx];
+  if (!set) return '';
+  const nodeName = fractalData.getDisplayName(set.node);
+  const altColors = ['#f59e0b', '#22d3ee', '#c084fc'];
+  const segs: string[] = [
+    `<div class="phylo-ils-seg" style="width:${set.primaryPct}%;background:#3f7d28" title="Species tree: ${set.primaryPct}%"></div>`,
+  ];
+  const rows: string[] = [
+    `<div class="phylo-ils-row"><i class="phylo-ils-dot" style="background:#4ade80"></i><span><strong>${set.primaryPct}%</strong> loci: Primary species tree (${escapeHtml(nodeName)})</span></div>`,
+  ];
+  set.alternatives.forEach((alt, j) => {
+    const col = altColors[j % altColors.length];
+    segs.push(
+      `<div class="phylo-ils-seg" style="width:${alt.pct}%;background:${col}" title="${escapeHtml(alt.label)}"></div>`,
+    );
+    rows.push(
+      `<div class="phylo-ils-row"><i class="phylo-ils-dot" style="background:${col}"></i><span>${escapeHtml(alt.label)}</span></div>`,
+    );
+  });
+  return (
+    `<div class="phylo-ev-header">` +
+    `<span class="phylo-ev-tag ils">👻 Gene-Tree Discordance (ILS)</span>` +
+    `<span class="fractal-meta">gCF ${set.primaryPct}%</span>` +
+    `</div>` +
+    `<div class="phylo-ev-title">${escapeHtml(nodeName)} · 3D Cloudogram</div>` +
+    `<div class="phylo-ils-bar">${segs.join('')}</div>` +
+    `<div class="phylo-ils-legend">${rows.join('')}</div>` +
+    `<div class="phylo-ev-summary">${escapeHtml(set.summary)}</div>`
+  );
+}
+
+function wireSpotlightJumpButtons(): void {
+  const btns = phyloEventSpotlightEl.querySelectorAll<HTMLButtonElement>('[data-jump-node]');
+  for (const btn of btns) {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.jumpNode);
+      if (!Number.isFinite(id) || !fractalData || !fractalEngine) return;
+      selectFractalNode(id);
+      if (tree2d.isActive()) {
+        tree2d.focusFractalNode(id);
+      } else {
+        const mid = fractalEngine.getBranchWorldMid(id);
+        if (mid) {
+          cameraRig.focusOrbitTarget(mid.pos);
+        } else {
+          fractalEngine.startDiveToNode(id);
+        }
+      }
+    });
+  }
+}
+
+function renderPhylogenomicSpotlight(): void {
+  if (!fractalData || !fractalData.hasPhylogenomics()) return;
+
+  if (selectedPhylogenomicEvent) {
+    let html = '';
+    if (selectedPhylogenomicEvent.kind === 'reticulation') {
+      html = renderReticulationBlockHtml(selectedPhylogenomicEvent.index);
+    } else if (selectedPhylogenomicEvent.kind === 'wgd') {
+      html = renderWgdBlockHtml(selectedPhylogenomicEvent.index);
+    } else if (selectedPhylogenomicEvent.kind === 'altTopology') {
+      html = renderAltTopologyBlockHtml(selectedPhylogenomicEvent.index);
+    }
+    if (html) {
+      phyloEventSpotlightEl.innerHTML = html;
+      wireSpotlightJumpButtons();
+      return;
+    }
+  }
+
+  if (selectedFractalId !== null) {
+    const blocks: string[] = [];
+    const wgdIdx = fractalData.getWgdIndexForNode(selectedFractalId);
+    if (wgdIdx !== null) blocks.push(renderWgdBlockHtml(wgdIdx));
+    const altIdx = fractalData.getAltTopologyIndexForNode(selectedFractalId);
+    if (altIdx !== null) blocks.push(renderAltTopologyBlockHtml(altIdx));
+    const reticIdxs = fractalData.getReticulationIndicesForNode(selectedFractalId);
+    for (const rIdx of reticIdxs.slice(0, 3)) {
+      blocks.push(renderReticulationBlockHtml(rIdx));
+    }
+    if (blocks.length > 0) {
+      phyloEventSpotlightEl.innerHTML = blocks.join(
+        '<hr style="border:none;border-top:1px solid rgba(148,163,184,0.18);margin:2px 0;" />',
+      );
+      wireSpotlightJumpButtons();
+      return;
+    }
+  }
+
+  phyloEventSpotlightEl.innerHTML =
+    `<div class="phylo-spotlight-hint">` +
+    `Click any twisting <strong>liana vine</strong>, <strong>golden WGD ring</strong>, <strong>ghost ILS filament</strong>, or landmark below to inspect whole-genome events. ` +
+    `<strong>Heavy Spanish moss</strong> = high gene concordance (gCF &ge;90%); <strong>bare wood</strong> = rapid-radiation discordance.` +
+    `</div>`;
+}
+
+function selectPhylogenomicEvent(
+  ev: PhylogenomicSelection | null,
+  focusCamera = true,
+  focusNodeFallback?: number,
+): void {
+  selectedPhylogenomicEvent = ev;
+  fractalEngine?.setPhylogenomicSelection(ev);
+  renderPhylogenomicSpotlight();
+
+  if (ev && !isMobileViewport()) {
+    openRightTab('info');
+  }
+
+  if (ev && focusCamera && fractalEngine && !tree2d.isActive()) {
+    const worldFocus = fractalEngine.getPhylogenomicEventWorldFocus(ev);
+    if (worldFocus) {
+      cameraRig.focusOrbitTarget(worldFocus.pos);
+    } else if (focusNodeFallback !== undefined) {
+      fractalEngine.startDiveToNode(focusNodeFallback);
+    }
+  }
+}
+
+function renderPhylogenomicStoryChips(): void {
+  phyloStoryChipsEl.innerHTML = '';
+  if (!fractalData || !fractalData.hasPhylogenomics()) return;
+
+  interface StoryHighlight {
+    label: string;
+    select: () => void;
+  }
+
+  const stories: StoryHighlight[] = [];
+  const findRetic = (substr: string) =>
+    fractalData!.reticulations.findIndex((r) => r.label.toLowerCase().includes(substr.toLowerCase()));
+  const findWgd = (substr: string) =>
+    fractalData!.wgdEvents.findIndex((w) => w.label.toLowerCase().includes(substr.toLowerCase()));
+  const findAlt = (nodeSubstr: string) =>
+    fractalData!.altTopologies.findIndex((a) =>
+      fractalData!.getDisplayName(a.node).toLowerCase().includes(nodeSubstr.toLowerCase()),
+    );
+
+  const addReticStory = (chipLabel: string, match: string) => {
+    const idx = findRetic(match);
+    if (idx >= 0) {
+      const ev = fractalData!.reticulations[idx];
+      stories.push({
+        label: chipLabel,
+        select: () => {
+          fractalEngine?.setPhylogenomicSettings({
+            showReticulations: true,
+            reticulationFilter: 'all',
+          });
+          syncPhylogenomicToggleUI();
+          selectFractalNode(ev.to, true);
+          selectPhylogenomicEvent({ kind: 'reticulation', index: idx }, true, ev.to);
+        },
+      });
+    }
+  };
+
+  const addWgdStory = (chipLabel: string, match: string) => {
+    const idx = findWgd(match);
+    if (idx >= 0) {
+      const ev = fractalData!.wgdEvents[idx];
+      stories.push({
+        label: chipLabel,
+        select: () => {
+          fractalEngine?.setPhylogenomicSettings({ showWgd: true });
+          syncPhylogenomicToggleUI();
+          selectFractalNode(ev.node, true);
+          selectPhylogenomicEvent({ kind: 'wgd', index: idx }, true, ev.node);
+        },
+      });
+    }
+  };
+
+  const addAltStory = (chipLabel: string, nodeSubstr: string) => {
+    const idx = findAlt(nodeSubstr);
+    if (idx >= 0) {
+      const set = fractalData!.altTopologies[idx];
+      stories.push({
+        label: chipLabel,
+        select: () => {
+          fractalEngine?.setPhylogenomicSettings({ showGhostTrees: true });
+          syncPhylogenomicToggleUI();
+          selectFractalNode(set.node, true);
+          selectPhylogenomicEvent({ kind: 'altTopology', index: idx }, true, set.node);
+        },
+      });
+    }
+  };
+
+  // Curated highlights across all 4 Phylogenomic datasets (only matches present in active dataset render!)
+  addReticStory('🧠 Arc Memory Virus', 'arc memory');
+  addReticStory('🤰 Syncytin-1 Placenta', 'syncytin-1');
+  addReticStory('🧬 Alu Tail Loss', 'tail loss');
+  addReticStory('🧪 HERV-K Embryo Shield', 'herv-k');
+  addReticStory('⏰ THE1B Birth Clock', 'birth-clock');
+  addReticStory('🐨 Live Koala ERV', 'korv');
+  addReticStory('🛡️ RAG1/2 Immunity', 'rag1/rag2');
+  addReticStory('⚡ Mitochondria', 'mitochondria');
+  addReticStory('🌿 Chloroplasts', 'chloroplast');
+  addReticStory('🦴 Neanderthal 2%', 'neanderthal introgression');
+  addReticStory('🏔️ Tibetan EPAS1', 'epas1');
+  addReticStory('👻 African Ghost DNA', 'african ghost');
+  addReticStory('👧 Denny F1 Hybrid', 'denny');
+  addReticStory('🐄 BovB Snake→Cow', 'bovb');
+  addReticStory('🛸 Space Invaders SPIN', 'space invaders');
+  addReticStory('🐦 Darwin Finch Beak', 'beak gene');
+  addReticStory('🍊 Sweet Orange Hybrid', 'pomelo → sweet orange');
+  addReticStory('🍋 Lemon Hybrid', 'citron × bitter orange');
+  addReticStory('🌾 Bread Wheat 6n', 'd-genome goatgrass');
+  addReticStory('☕ Arabica Coffee 4n', 'arabica coffee');
+  addReticStory('🍺 Lager Yeast Hybrid', 'lager yeast');
+  addReticStory('🦋 Heliconius Mimicry', 'optix');
+  addReticStory('🐟 Victoria Cichlid Swarm', '500 cichlids');
+  addReticStory('🦁 Lion → Jaguar DNA', 'lion → jaguar');
+  addReticStory('🐺 Black Wolf Coat', 'black coat');
+  addReticStory('🐻‍❄️ Polar → Brown Bear', 'polar → brown bear');
+
+  addWgdStory('💍 2R Vertebrate WGD', '2r');
+  addWgdStory('💍 Bread Wheat 6n WGD', 'bread wheat');
+  addWgdStory('💍 Xenopus 4n WGD', 'xenopus');
+  addWgdStory('💍 4R Salmon WGD', '4r salmonid');
+
+  addAltStory('🦍 Ape ILS (70/15/15%)', 'homininae');
+  addAltStory('🐦 K-Pg Bird Burst (36%)', 'neoaves');
+  addAltStory('🐘 Placental Root (44%)', 'placentalia');
+  addAltStory('🦁 Big-Cat ILS (48%)', 'panthera');
+  addAltStory('🦋 Heliconius ILS (50%)', 'heliconius');
+
+  for (const s of stories.slice(0, 12)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'phylo-story-chip';
+    btn.textContent = s.label;
+    btn.addEventListener('click', () => {
+      for (const sibling of phyloStoryChipsEl.children) {
+        sibling.classList.remove('active');
+      }
+      btn.classList.add('active');
+      s.select();
+    });
+    phyloStoryChipsEl.appendChild(btn);
+  }
+}
+
+function syncPhylogenomicToggleUI(): void {
+  const settings = fractalEngine?.getPhylogenomicSettings();
+  phyloToggleMossBtn.classList.toggle('active', colorMode === 'moss');
+  if (!settings) return;
+  phyloToggleReticsBtn.classList.toggle('active', settings.showReticulations);
+  phyloToggleWgdBtn.classList.toggle('active', settings.showWgd);
+  phyloToggleGhostsBtn.classList.toggle('active', settings.showGhostTrees);
+  for (const btn of phyloFilterBtns) {
+    btn.classList.toggle('active', btn.dataset.reticFilter === settings.reticulationFilter);
+  }
+}
+
+function syncPhylogenomicsCard(): void {
+  const show = Boolean(fractalData && fractalData.hasPhylogenomics());
+  phylogenomicsSectionEl.classList.toggle('hidden', !show);
+  selectedPhylogenomicEvent = null;
+  hoveredPhylogenomicEvent = null;
+  if (!show || !fractalData) return;
+
+  phyloGenomicsBadgeEl.textContent = `${fractalData.reticulations.length} vines · ${fractalData.wgdEvents.length} WGDs · ${fractalData.altTopologies.length} ILS`;
+  syncPhylogenomicToggleUI();
+  renderPhylogenomicStoryChips();
+  renderPhylogenomicSpotlight();
+}
+
+function renderSourcesTab(): void {
+  const isPhylo = Boolean(fractalData && fractalData.hasPhylogenomics());
+  guidePhylogenomicBlockEl.classList.toggle('hidden', !isPhylo);
+  guideModeBadgeEl.textContent = isPhylo ? 'Whole-Genome Phylogenomics' : '3D Phylogeny';
+
+  const fallbackTitle = fractalData?.title ?? currentRootClade?.name ?? 'Loaded Tree';
+  const fallbackSource = fractalData?.source ?? '';
+  const bundle = getDatasetSources(currentDatasetUrl, fallbackTitle, fallbackSource);
+
+  sourcesDatasetTitleEl.textContent = fallbackTitle;
+  sourcesOverviewEl.textContent = bundle.overview;
+  sourcesCountBadgeEl.textContent = `${bundle.citations.length} ${bundle.citations.length === 1 ? 'ref' : 'refs'}`;
+
+  sourcesListEl.innerHTML = bundle.citations
+    .map((c) => {
+      const linkHtml = c.url
+        ? `<a class="source-link" href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">Read paper / source &nearr;</a>`
+        : '';
+      const noteHtml = c.note ? `<div class="source-note">${escapeHtml(c.note)}</div>` : '';
+      return (
+        `<article class="source-item">` +
+        `<div class="source-authors">${escapeHtml(c.authors)} (${escapeHtml(c.year)})</div>` +
+        `<div class="source-title">${escapeHtml(c.title)}</div>` +
+        noteHtml +
+        `<div class="source-meta"><span>${escapeHtml(c.venue)}</span>${linkHtml}</div>` +
+        `</article>`
+      );
+    })
+    .join('');
+}
+
 function configureTimeTravelForData(data: FractalTreeData | null): void {
   closeTimeTravelBar();
   const supportsTime =
@@ -2266,11 +2720,16 @@ const cameraRig = new CameraRig(camera, canvas, {
   },
   onPickAtNdc: (ndc) => {
     if (isFractalMode()) {
-      const hit = raycastFractalHit(ndc);
+      const hit = raycastFractalSceneHit(ndc);
       if (hit !== null) {
-        selectFractalNode(hit.id);
-        const tip = fractalEngine?.getBranchWorldTip(hit.id);
-        if (tip) cameraRig.focusOrbitTarget(tip.pos);
+        if (hit.kind === 'phylogenomic') {
+          selectPhylogenomicEvent(hit.event, false);
+          cameraRig.focusOrbitTarget(hit.point);
+        } else {
+          selectFractalNode(hit.id);
+          const tip = fractalEngine?.getBranchWorldTip(hit.id);
+          if (tip) cameraRig.focusOrbitTarget(tip.pos);
+        }
       }
     } else {
       const clade = raycastClassic(ndc);
@@ -2314,8 +2773,17 @@ const cameraRig = new CameraRig(camera, canvas, {
       return;
     }
     if (isFractalMode()) {
-      const id = raycastFractal(ndc);
-      setHoveredFractal(id, clientX, clientY);
+      const hit = raycastFractalSceneHit(ndc);
+      if (hit && hit.kind === 'phylogenomic') {
+        setHoveredFractal(null, clientX, clientY);
+        setHoveredPhylogenomic(hit.event, clientX, clientY);
+      } else {
+        if (hoveredPhylogenomicEvent !== null) {
+          hoveredPhylogenomicEvent = null;
+          fractalEngine?.setPhylogenomicHover(null);
+        }
+        setHoveredFractal(hit ? hit.id : null, clientX, clientY);
+      }
     } else {
       const clade = raycastClassic(ndc);
       setHoveredClassic(clade, clientX, clientY);
@@ -2359,8 +2827,42 @@ function clearHover(): void {
     hoveredFractalId = null;
     fractalEngine?.setHover(null);
   }
+  if (hoveredPhylogenomicEvent !== null) {
+    hoveredPhylogenomicEvent = null;
+    fractalEngine?.setPhylogenomicHover(null);
+  }
   hoverTooltipEl.classList.add('hidden');
   canvas.style.cursor = cameraRig.getMode() === 'orbit' ? 'grab' : 'default';
+}
+
+function setHoveredPhylogenomic(
+  ev: PhylogenomicSelection,
+  clientX: number,
+  clientY: number,
+): void {
+  hoveredPhylogenomicEvent = ev;
+  fractalEngine?.setPhylogenomicHover(ev);
+  if (!fractalData) return;
+
+  let text = '';
+  if (ev.kind === 'reticulation') {
+    const r = fractalData.reticulations[ev.index];
+    if (r) {
+      text = `🧬 ${r.label} · ${fractalData.getDisplayName(r.from)} → ${fractalData.getDisplayName(r.to)} · click to inspect`;
+    }
+  } else if (ev.kind === 'wgd') {
+    const w = fractalData.wgdEvents[ev.index];
+    if (w) {
+      text = `💍 ${w.label} · ${fractalData.getDisplayName(w.node)} · click to inspect`;
+    }
+  } else if (ev.kind === 'altTopology') {
+    const a = fractalData.altTopologies[ev.index];
+    if (a) {
+      const sub = ev.altSubIndex !== undefined ? a.alternatives[ev.altSubIndex] : a.alternatives[0];
+      text = `👻 ${sub ? sub.label : `${fractalData.getDisplayName(a.node)} ILS (gCF ${a.primaryPct}%)`} · click to inspect`;
+    }
+  }
+  if (text) showHoverTooltip(text, clientX, clientY);
 }
 
 function setHoveredClassic(clade: Clade | null, clientX: number, clientY: number): void {
@@ -2855,8 +3357,12 @@ function setMrcaClade(slot: 'A' | 'B', clade: Clade): void {
 }
 
 // Fractal Selection & MRCA
-function selectFractalNode(nodeId: number | null): void {
+function selectFractalNode(nodeId: number | null, preservePhylogenomicEvent = false): void {
   selectedFractalId = nodeId;
+  if (!preservePhylogenomicEvent && selectedPhylogenomicEvent !== null) {
+    selectedPhylogenomicEvent = null;
+    fractalEngine?.setPhylogenomicSelection(null);
+  }
   explorer.setSelectedFractal(nodeId);
   fractalEngine?.setSelection(nodeId, activeFractalMrca);
   tree2d.setFractalSelection(nodeId, activeFractalMrca);
@@ -2876,6 +3382,7 @@ function selectFractalNode(nodeId: number | null): void {
     guessSelectedBtn.classList.add('hidden');
     loadWikiByName(null, null);
     updateSelectionIndicator();
+    renderPhylogenomicSpotlight();
     if (fractalData && fractalEngine) {
       updateGeoEraBadge(fractalData.getAgeMa(fractalEngine.getFocusRootId()));
     }
@@ -2936,7 +3443,7 @@ function selectFractalNode(nodeId: number | null): void {
     }
   }
   if (conf !== null) {
-    metaParts.push(`support ${conf}%`);
+    metaParts.push(fractalData.isPhylogenomic ? `gCF ${conf}%` : `support ${conf}%`);
   }
   if (gloss) {
     metaParts.push(gloss);
@@ -2959,6 +3466,7 @@ function selectFractalNode(nodeId: number | null): void {
   }
   loadWikiByName(wikiLookupName, gloss);
   updateSelectionIndicator();
+  renderPhylogenomicSpotlight();
 }
 
 function setFractalMrca(slot: 'A' | 'B', nodeId: number): void {
@@ -3311,6 +3819,21 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   searchResultsEl.classList.add('hidden');
   clearMrca();
 
+  // Auto-enable Mossy Bark (gCF) on Phylogenomic datasets (unless user forced a URL color mode),
+  // and gracefully return to Natural Bark if switching to a dataset without confidence values!
+  if (fractalData.hasPhylogenomics() && colorMode === 'bark' && !hasExplicitInitialColorMode) {
+    colorMode = 'moss';
+    colorModeSelect.value = 'moss';
+    tree2d.setColorMode('moss');
+    confidenceLegend.classList.add('hidden');
+    mossLegend.classList.remove('hidden');
+  } else if (colorMode === 'moss' && !fractalData.hasConfidences()) {
+    colorMode = 'bark';
+    colorModeSelect.value = 'bark';
+    tree2d.setColorMode('bark');
+    mossLegend.classList.add('hidden');
+  }
+
   fractalEngine = new FractalTreeEngine(
     fractalData,
     {
@@ -3351,8 +3874,8 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   markShadowsDirty();
   depth3dValEl.textContent = String(fractalEngine.getDisplayDepth());
 
-  if (colorMode === 'confidence' && !fractalData.hasConfidences()) {
-    showToast('No confidence values in this dataset — try All Mammals (VertLife Molecular)');
+  if ((colorMode === 'confidence' || colorMode === 'moss') && !fractalData.hasConfidences()) {
+    showToast('No confidence values in this dataset — try Phylogenomic Tree or All Mammals');
   }
 
   scene.add(fractalEngine.group);
@@ -3360,7 +3883,9 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   const lowerTitle = fractalData.title.toLowerCase();
   const dateTag = fractalData.isStreaming
     ? 'Live API'
-    : fractalData.distanceUnit === 'compression'
+    : fractalData.isPhylogenomic
+      ? 'Whole-Genome Ma'
+      : fractalData.distanceUnit === 'compression'
       ? 'Zipping (zlib)'
       : fractalData.unitLabel === 'words'
         ? lowerTitle.includes('world')
@@ -3387,6 +3912,11 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);
   syncDinoHypothesisCard();
+  syncPhylogenomicsCard();
+  renderSourcesTab();
+  if (fractalData.hasPhylogenomics()) {
+    showToast('Phylogenomics Mode: 3D Spanish Moss (gCF), Organic Liana Vines, WGD Rings & Ghost Trees');
+  }
 
   tree2d.setUnitLabel(fractalData.unitLabel);
   tree2d.setFractalData(fractalData, 0);
@@ -3424,6 +3954,8 @@ function loadTreeFromText(content: string, filename = ''): void {
   restoreFullTreeBtn.classList.add('hidden');
   configureTimeTravelForData(null);
   syncDinoHypothesisCard();
+  syncPhylogenomicsCard();
+  renderSourcesTab();
   clearFractalEngine();
   currentRootClade = parseTreeText(content, filename);
   allNamedClades = collectClades(currentRootClade).filter((c) => c.name.length > 0);
@@ -3494,7 +4026,7 @@ async function loadDatasetUrl(url: string): Promise<void> {
 }
 
 // Drawer helpers
-function openRightTab(tab: 'info' | 'controls'): void {
+function openRightTab(tab: 'info' | 'controls' | 'sources'): void {
   if (isMobileViewport()) {
     closeAllMobileSheets('right');
   }
@@ -3502,10 +4034,14 @@ function openRightTab(tab: 'info' | 'controls'): void {
   toggleDrawerBtn.classList.add('active');
   mobilePanelBtn.classList.add('active');
   const isInfo = tab === 'info';
+  const isControls = tab === 'controls';
+  const isSources = tab === 'sources';
   tabInfoBtn.classList.toggle('active', isInfo);
-  tabControlsBtn.classList.toggle('active', !isInfo);
+  tabControlsBtn.classList.toggle('active', isControls);
+  tabSourcesBtn.classList.toggle('active', isSources);
   tabInfoEl.classList.toggle('hidden', !isInfo);
-  tabControlsEl.classList.toggle('hidden', isInfo);
+  tabControlsEl.classList.toggle('hidden', !isControls);
+  tabSourcesEl.classList.toggle('hidden', !isSources);
   syncMobileBackdrop();
 }
 
@@ -3542,6 +4078,8 @@ closeRightBtn.addEventListener('click', () => {
 });
 tabInfoBtn.addEventListener('click', () => openRightTab('info'));
 tabControlsBtn.addEventListener('click', () => openRightTab('controls'));
+tabSourcesBtn.addEventListener('click', () => openRightTab('sources'));
+phyloOpenSourcesBtn.addEventListener('click', () => openRightTab('sources'));
 mobileInfoBtn.addEventListener('click', () => openRightTab('info'));
 
 // Mobile Tools Sheet & Backdrop
@@ -4651,22 +5189,49 @@ thicknessModeSelect.addEventListener('change', () => {
 });
 
 colorModeSelect.addEventListener('change', () => {
-  colorMode = colorModeSelect.value as ColorMode;
-  tree2d.setColorMode(colorMode);
-  confidenceLegend.classList.toggle('hidden', colorMode !== 'confidence');
-  if (fractalEngine) {
-    if (colorMode === 'confidence' && fractalData && !fractalData.hasConfidences()) {
-      showToast('No confidence scores in this dataset — try All Mammals (VertLife Molecular)');
-    }
-    fractalEngine.setColorMode(colorMode);
-  } else {
-    if (currentRootClade && colorMode === 'confidence' && !hasConfidences(currentRootClade)) {
-      showToast('This dataset has no bootstrap values — try Tree of Life');
-    }
-    rebuildPrimaryTree();
-  }
+  applyColorMode(colorModeSelect.value as ColorMode, true);
   syncUrl();
 });
+
+phyloToggleMossBtn.addEventListener('click', () => {
+  const next: ColorMode = colorMode === 'moss' ? 'bark' : 'moss';
+  applyColorMode(next, true);
+  syncPhylogenomicToggleUI();
+  syncUrl();
+});
+
+phyloToggleReticsBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  const cur = fractalEngine.getPhylogenomicSettings();
+  fractalEngine.setPhylogenomicSettings({ showReticulations: !cur.showReticulations });
+  syncPhylogenomicToggleUI();
+});
+
+phyloToggleWgdBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  const cur = fractalEngine.getPhylogenomicSettings();
+  fractalEngine.setPhylogenomicSettings({ showWgd: !cur.showWgd });
+  syncPhylogenomicToggleUI();
+});
+
+phyloToggleGhostsBtn.addEventListener('click', () => {
+  if (!fractalEngine) return;
+  const cur = fractalEngine.getPhylogenomicSettings();
+  fractalEngine.setPhylogenomicSettings({ showGhostTrees: !cur.showGhostTrees });
+  syncPhylogenomicToggleUI();
+});
+
+for (const btn of phyloFilterBtns) {
+  btn.addEventListener('click', () => {
+    if (!fractalEngine) return;
+    const filter = (btn.dataset.reticFilter ?? 'all') as ReticulationFilter;
+    fractalEngine.setPhylogenomicSettings({
+      showReticulations: true,
+      reticulationFilter: filter,
+    });
+    syncPhylogenomicToggleUI();
+  });
+}
 
 labelModeSelect.addEventListener('change', () => {
   labelMode = labelModeSelect.value as LabelMode;

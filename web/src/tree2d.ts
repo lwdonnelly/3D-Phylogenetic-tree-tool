@@ -2,6 +2,7 @@ import { FractalMrcaResult, FractalTreeData } from './fractalData';
 import { Clade, countLeaves, MrcaResult } from './phylo';
 import { ColorMode, LengthMode } from './treeBuilder';
 import { formatMa, GEOLOGICAL_PERIODS, getGeologicalPeriod } from './geology';
+import { confidenceToMossHex, RETICULATION_HEX } from './phylogenomics';
 
 export type Tree2DLayout = 'phylogram' | 'radial';
 
@@ -207,7 +208,12 @@ export class Tree2DView {
     this.fractalFocusId = focusId;
     this.manuallyExpanded.clear();
     this.manuallyCollapsed.clear();
-    this.autoDepth = data && data.speciesCount <= 200 ? 12 : 5;
+    this.autoDepth =
+      data && data.hasPhylogenomics() && data.nodeCount <= 350
+        ? Math.min(30, data.maxDepth + 1)
+        : data && data.speciesCount <= 200
+          ? 12
+          : 5;
     this.rebuildLayout();
     if (this.active) {
       this.fitToView();
@@ -645,6 +651,9 @@ export class Tree2DView {
     if (this.colorMode === 'confidence') {
       return { stroke: getConfidenceColor(node.confidence), width: 2.1 };
     }
+    if (this.colorMode === 'moss') {
+      return { stroke: confidenceToMossHex(node.confidence), width: 2.3 };
+    }
     if (this.colorMode === 'clade') {
       return { stroke: node.colorHex, width: 2.0 };
     }
@@ -715,6 +724,38 @@ export class Tree2DView {
     };
     drawEdges(this.layoutRoot);
 
+    // 2b. Draw 2D Phylogenomic Reticulation Arcs (ERVs, Endosymbiosis, Introgression & HGT)
+    if (this.fractalData && this.fractalData.reticulations.length > 0) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      for (const r of this.fractalData.reticulations) {
+        const fromNode = this.layoutNodes.get(r.from);
+        const toNode = this.layoutNodes.get(r.to);
+        if (!fromNode || !toNode) continue;
+        const a = this.worldToScreen(fromNode.x, fromNode.y);
+        const b = this.worldToScreen(toNode.x, toNode.y);
+        const midX = (a.sx + b.sx) * 0.5;
+        const midY = (a.sy + b.sy) * 0.5;
+        const dx = b.sx - a.sx;
+        const dy = b.sy - a.sy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4) continue;
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const bow = Math.min(95, dist * 0.24);
+        const isSel =
+          this.selectedId !== null && (r.from === this.selectedId || r.to === this.selectedId);
+        ctx.strokeStyle = RETICULATION_HEX[r.kind] ?? '#e879f9';
+        ctx.globalAlpha = isSel ? 0.92 : 0.44;
+        ctx.lineWidth = isSel ? 2.6 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.quadraticCurveTo(midX + nx * bow, midY + ny * bow, b.sx, b.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 3. Draw nodes, collapsed clade badges, and decluttered labels
     interface LabelCand {
       node: LayoutNode;
@@ -766,7 +807,9 @@ export class Tree2DView {
                 ? '#4ade80'
                 : this.colorMode === 'confidence'
                   ? getConfidenceColor(node.confidence)
-                  : node.colorHex;
+                  : this.colorMode === 'moss'
+                    ? confidenceToMossHex(node.confidence)
+                    : node.colorHex;
           ctx.beginPath();
           ctx.arc(sx, sy, r, 0, Math.PI * 2);
           ctx.fill();
@@ -776,6 +819,12 @@ export class Tree2DView {
             ctx.lineWidth = 2.2;
             ctx.beginPath();
             ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (this.fractalData && this.fractalData.getWgdIndexForNode(node.id) !== null) {
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 4.0, 0, Math.PI * 2);
             ctx.stroke();
           }
 

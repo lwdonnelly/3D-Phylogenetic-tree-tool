@@ -777,6 +777,22 @@ export class FractalTreeEngine {
     return this.zoomScale;
   }
 
+  /**
+   * Returns the exact current world-space offset and scale of the true tree base (0, 0, 0)
+   * after all active fractal rebases, so the meadow ground and root scenery stay locked
+   * seamlessly underneath the trunk instead of popping out on shallow rebases.
+   */
+  public getRootWorldTransform(): { offset: THREE.Vector3; scale: number } {
+    let cumScale = 1.0;
+    const cumOffset = new THREE.Vector3(0, 0, 0);
+    for (let i = this.rebaseStack.length - 1; i >= 0; i--) {
+      const rec = this.rebaseStack[i];
+      cumScale *= rec.scaleFactor;
+      cumOffset.addScaledVector(rec.childStartInParent, -cumScale);
+    }
+    return { offset: cumOffset, scale: cumScale };
+  }
+
   public isDiving(): boolean {
     return this.diveQueue !== null;
   }

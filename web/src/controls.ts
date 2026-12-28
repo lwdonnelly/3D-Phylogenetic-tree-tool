@@ -14,6 +14,7 @@ export interface CameraRigActions {
   onHoverAtNdc: (ndc: THREE.Vector2 | null, clientX: number, clientY: number) => void;
   onZoomTargetAtNdc?: (ndc: THREE.Vector2) => THREE.Vector3 | null;
   getFlySpeedScale?: () => number;
+  getMinGroundY?: (x: number, z: number) => number | null;
   onManualInput?: () => void;
   onRegenerate: () => void;
   onPlantSubtree: () => void;
@@ -589,8 +590,13 @@ export class CameraRig {
       if (this.keys.up) this.camera.position.y += step;
       if (this.keys.down) this.camera.position.y -= step;
 
-      // Keep camera slightly above ground
-      if (this.camera.position.y < 2) this.camera.position.y = 2;
+      // Keep dragonfly & camera cleanly above the actual undulating meadow terrain surface
+      const floorY = this.actions.getMinGroundY
+        ? this.actions.getMinGroundY(this.camera.position.x, this.camera.position.z)
+        : 2;
+      if (floorY !== null && this.camera.position.y < floorY) {
+        this.camera.position.y = floorY;
+      }
 
       // Live crosshair hover picking when pointer-locked (throttled to ~20 Hz)
       if (this.pointerLock.isLocked) {

@@ -2304,6 +2304,10 @@ const cameraRig = new CameraRig(camera, canvas, {
     const nearest = fractalEngine.getNearestDistance(camera.position);
     return THREE.MathUtils.clamp(nearest / 70, 0.30, 1.55);
   },
+  getMinGroundY: (x, z) => {
+    const gy = environment.getWorldGroundHeight(x, z);
+    return gy !== null ? gy + 3.4 : null;
+  },
   onHoverAtNdc: (ndc, clientX, clientY) => {
     if (!ndc) {
       clearHover();
@@ -2425,9 +2429,17 @@ function updateFractalHud(status: FractalStatus): void {
     updateGeoEraBadge(status.focusAgeMa);
   }
 
-  // Smoothly hide ground terrain when zoomed deep inside the fractal canopy
+  // Keep the meadow ground & root scenery locked to the true tree base through shallow rebases;
+  // only hide once zoomed far up into the deep fractal canopy where the ground is miles below.
   const atRoot = status.zoomDepth === 0;
-  environment.terrain.visible = atRoot;
+  if (fractalEngine) {
+    const rootTf = fractalEngine.getRootWorldTransform();
+    const showGround = rootTf.scale <= 14 && rootTf.offset.length() <= 4000;
+    environment.setGroundTransform(rootTf.offset, rootTf.scale, showGround);
+    environment.setMeadowPropsVisible(showGround);
+  } else {
+    environment.resetGroundTransform();
+  }
   cameraRig.setFreeOrbitPolar(!atRoot);
 
   // Render clickable ancestor breadcrumbs
@@ -3170,7 +3182,7 @@ function clearFractalEngine(): void {
   selectedFractalId = null;
   hoveredFractalId = null;
   fractalBarEl.classList.add('hidden');
-  environment.terrain.visible = true;
+  environment.resetGroundTransform();
   cameraRig.setFreeOrbitPolar(false);
 }
 
@@ -5110,9 +5122,8 @@ function animate(): void {
       lastLiveBranchCount = liveCount;
       fractalLiveBadge.textContent = `${liveCount} live branches`;
     }
-    environment.setMeadowPropsVisible(fractalEngine.getZoomDepth() === 0);
   } else {
-    environment.setMeadowPropsVisible(true);
+    environment.resetGroundTransform();
     const priorityIds = new Set<number>();
     if (selectedClade) priorityIds.add(selectedClade.id);
     if (hoveredClade) priorityIds.add(hoveredClade.id);

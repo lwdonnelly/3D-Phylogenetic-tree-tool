@@ -166,8 +166,11 @@ export class EnvironmentController {
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly fog: THREE.FogExp2;
   public readonly terrain: THREE.Mesh;
+  private readonly groundGroup = new THREE.Group();
   private readonly meadowPropsGroup = new THREE.Group();
   private readonly meadowWindUniform = { value: 0 };
+  private readonly groundOffset = new THREE.Vector3(0, 0, 0);
+  private groundScale = 1.0;
   private hasHdriEnvironment = false;
   private meadowPropsVisible = true;
 
@@ -297,25 +300,25 @@ export class EnvironmentController {
       metalness: 0.0,
       envMapIntensity: 0.38,
     });
-    terrainMat.customProgramCacheKey = () => 'anti-tile-meadow-v1';
+    terrainMat.customProgramCacheKey = () => 'anti-tile-meadow-v2';
     terrainMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-varying vec3 vTerrainWorldPos;`,
+varying vec3 vTerrainLocalPos;`,
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+vTerrainLocalPos = transformed;`,
         );
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
-varying vec3 vTerrainWorldPos;
+varying vec3 vTerrainLocalPos;
 float tHash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -334,7 +337,7 @@ float terrainNoise(vec2 p) {
         )
         .replace(
           '#include <map_fragment>',
-          `vec2 tWPos = vTerrainWorldPos.xz;
+          `vec2 tWPos = vTerrainLocalPos.xz;
 vec2 tUvA = tWPos * 0.0115;
 vec2 tUvB = mat2(0.809, -0.588, 0.588, 0.809) * tWPos * 0.0047 + vec2(7.13, 3.41);
 vec2 tUvC = mat2(-0.422, -0.906, 0.906, -0.422) * tWPos * 0.0021 + vec2(1.91, 9.27);
@@ -365,11 +368,13 @@ float tDistFade = smoothstep(140.0, 760.0, length(vViewPosition));
     };
     this.terrain = new THREE.Mesh(terrainGeo, terrainMat);
     this.terrain.receiveShadow = true;
-    scene.add(this.terrain);
+    this.terrain.frustumCulled = false;
+    this.groundGroup.add(this.terrain);
 
     // Lightweight instanced Poly Haven rock boulders + meadow grass/fern tufts around the clearing
     this.buildMeadowProps(loadPbrTex);
-    scene.add(this.meadowPropsGroup);
+    this.groundGroup.add(this.meadowPropsGroup);
+    scene.add(this.groundGroup);
 
     // Non-blocking 1K Poly Haven HDRI (Lilienstein meadow) for soft ambient sky + grass bounce IBL
     if (renderer) {
@@ -535,6 +540,34 @@ transformed.z += cos(uDriftTime * 0.30 + aPhase * 1.3) * 6.5;`,
     if (this.meadowPropsVisible === visible) return;
     this.meadowPropsVisible = visible;
     this.meadowPropsGroup.visible = visible;
+  }
+
+  public setGroundTransform(offset: THREE.Vector3, scale: number, visible: boolean): void {
+    this.groundGroup.visible = visible;
+    this.terrain.visible = visible;
+    if (!visible) return;
+    this.groundOffset.copy(offset);
+    this.groundScale = scale;
+    this.groundGroup.position.copy(offset);
+    this.groundGroup.scale.setScalar(scale);
+  }
+
+  public resetGroundTransform(): void {
+    this.groundOffset.set(0, 0, 0);
+    this.groundScale = 1.0;
+    this.groundGroup.position.set(0, 0, 0);
+    this.groundGroup.scale.setScalar(1.0);
+    this.groundGroup.visible = true;
+    this.terrain.visible = true;
+    this.setMeadowPropsVisible(true);
+  }
+
+  public getWorldGroundHeight(worldX: number, worldZ: number): number | null {
+    if (!this.groundGroup.visible || !this.terrain.visible) return null;
+    const invScale = 1.0 / Math.max(0.0001, this.groundScale);
+    const lx = (worldX - this.groundOffset.x) * invScale;
+    const lz = (worldZ - this.groundOffset.z) * invScale;
+    return this.groundOffset.y + getTerrainHeight(lx, lz) * this.groundScale;
   }
 
   private buildMeadowProps(

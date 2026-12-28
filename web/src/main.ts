@@ -549,12 +549,12 @@ function makeBarkHighlightMaterial(
 const barkMaterial = new THREE.MeshStandardMaterial({
   map: barkAlbedo,
   normalMap: barkNormal,
-  normalScale: new THREE.Vector2(1.75, 1.75),
+  normalScale: new THREE.Vector2(1.5, 1.5),
   roughnessMap: barkRoughness,
-  color: 0xd8ccc2,
+  color: 0xffffff,
   roughness: 0.94,
   metalness: 0.01,
-  envMapIntensity: 0.42,
+  envMapIntensity: 0.55,
 });
 
 const selectedMat = makeBarkHighlightMaterial(0xffe082, 0xf59e0b, 0.50);

@@ -1,5 +1,219 @@
 import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
 
+const NON_BIOLOGICAL_UNITS = new Set([
+  'words',
+  'languages',
+  'scripts',
+  'breeds',
+  'strains',
+  'cultivars',
+]);
+
+/**
+ * Curated set of well-known extinct species & exclusively extinct genera so
+ * extant-heavy trees (Vertebrates, Mammals, Open Tree) still render iconic
+ * extinct species (Woolly Mammoth, Dodo, Thylacine, Passenger Pigeon, etc.)
+ * with autumn foliage even when their tip age is 0.0 Ma.
+ */
+const KNOWN_EXTINCT_SPECIES = new Set([
+  'mammuthus primigenius',
+  'mammuthus columbi',
+  'mammuthus exilis',
+  'homo neanderthalensis',
+  'homo erectus',
+  'homo habilis',
+  'homo heidelbergensis',
+  'homo floresiensis',
+  'homo naledi',
+  'homo antecessor',
+  'homo ergaster',
+  'homo rudolfensis',
+  'homo luzonensis',
+  'homo denisova',
+  'raphus cucullatus',
+  'pezophaps solitaria',
+  'thylacinus cynocephalus',
+  'hydrodamalis gigas',
+  'ectopistes migratorius',
+  'pinguinus impennis',
+  'conuropsis carolinensis',
+  'camptorhynchus labradorius',
+  'campephilus principalis',
+  'equus quagga',
+  'bos primigenius',
+  'canis dirus',
+  'aenocyon dirus',
+  'panthera atrox',
+  'panthera spelaea',
+  'ursus spelaeus',
+  'smilodon fatalis',
+  'smilodon populator',
+  'homotherium serum',
+  'dinornis robustus',
+  'dinornis novaezealandiae',
+  'aepyornis maximus',
+  'hieraaetus moorei',
+  'harpagornis moorei',
+  'megaloceros giganteus',
+  'coelodonta antiquitatis',
+  'elasmotherium sibiricum',
+  'megatherium americanum',
+  'glyptodon clavipes',
+  'doedicurus clavicaudatus',
+  'diprotodon optatum',
+  'thylacoleo carnifex',
+  'procoptodon goliah',
+  'paraceratherium transouralicum',
+  'mammut americanum',
+  'palaeoloxodon namadicus',
+  'palaeoloxodon antiquus',
+  'stegodon ganesa',
+  'stephanorhinus kirchbergensis',
+  'stephanorhinus hemitoechus',
+  'toxodon platensis',
+  'macrauchenia patachonica',
+  'arctodus simus',
+  'arctotherium angustidens',
+  'castoroides ohioensis',
+  'neomonachus tropicalis',
+  'monachus tropicalis',
+  'zalophus japonicus',
+  'dusicyon australis',
+  'hippotragus leucophaeus',
+  'alcelaphus buselaphus buselaphus',
+  'gazella bilkis',
+  'bubalus cebuensis',
+  'myotragus balearicus',
+  'nesophontes edithae',
+  'solenodon marcanoi',
+  'xerces blue',
+  'glaucopsyche xerces',
+  'incilius periglenes',
+  'bufo periglenes',
+  'rheobatrachus silus',
+  'atelopus zeteki',
+  'cheilinus undulatus',
+  'chelonoidis abingdonii',
+  'chelonoidis niger',
+  'meiolania platyceps',
+  'varanus priscus',
+  'megalania prisca',
+  'titanoboa cerrejonensis',
+  'otodus megalodon',
+  'carcharocles megalodon',
+  'lipotes vexillifer',
+]);
+
+const KNOWN_EXTINCT_GENERA = new Set([
+  'mammuthus',
+  'mammut',
+  'smilodon',
+  'homotherium',
+  'thylacinus',
+  'thylacoleo',
+  'raphus',
+  'pezophaps',
+  'hydrodamalis',
+  'ectopistes',
+  'pinguinus',
+  'dinornis',
+  'aepyornis',
+  'megaloceros',
+  'coelodonta',
+  'elasmotherium',
+  'megatherium',
+  'mylodon',
+  'glyptodon',
+  'doedicurus',
+  'diprotodon',
+  'procoptodon',
+  'paraceratherium',
+  'palaeoloxodon',
+  'deinotherium',
+  'gomphotherium',
+  'australopithecus',
+  'paranthropus',
+  'ardipithecus',
+  'sahelanthropus',
+  'orrorin',
+  'kenyanthropus',
+  'proconsul',
+  'sivapithecus',
+  'gigantopithecus',
+  'archaeopteryx',
+  'tyrannosaurus',
+  'triceratops',
+  'velociraptor',
+  'stegosaurus',
+  'brachiosaurus',
+  'diplodocus',
+  'allosaurus',
+  'spinosaurus',
+  'ankylosaurus',
+  'pteranodon',
+  'quetzalcoatlus',
+  'dimorphodon',
+  'basilosaurus',
+  'dorudon',
+  'pakicetus',
+  'ambulocetus',
+  'andrewsarchus',
+  'entelodon',
+  'daeodon',
+  'hyaenodon',
+  'indricotherium',
+  'chalicotherium',
+  'toxodon',
+  'macrauchenia',
+  'phorusrhacos',
+  'kelenken',
+  'titanis',
+  'gastornis',
+  'dromornis',
+  'geniornis',
+  'sylviornis',
+  'arctodus',
+  'arctotherium',
+  'castoroides',
+  'titanoboa',
+  'meiolania',
+  'archelon',
+  'mosasaurus',
+  'plesiosaurus',
+  'ichthyosaurus',
+  'dunkleosteus',
+  'tiktaalik',
+  'anomalocaris',
+  'hallucigenia',
+  'trilobita',
+]);
+
+function isExtinctTaxonMetadata(
+  name: string,
+  gloss: string | null,
+  ageMa: number | null,
+  isBiological: boolean,
+  unitLabel: string,
+  hasRealDates: boolean,
+  distanceUnit: DistanceUnit,
+): boolean {
+  if (!isBiological) return false;
+  if (unitLabel === 'genera') return true;
+  if (hasRealDates && distanceUnit === 'ma' && ageMa !== null && ageMa > 0.005) {
+    return true;
+  }
+  if (gloss && /\bextinct\b/i.test(gloss)) return true;
+  if (name.length > 0) {
+    const low = name.trim().toLowerCase();
+    if (low.includes('†')) return true;
+    if (KNOWN_EXTINCT_SPECIES.has(low)) return true;
+    const spaceIdx = low.indexOf(' ');
+    const genus = spaceIdx > 0 ? low.slice(0, spaceIdx) : low;
+    if (KNOWN_EXTINCT_GENERA.has(genus)) return true;
+  }
+  return false;
+}
+
 export type DistanceUnit = 'ma' | 'compression' | 'none';
 
 export interface RawFractalDataset {
@@ -79,6 +293,8 @@ export class FractalTreeData {
   public readonly commonNames: string[] | null;
   public readonly medianBranchMa: number;
   public readonly depths: Uint16Array | number[];
+  public readonly extinctFractions: Float32Array | number[];
+  public readonly isBiological: boolean;
   public maxDepth: number;
 
   // CSR children index (used for static datasets)
@@ -116,6 +332,7 @@ export class FractalTreeData {
     this.unitSingular = singularMap[this.unitLabel] ?? 'species';
     this.distanceUnit = raw.distanceUnit ?? (raw.ageMa ? 'ma' : 'none');
     this.hasRealDates = Boolean(raw.hasRealDates);
+    this.isBiological = !NON_BIOLOGICAL_UNITS.has(this.unitLabel);
     this.speciesCount = raw.speciesCount;
     this.nodeCount = raw.nodeCount;
     this.palette = raw.palette;
@@ -243,6 +460,106 @@ export class FractalTreeData {
       this.lowerCommonAliases = null;
       this.commonNamedIndices = [];
     }
+
+    // Compute per-node fraction of extinct descendant leaves (0 = living green, 1 = extinct autumn)
+    if (this.isStreaming) {
+      const fracs = new Array<number>(n).fill(0);
+      if (this.isBiological) {
+        const extCount = new Float64Array(n);
+        const totCount = new Float64Array(n);
+        const order = new Array<number>(n);
+        for (let i = 0; i < n; i++) order[i] = i;
+        order.sort((a, b) => this.depths[b] - this.depths[a]);
+        for (let k = 0; k < n; k++) {
+          const i = order[k];
+          const cLen = this.dynChildren![i].length;
+          if (cLen === 0) {
+            const ext = isExtinctTaxonMetadata(
+              this.names[i],
+              this.glosses ? this.glosses[i] : null,
+              this.ageMa ? this.ageMa[i] : null,
+              this.isBiological,
+              this.unitLabel,
+              this.hasRealDates,
+              this.distanceUnit,
+            );
+            extCount[i] = ext ? 1 : 0;
+            totCount[i] = 1;
+            fracs[i] = ext ? 1 : 0;
+          } else {
+            let eSum = 0;
+            let tSum = 0;
+            const ch = this.dynChildren![i];
+            for (let c = 0; c < cLen; c++) {
+              eSum += extCount[ch[c]];
+              tSum += totCount[ch[c]];
+            }
+            extCount[i] = eSum;
+            totCount[i] = tSum;
+            fracs[i] = tSum > 0 ? eSum / tSum : 0;
+          }
+        }
+      }
+      this.extinctFractions = fracs;
+    } else {
+      const fracs = new Float32Array(n);
+      if (this.isBiological) {
+        if (this.unitLabel === 'genera') {
+          fracs.fill(1);
+        } else {
+          // O(N) depth-bucket bottom-up accumulation (safe for 80,000+ nodes without recursion)
+          const bucketCounts = new Int32Array(this.maxDepth + 1);
+          for (let i = 0; i < n; i++) bucketCounts[this.depths[i]]++;
+          const bucketStart = new Int32Array(this.maxDepth + 2);
+          for (let d = 0; d <= this.maxDepth; d++) {
+            bucketStart[d + 1] = bucketStart[d] + bucketCounts[d];
+          }
+          const byDepth = new Int32Array(n);
+          const cursor = new Int32Array(bucketStart.subarray(0, this.maxDepth + 1));
+          for (let i = 0; i < n; i++) {
+            byDepth[cursor[this.depths[i]]++] = i;
+          }
+
+          const extCount = new Int32Array(n);
+          const totCount = new Int32Array(n);
+          for (let d = this.maxDepth; d >= 0; d--) {
+            const bStart = bucketStart[d];
+            const bEnd = bucketStart[d + 1];
+            for (let k = bStart; k < bEnd; k++) {
+              const i = byDepth[k];
+              const cStart = this.childStart![i];
+              const cEnd = this.childStart![i + 1];
+              if (cStart === cEnd) {
+                const ext = isExtinctTaxonMetadata(
+                  this.names[i],
+                  this.glosses ? this.glosses[i] : null,
+                  this.ageMa ? this.ageMa[i] : null,
+                  this.isBiological,
+                  this.unitLabel,
+                  this.hasRealDates,
+                  this.distanceUnit,
+                );
+                extCount[i] = ext ? 1 : 0;
+                totCount[i] = 1;
+                fracs[i] = ext ? 1 : 0;
+              } else {
+                let eSum = 0;
+                let tSum = 0;
+                for (let c = cStart; c < cEnd; c++) {
+                  const cid = this.childIds![c];
+                  eSum += extCount[cid];
+                  tSum += totCount[cid];
+                }
+                extCount[i] = eSum;
+                totCount[i] = tSum;
+                fracs[i] = tSum > 0 ? eSum / tSum : 0;
+              }
+            }
+          }
+        }
+      }
+      this.extinctFractions = fracs;
+    }
   }
 
   public getChildCount(id: number): number {
@@ -306,6 +623,16 @@ export class FractalTreeData {
     const depth = spec.parentId >= 0 ? this.depths[spec.parentId] + 1 : 0;
     (this.depths as number[]).push(depth);
     if (depth > this.maxDepth) this.maxDepth = depth;
+    const isExt = isExtinctTaxonMetadata(
+      spec.name,
+      spec.gloss || null,
+      spec.ageMa,
+      this.isBiological,
+      this.unitLabel,
+      this.hasRealDates,
+      this.distanceUnit,
+    );
+    (this.extinctFractions as number[]).push(isExt ? 1 : 0);
 
     if (spec.parentId >= 0 && this.dynChildren[spec.parentId]) {
       this.dynChildren[spec.parentId].push(id);
@@ -351,6 +678,15 @@ export class FractalTreeData {
 
   public getColorHex(id: number): string {
     return this.palette[this.colors[id]] ?? '#4ade80';
+  }
+
+  public getExtinctFraction(id: number): number {
+    if (id < 0 || id >= this.extinctFractions.length) return 0;
+    return this.extinctFractions[id] ?? 0;
+  }
+
+  public isExtinctNode(id: number): boolean {
+    return this.getExtinctFraction(id) >= 0.999;
   }
 
   public getNearestNamedAncestor(id: number): number {

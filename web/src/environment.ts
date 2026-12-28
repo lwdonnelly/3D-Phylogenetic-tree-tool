@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { getClusterGeometry, getLeafClusterTexture } from './foliage';
+import { SeededRng } from './rng';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDirection;
@@ -163,6 +166,10 @@ export class EnvironmentController {
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly fog: THREE.FogExp2;
   public readonly terrain: THREE.Mesh;
+  private readonly meadowPropsGroup = new THREE.Group();
+  private readonly meadowWindUniform = { value: 0 };
+  private hasHdriEnvironment = false;
+  private meadowPropsVisible = true;
 
   private readonly skyUniforms: {
     uTopColor: { value: THREE.Color };
@@ -180,7 +187,10 @@ export class EnvironmentController {
 
   private timeOfDay = 14.5;
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(
+    private readonly scene: THREE.Scene,
+    renderer?: THREE.WebGLRenderer,
+  ) {
     this.fog = new THREE.FogExp2(0x93c5fd, 0.00048);
     scene.fog = this.fog;
 
@@ -230,9 +240,10 @@ export class EnvironmentController {
 
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(posAttr.count * 3);
-    const lowCol = new THREE.Color(0x23472e);
-    const midCol = new THREE.Color(0x31603c);
-    const highCol = new THREE.Color(0x4c7c4a);
+    // Lightened organic elevation tint that modulates the Poly Haven 1K meadow grass PBR texture
+    const lowCol = new THREE.Color(0x90ad82);
+    const midCol = new THREE.Color(0xb2cb9a);
+    const highCol = new THREE.Color(0xcfdfba);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -247,8 +258,11 @@ export class EnvironmentController {
       } else {
         tmpCol.copy(midCol).lerp(highCol, (hNorm - 0.5) * 2);
       }
-      // Subtle organic patch variation
-      const patch = 0.92 + 0.16 * (0.5 + 0.5 * Math.sin(x * 0.02) * Math.cos(z * 0.02));
+      // Broad organic meadow variation masks repeating tiles across the hills
+      const patch =
+        0.88 +
+        0.16 * (0.5 + 0.5 * Math.sin(x * 0.017) * Math.cos(z * 0.019)) +
+        0.08 * (0.5 + 0.5 * Math.cos((x - z) * 0.008));
       colors[i * 3] = tmpCol.r * patch;
       colors[i * 3 + 1] = tmpCol.g * patch;
       colors[i * 3 + 2] = tmpCol.b * patch;
@@ -257,14 +271,44 @@ export class EnvironmentController {
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
+    const texLoader = new THREE.TextureLoader();
+    const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+    const loadPbrTex = (url: string, isColor: boolean, repeat: number): THREE.Texture => {
+      const t = texLoader.load(url);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(repeat, repeat);
+      t.anisotropy = maxAniso;
+      if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+
+    const groundAlbedo = loadPbrTex('/textures/ground_albedo.jpg', true, 72);
+    const groundNormal = loadPbrTex('/textures/ground_normal.jpg', false, 72);
+    const groundRoughness = loadPbrTex('/textures/ground_roughness.jpg', false, 72);
+
     const terrainMat = new THREE.MeshStandardMaterial({
+      map: groundAlbedo,
+      normalMap: groundNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: groundRoughness,
       vertexColors: true,
       roughness: 0.96,
       metalness: 0.0,
+      envMapIntensity: 0.42,
     });
     this.terrain = new THREE.Mesh(terrainGeo, terrainMat);
     this.terrain.receiveShadow = true;
     scene.add(this.terrain);
+
+    // Lightweight instanced Poly Haven rock boulders + meadow grass/fern tufts around the clearing
+    this.buildMeadowProps(loadPbrTex);
+    scene.add(this.meadowPropsGroup);
+
+    // Non-blocking 1K Poly Haven HDRI (Lilienstein meadow) for soft ambient sky + grass bounce IBL
+    if (renderer) {
+      this.loadHdriEnvironment(renderer);
+    }
 
     // Drifting pollen / firefly particles (animated purely in GPU vertex shader: 0 CPU work/frame!)
     const count = this.totalParticles;
@@ -381,6 +425,10 @@ transformed.z += cos(uDriftTime * 0.30 + aPhase * 1.3) * 6.5;`,
     this.fog.color.copy(horizonCol);
     this.fog.density = THREE.MathUtils.lerp(k0.fogDensity, k1.fogDensity, t);
     this.scene.background = horizonCol;
+    if (this.hasHdriEnvironment) {
+      const dayFactor = THREE.MathUtils.clamp(elevation * 1.15, 0, 1);
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(0.14, 0.56, dayFactor);
+    }
 
     // Warm sunlit pollen by day, glowing golden fireflies at dusk/night
     if (this.timeOfDay > 18.2 || this.timeOfDay < 6.5) {
@@ -417,7 +465,198 @@ transformed.z += cos(uDriftTime * 0.30 + aPhase * 1.3) * 6.5;`,
     this.particles.visible = drawCount > 0;
   }
 
+  public setMeadowPropsVisible(visible: boolean): void {
+    if (this.meadowPropsVisible === visible) return;
+    this.meadowPropsVisible = visible;
+    this.meadowPropsGroup.visible = visible;
+  }
+
+  private buildMeadowProps(
+    loadPbrTex: (url: string, isColor: boolean, repeat: number) => THREE.Texture,
+  ): void {
+    const rng = new SeededRng(42071);
+
+    // 1. Sculpted low-poly mossy boulders (1 InstancedMesh draw call, Poly Haven 1K rock PBR)
+    const rockGeo = new THREE.IcosahedronGeometry(1, 2);
+    const rPos = rockGeo.attributes.position as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < rPos.count; i++) {
+      v.fromBufferAttribute(rPos, i);
+      const n1 = Math.sin(v.x * 3.1 + v.z * 2.3) * 0.14;
+      const n2 = Math.cos(v.y * 4.2 - v.x * 2.7) * 0.11;
+      const n3 = Math.sin(v.z * 5.3 + v.y * 1.9) * 0.07;
+      const scale = 1.0 + n1 + n2 + n3;
+      v.multiplyScalar(scale);
+      // Flatten underside so boulders sit naturally embedded in the meadow soil
+      if (v.y < -0.15) v.y = -0.15 + (v.y + 0.15) * 0.45;
+      rPos.setXYZ(i, v.x, v.y, v.z);
+    }
+    rockGeo.computeVertexNormals();
+
+    const rockMat = new THREE.MeshStandardMaterial({
+      map: loadPbrTex('/textures/rock_albedo.jpg', true, 2),
+      normalMap: loadPbrTex('/textures/rock_normal.jpg', false, 2),
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: loadPbrTex('/textures/rock_roughness.jpg', false, 2),
+      roughness: 0.92,
+      metalness: 0.02,
+      envMapIntensity: 0.55,
+    });
+
+    const rockCount = 28;
+    const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    rockMesh.castShadow = false;
+    rockMesh.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const rockColor = new THREE.Color();
+    const rockAnchors: Array<{ x: number; z: number; r: number }> = [];
+
+    for (let i = 0; i < rockCount; i++) {
+      // Distribute in natural rings outside the main tree trunk root flare
+      const angle = (i / rockCount) * Math.PI * 2 + rng.range(-0.22, 0.22);
+      const dist = i < 10 ? rng.range(24, 62) : rng.range(64, 195);
+      const x = Math.cos(angle) * dist;
+      const z = Math.sin(angle) * dist;
+      const y = getTerrainHeight(x, z);
+      const sx = rng.range(2.2, 6.4);
+      const sy = sx * rng.range(0.45, 0.78);
+      const sz = sx * rng.range(0.75, 1.25);
+
+      dummy.position.set(x, y + sy * 0.18, z);
+      dummy.rotation.set(rng.range(-0.18, 0.18), rng.range(0, Math.PI * 2), rng.range(-0.18, 0.18));
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      rockMesh.setMatrixAt(i, dummy.matrix);
+
+      // Subtle weathered grey-tan / mossy variation
+      rockColor.setHex(i % 3 === 0 ? 0x9aa88c : 0xb8b2a6).multiplyScalar(rng.range(0.84, 1.06));
+      rockMesh.setColorAt(i, rockColor);
+      rockAnchors.push({ x, z, r: Math.max(sx, sz) });
+    }
+    rockMesh.instanceMatrix.needsUpdate = true;
+    if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+    rockMesh.computeBoundingSphere();
+    this.meadowPropsGroup.add(rockMesh);
+
+    // 2. Instanced meadow fern & grass tufts nestled around rocks & root clearing (1 draw call)
+    // Clone cluster geometry with upward meadow-aligned normals + subtle double-sided ambient lighting
+    // so tufts blend smoothly into the meadow from every camera angle with zero black back-faces!
+    const tuftGeo = getClusterGeometry().clone();
+    const tNorm = tuftGeo.attributes.normal as THREE.BufferAttribute;
+    for (let i = 0; i < tNorm.count; i++) {
+      tNorm.setXYZ(i, 0, 1, 0);
+    }
+    tNorm.needsUpdate = true;
+
+    const tuftMat = new THREE.MeshStandardMaterial({
+      map: getLeafClusterTexture(),
+      alphaTest: 0.34,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.55,
+    });
+    // Keep upward normals consistent on both front & back faces of crossed grass blades
+    tuftMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = this.meadowWindUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uWindTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vec3 wOrig = instanceMatrix[3].xyz;
+#else
+  vec3 wOrig = modelMatrix[3].xyz;
+#endif
+float wPhase = dot(wOrig, vec3(0.08, 0.05, 0.09));
+float tipW = max(0.0, transformed.y);
+transformed.x += sin(uWindTime * 1.25 + wPhase) * 0.14 * tipW;
+transformed.z += cos(uWindTime * 0.95 + wPhase * 1.3) * 0.10 * tipW;`,
+        );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+normal = normalize( vNormal );`,
+      );
+    };
+    tuftMat.customProgramCacheKey = () => 'meadow-grass-tuft-v1';
+
+    const tuftCount = 110;
+    const tuftMesh = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
+    tuftMesh.castShadow = false;
+    tuftMesh.receiveShadow = true;
+
+    const grassA = new THREE.Color(0x5a7d3d);
+    const grassB = new THREE.Color(0x7e9e4c);
+    const tuftColor = new THREE.Color();
+
+    for (let i = 0; i < tuftCount; i++) {
+      let x: number;
+      let z: number;
+      if (i < 56) {
+        // Cluster tufts organically around boulders
+        const anchor = rockAnchors[i % rockAnchors.length];
+        const a = rng.range(0, Math.PI * 2);
+        const d = anchor.r * rng.range(0.85, 1.8);
+        x = anchor.x + Math.cos(a) * d;
+        z = anchor.z + Math.sin(a) * d;
+      } else {
+        // Scatter across the sunlit meadow clearing
+        const a = rng.range(0, Math.PI * 2);
+        const d = rng.range(18, 175);
+        x = Math.cos(a) * d;
+        z = Math.sin(a) * d;
+      }
+      const y = getTerrainHeight(x, z);
+      const s = rng.range(2.2, 4.6);
+      dummy.position.set(x, y - 0.18, z);
+      dummy.rotation.set(rng.range(-0.1, 0.1), rng.range(0, Math.PI * 2), rng.range(-0.1, 0.1));
+      dummy.scale.set(s * rng.range(1.0, 1.45), s * rng.range(0.6, 0.95), s * rng.range(1.0, 1.45));
+      dummy.updateMatrix();
+      tuftMesh.setMatrixAt(i, dummy.matrix);
+
+      tuftColor.copy(grassA).lerp(grassB, rng.next()).multiplyScalar(rng.range(0.86, 1.08));
+      tuftMesh.setColorAt(i, tuftColor);
+    }
+    tuftMesh.instanceMatrix.needsUpdate = true;
+    if (tuftMesh.instanceColor) tuftMesh.instanceColor.needsUpdate = true;
+    tuftMesh.computeBoundingSphere();
+    this.meadowPropsGroup.add(tuftMesh);
+  }
+
+  private loadHdriEnvironment(renderer: THREE.WebGLRenderer): void {
+    const loader = new RGBELoader();
+    loader.load(
+      '/textures/meadow_1k.hdr',
+      (hdrTex) => {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const envRT = pmrem.fromEquirectangular(hdrTex);
+        hdrTex.dispose();
+        pmrem.dispose();
+
+        this.scene.environment = envRT.texture;
+        this.hasHdriEnvironment = true;
+        // Apply time-of-day modulated IBL intensity right away
+        this.setTimeOfDay(this.timeOfDay);
+      },
+      undefined,
+      () => {
+        // Silently fall back to hemisphere + directional lighting if HDRI is unavailable
+      },
+    );
+  }
+
   public update(elapsed: number): void {
+    if (this.meadowPropsVisible) {
+      this.meadowWindUniform.value = elapsed;
+    }
     if (!this.particles.visible) return;
     this.particleTimeUniform.value = elapsed;
   }

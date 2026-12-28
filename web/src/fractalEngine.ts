@@ -1318,25 +1318,47 @@ export class FractalTreeEngine {
     return mat;
   }
 
+  private getAutumnColor(nodeId: number): THREE.Color {
+    // Rich botanical autumn palette: deep maple crimson, burnt orange, harvest amber, golden ochre, warm russet brown
+    const stops = [0xb82422, 0xd94814, 0xe8741c, 0xc7891e, 0x8f4920];
+    const h = hashFloat(this.seed, nodeId, 83) * (stops.length - 1);
+    const idx0 = Math.min(stops.length - 2, Math.floor(h));
+    const frac = h - idx0;
+    return new THREE.Color(stops[idx0]).lerp(new THREE.Color(stops[idx0 + 1]), frac);
+  }
+
   private computeCanopyPuffColor(nodeId: number): THREE.Color {
     const shade = 0.86 + hashFloat(this.seed, nodeId, 77) * 0.28;
-    const baseForest = new THREE.Color(0x3f8f46).lerp(
-      new THREE.Color(0x6ab04c),
+    const baseForest = new THREE.Color(0x3b8a42).lerp(
+      new THREE.Color(0x66ad48),
       hashFloat(this.seed, nodeId, 78),
     );
+    const extinctFrac = this.data.getExtinctFraction(nodeId);
+    const baseFoliage =
+      extinctFrac > 0.001
+        ? baseForest.clone().lerp(this.getAutumnColor(nodeId), Math.pow(extinctFrac, 0.72))
+        : baseForest;
+
     if (this.colorMode === 'confidence') {
       const confCol = new THREE.Color(this.getConfidenceHex(this.data.getConfidence(nodeId)));
-      return baseForest.lerp(confCol, 0.55).multiplyScalar(shade);
+      return baseFoliage.lerp(confCol, 0.55).multiplyScalar(shade);
     }
     const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
-    // Subtle organic hint of clade hue in Natural Bark mode, stronger in Clade Colors mode
-    const blend = this.colorMode === 'clade' ? 0.58 : 0.14;
-    return baseForest.lerp(cladeCol, blend).multiplyScalar(shade);
+    // Keep autumn crimson/orange/russet crisp in Natural Bark mode; blend more strongly in Clade Colors mode
+    const blend = this.colorMode === 'clade' ? 0.55 : extinctFrac >= 0.5 ? 0.06 : 0.14;
+    return baseFoliage.lerp(cladeCol, blend).multiplyScalar(shade);
   }
 
   private computeLeafSprayColor(nodeId: number): THREE.Color {
     const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
-    return new THREE.Color(0x6fc452).lerp(cladeCol, 0.22);
+    const extinctFrac = this.data.getExtinctFraction(nodeId);
+    if (extinctFrac >= 0.5) {
+      const shade = 0.94 + hashFloat(this.seed, nodeId, 89) * 0.22;
+      const autumn = this.getAutumnColor(nodeId).multiplyScalar(shade);
+      const blend = this.colorMode === 'clade' ? 0.45 : 0.05;
+      return autumn.lerp(cladeCol, blend);
+    }
+    return new THREE.Color(0x5ec048).lerp(cladeCol, this.colorMode === 'clade' ? 0.5 : 0.18);
   }
 
   /**

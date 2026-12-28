@@ -109,7 +109,7 @@ ${hasCloseFade ? 'varying float vLeafCamDist;\nuniform float uLeafFadeNear;\nuni
         `#include <map_fragment>
 ${
   sunlit
-    ? `vec3 shadeTint = mix(vec3(0.54, 0.68, 0.58), vec3(1.22, 1.18, 0.86), vCanopySun);
+    ? `vec3 shadeTint = mix(vec3(0.58, 0.56, 0.58), vec3(1.18, 1.14, 0.98), vCanopySun);
 diffuseColor.rgb *= shadeTint;`
     : ''
 }
@@ -389,10 +389,11 @@ export function getLeafClusterTexture(): THREE.CanvasTexture {
     ctx.rotate(angle);
 
     const grad = ctx.createLinearGradient(0, 0, 0, -length);
-    const l0 = Math.round(145 * shade);
-    const l1 = Math.round(235 * shade);
-    grad.addColorStop(0, `rgb(${Math.round(l0 * 0.72)}, ${l0}, ${Math.round(l0 * 0.65)})`);
-    grad.addColorStop(1, `rgb(${Math.round(l1 * 0.85)}, ${l1}, ${Math.round(l1 * 0.78)})`);
+    const l0 = Math.round(155 * shade);
+    const l1 = Math.round(245 * shade);
+    // Neutral luminance leaf shading so instanceColor cleanly tints BOTH lush green and autumn red/orange/russet
+    grad.addColorStop(0, `rgb(${Math.round(l0 * 0.96)}, ${l0}, ${Math.round(l0 * 0.95)})`);
+    grad.addColorStop(1, `rgb(${Math.round(l1 * 0.99)}, ${l1}, ${Math.round(l1 * 0.97)})`);
 
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -403,7 +404,7 @@ export function getLeafClusterTexture(): THREE.CanvasTexture {
     ctx.fill();
 
     // Crisp central leaf vein
-    ctx.strokeStyle = `rgba(245, 255, 235, ${0.35 * shade})`;
+    ctx.strokeStyle = `rgba(255, 255, 248, ${0.38 * shade})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, -4);

@@ -388,8 +388,8 @@ function markShadowsDirty(): void {
   shadowMapDirty = true;
 }
 
-// Environment (Sky dome, rolling terrain, lighting, drifting particles)
-const environment = new EnvironmentController(scene);
+// Environment (Sky dome, Poly Haven 1K PBR meadow terrain & boulders, HDRI IBL, drifting particles)
+const environment = new EnvironmentController(scene, renderer);
 
 // Seamless PBR Bark & Highlight Materials
 const textureLoader = new THREE.TextureLoader();
@@ -405,7 +405,7 @@ function loadTiledTexture(url: string, isColor: boolean): THREE.Texture {
 }
 
 const barkAlbedo = loadTiledTexture('/textures/bark_albedo.jpg', true);
-const barkNormal = loadTiledTexture('/textures/bark_normal.png', false);
+const barkNormal = loadTiledTexture('/textures/bark_normal.jpg', false);
 const barkRoughness = loadTiledTexture('/textures/bark_roughness.jpg', false);
 
 type QualitySetting = 'auto' | 'high' | 'balanced' | 'performance';
@@ -536,7 +536,7 @@ function makeBarkHighlightMaterial(
   return new THREE.MeshStandardMaterial({
     map: barkAlbedo,
     normalMap: barkNormal,
-    normalScale: new THREE.Vector2(1.4, 1.4),
+    normalScale: new THREE.Vector2(1.25, 1.25),
     roughnessMap: barkRoughness,
     roughness: 0.85,
     metalness: 0.04,
@@ -549,7 +549,7 @@ function makeBarkHighlightMaterial(
 const barkMaterial = new THREE.MeshStandardMaterial({
   map: barkAlbedo,
   normalMap: barkNormal,
-  normalScale: new THREE.Vector2(1.4, 1.4),
+  normalScale: new THREE.Vector2(1.25, 1.25),
   roughnessMap: barkRoughness,
   roughness: 1.0,
   metalness: 0.02,
@@ -2899,12 +2899,20 @@ function selectFractalNode(nodeId: number | null): void {
       ? singularCap
       : `${leaves.toLocaleString()} ${fractalData.unitLabel}`,
   );
+  const extinctFrac = fractalData.getExtinctFraction(nodeId);
+  if (extinctFrac >= 0.999) {
+    metaParts.push('🍂 Extinct');
+  } else if (extinctFrac > 0.01) {
+    metaParts.push(`🍂 ${Math.round(extinctFrac * 100)}% extinct`);
+  }
   if (ageMa !== null) {
     const period = getGeologicalPeriod(ageMa);
     metaParts.push(
-      ageMa <= 0.05
+      ageMa <= 0.001
         ? 'Present (0 Ma)'
-        : `~${formatMa(ageMa)} (${period.period})`,
+        : ageMa < 0.1
+          ? `~${Math.round(ageMa * 1000)} ka (${period.period})`
+          : `~${formatMa(ageMa)} (${period.period})`,
     );
   }
   if (branchLen !== null && branchLen > 0) {
@@ -5101,7 +5109,9 @@ function animate(): void {
       lastLiveBranchCount = liveCount;
       fractalLiveBadge.textContent = `${liveCount} live branches`;
     }
+    environment.setMeadowPropsVisible(fractalEngine.getZoomDepth() === 0);
   } else {
+    environment.setMeadowPropsVisible(true);
     const priorityIds = new Set<number>();
     if (selectedClade) priorityIds.add(selectedClade.id);
     if (hoveredClade) priorityIds.add(hoveredClade.id);

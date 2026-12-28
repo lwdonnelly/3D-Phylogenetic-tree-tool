@@ -1880,6 +1880,29 @@ export class FractalTreeEngine {
         dir.y = hardMinY;
         dir.normalize();
       }
+      if (isSideAttached) {
+        // Prevent upward phototropism / hardMinY clamping from pushing underside side shoots
+        // back parallel into a tilted thick parent trunk (e.g., Saurischia)!
+        // Always enforce >= 64° departure from startFrame.tangent so shoots clear the bark cleanly.
+        const maxTanDot = Math.cos(THREE.MathUtils.degToRad(64));
+        const tanDot = dir.dot(startFrame.tangent);
+        if (tanDot > maxTanDot) {
+          const perp = dir.clone().addScaledVector(startFrame.tangent, -tanDot);
+          if (perp.lengthSq() < 1e-5) {
+            perp
+              .copy(startFrame.uAxis)
+              .multiplyScalar(Math.cos(azimuth))
+              .addScaledVector(startFrame.vAxis, Math.sin(azimuth));
+          }
+          perp.normalize();
+          const targetSin = Math.sqrt(1 - maxTanDot * maxTanDot);
+          dir
+            .copy(startFrame.tangent)
+            .multiplyScalar(maxTanDot)
+            .addScaledVector(perp, targetSin)
+            .normalize();
+        }
+      }
       dirs[i] = dir;
     }
 
@@ -2021,7 +2044,7 @@ export class FractalTreeEngine {
     }
 
     const bodyRadius = isLeaf
-      ? startFrame.radius * 0.72
+      ? startFrame.radius * (isSideAttached ? 0.82 : 0.72)
       : startFrame.radius * THREE.MathUtils.lerp(0.94, 0.82, 1 - (internalTaper - 0.54) / 0.26);
 
     const depth = this.data.depths[nodeId];
@@ -2058,14 +2081,6 @@ export class FractalTreeEngine {
       lenRatio *= 1 + Math.min(0.7, Math.log2(childCount / 4) * 0.26);
     }
 
-    // Side-attached branches root dead-center on the parent's spine (`s.pos`) for a 100% watertight
-    // weld from every angle, so add the parent-radius clearance to lenRatio so the exposed limb is full-length!
-    if (isSideAttached) {
-      lenRatio += 2.4;
-    }
-
-    const segLength = startFrame.radius * lenRatio;
-
     let targetDir: THREE.Vector3;
     if (isTrueRoot) {
       // Proud, sturdy upright oak trunk with a subtle natural lean
@@ -2082,6 +2097,20 @@ export class FractalTreeEngine {
     } else {
       targetDir = startFrame.tangent.clone();
     }
+
+    // Side-attached branches root dead-center on the parent's spine (`s.pos`) for a 100% watertight
+    // weld from every angle. Add the exact radial distance needed to exit the parent's bark wall
+    // (scaled by true parent radius / child radius, NOT just child radius!) so slender shoots off
+    // thick trunks (like Saurischia) expose a full, clear wooden branch outside the bark!
+    if (isSideAttached && parentId >= 0) {
+      const attachRatio = this.getSideAttachRadiusRatio(parentId, nodeId);
+      const parentOverChild = 1.0 / Math.max(0.2, attachRatio);
+      const cosDepart = THREE.MathUtils.clamp(targetDir.dot(startFrame.tangent), -0.95, 0.95);
+      const sinDepart = Math.max(0.65, Math.sqrt(Math.max(0, 1 - cosDepart * cosDepart)));
+      lenRatio += (parentOverChild / sinDepart) * 1.2;
+    }
+
+    const segLength = startFrame.radius * lenRatio;
 
     // Terminal species twigs taper gracefully down to delicate slender shoots
     const endRadius = isLeaf
@@ -2139,6 +2168,25 @@ export class FractalTreeEngine {
    *   so smaller sister clades NEVER get consumed by a much larger sibling trunk!
    *   (100% linear in parent radius -> exact fractal scale invariance across rebases!)
    */
+  private getSideAttachRadiusRatio(parentId: number, childId: number): number {
+    const isLeaf = this.data.isLeaf(childId);
+    const parentLeaves = Math.max(1, this.data.leafCounts[parentId]);
+    const childLeaves = Math.max(1, this.data.leafCounts[childId]);
+    const sibCount = Math.max(1, this.data.getChildCount(parentId));
+    const share = childLeaves / parentLeaves;
+    const isSpiral = sibCount >= 5;
+
+    if (isSpiral) {
+      const crowdCap = share >= 0.28 ? 0.74 : Math.sqrt(1.8 / sibCount);
+      return isLeaf
+        ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2) * Math.min(1, crowdCap), 0.34, 0.64)
+        : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.74);
+    }
+    return isLeaf
+      ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2), 0.38, 0.68)
+      : THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.44, 0.76);
+  }
+
   private computeChildStartFrame(
     parentId: number,
     childId: number,
@@ -2156,18 +2204,7 @@ export class FractalTreeEngine {
 
     if (layout && attachT < 0.995 && parentCurveParams) {
       const s = sampleBranchCurve(parentCurveParams, attachT);
-      let ratio: number;
-      if (layout.isSpiral) {
-        const crowdCap = share >= 0.28 ? 0.74 : Math.sqrt(1.8 / sibCount);
-        ratio = isLeaf
-          ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2) * Math.min(1, crowdCap), 0.34, 0.64)
-          : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.74);
-      } else {
-        // Side-attached limb on a 2–4 way fork (either asymmetric minor or staggered heavy-spiral twin)
-        ratio = isLeaf
-          ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2), 0.38, 0.68)
-          : THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.44, 0.76);
-      }
+      const ratio = this.getSideAttachRadiusRatio(parentId, childId);
       const childRadius = s.radius * ratio;
 
       // Root side-attached shoots directly on the parent's centerline `s.pos` (collarOut = 0).

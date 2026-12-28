@@ -283,20 +283,86 @@ export class EnvironmentController {
       return t;
     };
 
-    const groundAlbedo = loadPbrTex('/textures/ground_albedo.jpg', true, 72);
-    const groundNormal = loadPbrTex('/textures/ground_normal.jpg', false, 72);
-    const groundRoughness = loadPbrTex('/textures/ground_roughness.jpg', false, 72);
+    const groundAlbedo = loadPbrTex('/textures/ground_albedo.jpg', true, 1);
+    const groundNormal = loadPbrTex('/textures/ground_normal.jpg', false, 1);
+    const groundRoughness = loadPbrTex('/textures/ground_roughness.jpg', false, 1);
 
     const terrainMat = new THREE.MeshStandardMaterial({
       map: groundAlbedo,
       normalMap: groundNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: groundRoughness,
       vertexColors: true,
       roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.42,
+      envMapIntensity: 0.38,
     });
+    terrainMat.customProgramCacheKey = () => 'anti-tile-meadow-v1';
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vTerrainWorldPos;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vTerrainWorldPos;
+float tHash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float terrainNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = tHash21(i);
+  float b = tHash21(i + vec2(1.0, 0.0));
+  float c = tHash21(i + vec2(0.0, 1.0));
+  float d = tHash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `vec2 tWPos = vTerrainWorldPos.xz;
+vec2 tUvA = tWPos * 0.0115;
+vec2 tUvB = mat2(0.809, -0.588, 0.588, 0.809) * tWPos * 0.0047 + vec2(7.13, 3.41);
+vec2 tUvC = mat2(-0.422, -0.906, 0.906, -0.422) * tWPos * 0.0021 + vec2(1.91, 9.27);
+float tN1 = terrainNoise(tWPos * 0.011);
+float tN2 = terrainNoise(tWPos * 0.0042 + vec2(17.3, 5.1));
+float tMacro = 0.85 + 0.30 * terrainNoise(tWPos * 0.0024 + vec2(3.1, 11.7));
+float tDistFade = smoothstep(140.0, 760.0, length(vViewPosition));
+#ifdef USE_MAP
+  vec3 tColA = texture2D(map, tUvA).rgb;
+  vec3 tColB = texture2D(map, tUvB).rgb;
+  vec3 tColC = texture2D(map, tUvC).rgb;
+  vec3 tNear = mix(tColA, tColB, smoothstep(0.20, 0.80, tN1));
+  vec3 tBlend = mix(tNear, tColC, smoothstep(0.24, 0.82, tN2) * 0.55);
+  vec3 tAvg = texture2D(map, tUvC, 6.0).rgb;
+  diffuseColor.rgb *= mix(tBlend, tAvg, tDistFade * 0.85) * tMacro;
+#endif`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#ifdef USE_NORMALMAP_TANGENTSPACE
+  vec3 tNormA = texture2D(normalMap, tUvA).xyz;
+  vec3 tNormB = texture2D(normalMap, tUvB).xyz;
+  vec3 mapN = mix(tNormA, tNormB, smoothstep(0.20, 0.80, tN1)) * 2.0 - 1.0;
+  mapN.xy *= normalScale * (1.0 - tDistFade * 0.90);
+  normal = normalize(tbn * mapN);
+#endif`,
+        );
+    };
     this.terrain = new THREE.Mesh(terrainGeo, terrainMat);
     this.terrain.receiveShadow = true;
     scene.add(this.terrain);

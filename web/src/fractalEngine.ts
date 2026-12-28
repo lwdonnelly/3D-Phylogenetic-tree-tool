@@ -1667,24 +1667,47 @@ export class FractalTreeEngine {
     const azOffset = hashFloat(this.seed, parentId, 20) * Math.PI * 2 + goldenTwist;
     const sector = count > 0 ? (Math.PI * 2) / count : Math.PI * 2;
     const renderCount = Math.min(count, MAX_3D_CHILDREN_PER_NODE);
-    const span = isSpiral ? THREE.MathUtils.clamp(0.28 + (renderCount - 4) * 0.025, 0.32, 0.52) : 0;
+    // Keep spiral side shoots in [0.36, 0.78] so the lower 36% of every spiral limb stays clean bare bough,
+    // clearing its parent and neighboring sister limbs before fanning out!
+    const span = isSpiral ? THREE.MathUtils.clamp(0.24 + (renderCount - 4) * 0.02, 0.28, 0.42) : 0;
 
-    // Only keep child #2 at the shoot tip (attachT = 1.0) if it is genuinely co-dominant with child #1.
-    // All spiral side shoots attach at <= 0.78 (leaving >= 22% clean parent bark below the next branch!)
-    // so NO side shoot ever touches or hugs the continuation trunk above!
+    // Only keep child #2 at the shoot tip (attachT = 1.0) if it is genuinely co-dominant with child #1
+    // AND neither tip sibling carries a dense spiral of side shoots (>=5 children) whose shoots would
+    // intercept the sister branch across the V-fork!
     const top0Leaves = count > 0 ? Math.max(1, this.data.leafCounts[ordered[0]]) : 1;
     const top1Leaves = count > 1 ? Math.max(1, this.data.leafCounts[ordered[1]]) : 0;
-    const spiralCrownCount = isSpiral ? (top1Leaves >= top0Leaves * 0.38 ? 2 : 1) : 0;
+    const top0Kids = count > 0 ? this.data.getChildCount(ordered[0]) : 0;
+    const top1Kids = count > 1 ? this.data.getChildCount(ordered[1]) : 0;
+    const heavyTipSpiralConflict = top0Kids >= 5 || top1Kids >= 5;
+    const spiralCrownCount = isSpiral
+      ? !heavyTipSpiralConflict && top1Leaves >= top0Leaves * 0.38
+        ? 2
+        : 1
+      : 0;
     const spiralTotal = Math.max(1, renderCount - spiralCrownCount);
 
-    // Detect strongly asymmetric 2–4 way splits (e.g. dominant continuation trunk + small sister clade)
+    // Detect strongly asymmetric 2–4 way splits AND 2–4 way forks where multiple tip siblings carry
+    // dense spiral shoots (>=5 children) — stagger secondary heavy-spiral limbs onto the parent's
+    // upper shoulder so their lower spiral shoots NEVER intercept the dominant continuation trunk!
     let maxLeaves = 1;
+    let dominantId = ordered[0] ?? -1;
+    let tipSpiralCount = 0;
     if (!isSpiral && count >= 2) {
       for (const sid of ordered) {
         const lc = Math.max(1, this.data.leafCounts[sid]);
-        if (lc > maxLeaves) maxLeaves = lc;
+        if (lc > maxLeaves || (lc === maxLeaves && sid < dominantId)) {
+          maxLeaves = lc;
+          dominantId = sid;
+        }
+      }
+      for (const sid of ordered) {
+        const lc = Math.max(1, this.data.leafCounts[sid]);
+        if (lc >= maxLeaves * 0.38 && this.data.getChildCount(sid) >= 5) {
+          tipSpiralCount++;
+        }
       }
     }
+    const staggerHeavyForkSpirals = !isSpiral && tipSpiralCount >= 2;
     let minorIdx = 0;
 
     for (let i = 0; i < count; i++) {
@@ -1703,9 +1726,11 @@ export class FractalTreeEngine {
         azimuthById.set(sid, azOffset + i * sector + jitter);
         const myLeaves = Math.max(1, this.data.leafCounts[sid]);
         const isAsymmetricMinor = count >= 2 && myLeaves < maxLeaves * 0.38;
-        if (isAsymmetricMinor) {
+        const isStaggeredHeavySpiral =
+          staggerHeavyForkSpirals && sid !== dominantId && this.data.getChildCount(sid) >= 5;
+        if (isAsymmetricMinor || isStaggeredHeavySpiral) {
           // Anchor on the parent's own upper shoulder strictly below the dominant sibling's base
-          attachTById.set(sid, Math.max(0.54, 0.76 - minorIdx * 0.1));
+          attachTById.set(sid, Math.max(0.52, 0.74 - minorIdx * 0.12));
           minorIdx++;
         } else {
           attachTById.set(sid, 1.0);
@@ -2133,15 +2158,15 @@ export class FractalTreeEngine {
       const s = sampleBranchCurve(parentCurveParams, attachT);
       let ratio: number;
       if (layout.isSpiral) {
-        const crowdCap = Math.sqrt(1.8 / sibCount);
+        const crowdCap = share >= 0.28 ? 0.74 : Math.sqrt(1.8 / sibCount);
         ratio = isLeaf
           ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2) * Math.min(1, crowdCap), 0.34, 0.64)
-          : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.68);
+          : THREE.MathUtils.clamp(Math.min(Math.pow(share, 0.24), crowdCap), 0.36, 0.74);
       } else {
-        // Asymmetric minor branch on a 2–4 way fork: proportionate and cleanly slimmer than parent trunk
+        // Side-attached limb on a 2–4 way fork (either asymmetric minor or staggered heavy-spiral twin)
         ratio = isLeaf
           ? THREE.MathUtils.clamp(Math.pow(1 / parentLeaves, 0.2), 0.38, 0.68)
-          : THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.44, 0.72);
+          : THREE.MathUtils.clamp(Math.pow(share, 0.24), 0.44, 0.76);
       }
       const childRadius = s.radius * ratio;
 

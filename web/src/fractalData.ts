@@ -199,6 +199,13 @@ function isExtinctTaxonMetadata(
 ): boolean {
   if (!isBiological) return false;
   if (unitLabel === 'genera') return true;
+  if (unitLabel === 'viruses') {
+    const combined = `${name} ${gloss ?? ''}`.toLowerCase();
+    // Eradicated pathogens (Smallpox, SARS-1, 1918 Flu) & ancient endogenous viral fossils (ERVs/NIRVs/EBLNs)
+    return /\b(eradicated|extinct|fossil|nirv|endogenous|herv-|mer41|the1b|syncytin-|retromyelin|arc capsid|sushi-ichi|ehbv|ebln|1918 h1n1|sars-cov-1)\b/i.test(
+      combined,
+    );
+  }
   if (hasRealDates && distanceUnit === 'ma' && ageMa !== null && ageMa > 0.005) {
     return true;
   }
@@ -268,6 +275,8 @@ export interface RawFractalDataset {
   source: string;
   isStreaming?: boolean;
   isPhylogenomic?: boolean;
+  /** True when top-level children of virtual node 0 represent independent origins (rendered as separate trees in a 3D meadow forest/grove). */
+  isForest?: boolean;
   unitLabel?: string;
   distanceUnit?: DistanceUnit;
   hasRealDates?: boolean;
@@ -314,6 +323,10 @@ export interface FractalMrcaResult {
   divergenceMa: number | null;
   /** Total summed evolutionary branch distance between A and B in Ma, if dated. */
   evolutionaryDistanceMa: number | null;
+  /** True in Forest/Grove mode when A and B belong to completely separate independent origin trees (no shared ancestor). */
+  independentOrigins?: boolean;
+  /** The two independent origin tree root IDs when `independentOrigins` is true. */
+  originRoots?: [number, number];
 }
 
 /**
@@ -326,6 +339,7 @@ export class FractalTreeData {
   public readonly source: string;
   public readonly isStreaming: boolean;
   public readonly isPhylogenomic: boolean;
+  public readonly isForest: boolean;
   public readonly unitLabel: string;
   public readonly unitSingular: string;
   public readonly distanceUnit: DistanceUnit;
@@ -383,6 +397,7 @@ export class FractalTreeData {
     this.source = raw.source;
     this.isStreaming = Boolean(raw.isStreaming);
     this.isPhylogenomic = Boolean(raw.isPhylogenomic);
+    this.isForest = Boolean(raw.isForest);
     this.reticulations = raw.reticulations ? [...raw.reticulations] : [];
     this.viralIntegrations = raw.viralIntegrations ? [...raw.viralIntegrations] : [];
     this.wgdEvents = raw.wgdEvents ? [...raw.wgdEvents] : [];
@@ -421,6 +436,7 @@ export class FractalTreeData {
       scripts: 'script',
       strains: 'strain',
       cultivars: 'cultivar',
+      viruses: 'virus',
     };
     this.unitSingular = singularMap[this.unitLabel] ?? 'species';
     this.distanceUnit = raw.distanceUnit ?? (raw.ageMa ? 'ma' : 'none');
@@ -913,28 +929,37 @@ export class FractalTreeData {
     const sharedPath = ancA.slice(0, mrcaIdx + 1);
     const pathToA = ancA.slice(mrcaIdx + 1);
     const pathToB = ancB.slice(mrcaIdx + 1);
+    const independentOrigins =
+      this.isForest && mrca === 0 && ancA.length > 1 && ancB.length > 1 && ancA[1] !== ancB[1];
+    const originRoots: [number, number] | undefined = independentOrigins
+      ? [ancA[1], ancB[1]]
+      : undefined;
 
     let divergenceMa: number | null = null;
     let evolutionaryDistanceMa: number | null = null;
-    if (this.ageMa) {
-      divergenceMa = this.ageMa[mrca];
-      const ageA = this.ageMa[a];
-      const ageB = this.ageMa[b];
-      evolutionaryDistanceMa = Math.max(0, (divergenceMa - ageA) + (divergenceMa - ageB));
-    } else if (this.branchMa) {
-      let sum = 0;
-      for (const id of pathToA) sum += this.branchMa[id];
-      for (const id of pathToB) sum += this.branchMa[id];
-      evolutionaryDistanceMa = sum;
+    if (!independentOrigins) {
+      if (this.ageMa) {
+        divergenceMa = this.ageMa[mrca];
+        const ageA = this.ageMa[a];
+        const ageB = this.ageMa[b];
+        evolutionaryDistanceMa = Math.max(0, (divergenceMa - ageA) + (divergenceMa - ageB));
+      } else if (this.branchMa) {
+        let sum = 0;
+        for (const id of pathToA) sum += this.branchMa[id];
+        for (const id of pathToB) sum += this.branchMa[id];
+        evolutionaryDistanceMa = sum;
+      }
     }
 
     return {
       mrca,
-      sharedPath,
+      sharedPath: independentOrigins ? [] : sharedPath,
       pathToA,
       pathToB,
       divergenceMa,
       evolutionaryDistanceMa,
+      independentOrigins,
+      originRoots,
     };
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTerrainCollarHeight } from './environment';
 import { FractalMrcaResult, FractalTreeData } from './fractalData';
 import { ColorMode, LabelMode, LengthMode, ScreenBox } from './treeBuilder';
 import {
@@ -20,6 +21,7 @@ import { ExportBranchSpec } from './treeExport';
 import {
   confidenceToSpanishMossParams,
   createSpanishMossBarkMaterial,
+  getViralBudGeometry,
   PhylogenomicAnchor,
   PhylogenomicLayerSettings,
   PhylogenomicsOverlay,
@@ -617,42 +619,64 @@ export class FractalTreeEngine {
     }
     this.group.name = `FractalTree(${data.title})`;
 
-    this.puffInstancedMaterial = new THREE.MeshStandardMaterial({
-      map: getLeafClusterTexture(),
-      alphaTest: 0.30,
-      side: THREE.DoubleSide,
-      roughness: 0.72,
-      metalness: 0.0,
-    });
-    attachLeafWindShader(this.puffInstancedMaterial, this.windTimeUniform, 1.25, 0.06, {
-      sunlitShading: true,
-    });
+    const isViralBudTree = this.data.unitLabel === 'viruses';
 
-    this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
-      map: getLeafClusterTexture(),
-      alphaTest: 0.34,
-      side: THREE.DoubleSide,
-      roughness: 0.68,
-      metalness: 0.0,
-    });
-    attachLeafWindShader(this.sprayInstancedMaterial, this.windTimeUniform, 1.55, 0.08, {
-      sunlitShading: true,
-    });
+    if (isViralBudTree) {
+      // Standalone Virosphere trees wear sculpted closed botanical winter buds (NO green oak leaves!)
+      this.puffInstancedMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.66,
+        metalness: 0.08,
+      });
+      this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.66,
+        metalness: 0.08,
+      });
+      this.lodCanopyInstancedMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        fog: false,
+        roughness: 0.76,
+        metalness: 0.06,
+      });
+    } else {
+      this.puffInstancedMaterial = new THREE.MeshStandardMaterial({
+        map: getLeafClusterTexture(),
+        alphaTest: 0.30,
+        side: THREE.DoubleSide,
+        roughness: 0.72,
+        metalness: 0.0,
+      });
+      attachLeafWindShader(this.puffInstancedMaterial, this.windTimeUniform, 1.25, 0.06, {
+        sunlitShading: true,
+      });
 
-    this.lodCanopyInstancedMaterial = new THREE.MeshStandardMaterial({
-      map: getLeafClusterTexture(),
-      fog: false,
-      alphaTest: 0.28,
-      side: THREE.DoubleSide,
-      roughness: 0.82,
-      metalness: 0.0,
-    });
-    attachLeafWindShader(this.lodCanopyInstancedMaterial, this.windTimeUniform, 0.9, 0.03, {
-      sunlitShading: true,
-    });
+      this.sprayInstancedMaterial = new THREE.MeshStandardMaterial({
+        map: getLeafClusterTexture(),
+        alphaTest: 0.34,
+        side: THREE.DoubleSide,
+        roughness: 0.68,
+        metalness: 0.0,
+      });
+      attachLeafWindShader(this.sprayInstancedMaterial, this.windTimeUniform, 1.55, 0.08, {
+        sunlitShading: true,
+      });
+
+      this.lodCanopyInstancedMaterial = new THREE.MeshStandardMaterial({
+        map: getLeafClusterTexture(),
+        fog: false,
+        alphaTest: 0.28,
+        side: THREE.DoubleSide,
+        roughness: 0.82,
+        metalness: 0.0,
+      });
+      attachLeafWindShader(this.lodCanopyInstancedMaterial, this.windTimeUniform, 0.9, 0.03, {
+        sunlitShading: true,
+      });
+    }
 
     this.puffInstancedMesh = this.createInstancedMeshPool(
-      getCanopyPuffGeometry(),
+      isViralBudTree ? getViralBudGeometry() : getCanopyPuffGeometry(),
       this.puffInstancedMaterial,
       2048,
       { isBud: true, getInstanceNodeId: (idx: number) => this.puffInstanceNodeIds[idx] },
@@ -660,7 +684,7 @@ export class FractalTreeEngine {
       true,
     );
     this.sprayInstancedMesh = this.createInstancedMeshPool(
-      getSpeciesSprayGeometry(),
+      isViralBudTree ? getViralBudGeometry() : getSpeciesSprayGeometry(),
       this.sprayInstancedMaterial,
       1024,
       { isSpeciesLeaf: true, getInstanceNodeId: (idx: number) => this.sprayInstanceNodeIds[idx] },
@@ -676,7 +700,7 @@ export class FractalTreeEngine {
       true,
     );
     this.lodCanopyInstancedMesh = this.createInstancedMeshPool(
-      getLodCanopyPuffGeometry(),
+      isViralBudTree ? getViralBudGeometry() : getLodCanopyPuffGeometry(),
       this.lodCanopyInstancedMaterial,
       512,
       { isLodCanopy: true },
@@ -785,6 +809,160 @@ export class FractalTreeEngine {
     this.emitStatus();
   }
 
+  private forestRootFramesCache: Map<number, BranchFrame> | null = null;
+
+  private isAtForestRoot(): boolean {
+    return this.data.isForest && this.focusRootId === 0;
+  }
+
+  private isTrueTreeTrunk(nodeId: number): boolean {
+    if (this.data.isForest) {
+      return this.data.parents[nodeId] === 0;
+    }
+    return nodeId === 0;
+  }
+
+  /**
+   * Computes deterministic, non-overlapping meadow ground positions & trunk radii
+   * for every independent tree in a Forest / Grove dataset (children of virtual node 0).
+   */
+  private getForestChildFrames(): Map<number, BranchFrame> {
+    if (this.forestRootFramesCache) return this.forestRootFramesCache;
+    const out = new Map<number, BranchFrame>();
+    const rawKids = this.data.getChildren(0);
+    if (rawKids.length === 0) {
+      this.forestRootFramesCache = out;
+      return out;
+    }
+
+    // Sort richest independent families first so flagship oaks anchor the scenic center of the grove
+    const ordered = [...rawKids].sort((a, b) => {
+      const diff = this.data.leafCounts[b] - this.data.leafCounts[a];
+      return diff !== 0 ? diff : a - b;
+    });
+
+    const maxLeaves = Math.max(1, this.data.leafCounts[ordered[0]]);
+    const count = ordered.length;
+    const isSmallGrove = count <= 6;
+
+    interface GroveTreeSpec {
+      id: number;
+      radius: number;
+      estCrownR: number;
+      x: number;
+      z: number;
+    }
+
+    const specs: GroveTreeSpec[] = ordered.map((id) => {
+      const frac = Math.max(1, this.data.leafCounts[id]) / maxLeaves;
+      const minR = isSmallGrove ? BASE_RADIUS * 0.62 : BASE_RADIUS * 0.44;
+      const maxR = isSmallGrove ? BASE_RADIUS * 0.96 : BASE_RADIUS * 0.90;
+      const radius = THREE.MathUtils.lerp(minR, maxR, Math.pow(frac, 0.24));
+      // Approximate outer canopy footprint for lush, cozy non-overlapping meadow spacing
+      const estCrownR = radius * (isSmallGrove ? 3.8 : 4.2);
+      return { id, radius, estCrownR, x: 0, z: 0 };
+    });
+
+    if (isSmallGrove) {
+      // Scenic shallow curved botanical-garden arc facing the camera (+Z)
+      const gaps: number[] = [];
+      let totalSpan = 0;
+      for (let i = 0; i < count; i++) {
+        if (i > 0) {
+          const gap = (specs[i - 1].estCrownR + specs[i].estCrownR) * 1.14;
+          gaps.push(gap);
+          totalSpan += gap;
+        }
+      }
+      // Interleave largest trees toward center of the arc for pleasing natural symmetry
+      const arcOrder: number[] = [];
+      let putRight = true;
+      for (let i = 0; i < count; i++) {
+        if (i === 0) arcOrder.push(0);
+        else if (putRight) {
+          arcOrder.push(i);
+          putRight = false;
+        } else {
+          arcOrder.unshift(i);
+          putRight = true;
+        }
+      }
+      let cursorX = -totalSpan * 0.5;
+      for (let slot = 0; slot < count; slot++) {
+        const s = specs[arcOrder[slot]];
+        if (slot > 0) {
+          const prev = specs[arcOrder[slot - 1]];
+          cursorX += (prev.estCrownR + s.estCrownR) * 1.14;
+        }
+        s.x = cursorX;
+        // Gentle amphitheater bow back along -Z so peripheral trees frame forward toward the viewer
+        s.z = -(s.x * s.x) / Math.max(260, totalSpan * 1.85);
+      }
+      // Re-center X cleanly around 0
+      let sumX = 0;
+      let sumZ = 0;
+      for (const s of specs) {
+        sumX += s.x;
+        sumZ += s.z;
+      }
+      for (const s of specs) {
+        s.x -= sumX / count;
+        s.z -= sumZ / count;
+      }
+    } else {
+      // Golden-angle phyllotaxis meadow forest + pairwise crown-clearance relaxation
+      const baseStep = BASE_RADIUS * 5.6;
+      for (let i = 0; i < count; i++) {
+        const angle = i * GOLDEN_ANGLE + hashFloat(this.seed, specs[i].id, 41) * 0.18;
+        const r = i === 0 ? 0 : baseStep * Math.sqrt(i + 0.55);
+        specs[i].x = Math.cos(angle) * r;
+        specs[i].z = Math.sin(angle) * r * 0.88;
+      }
+      for (let iter = 0; iter < 18; iter++) {
+        let moved = false;
+        for (let i = 0; i < count; i++) {
+          for (let j = i + 1; j < count; j++) {
+            const dx = specs[j].x - specs[i].x;
+            const dz = specs[j].z - specs[i].z;
+            const d = Math.hypot(dx, dz) || 0.01;
+            const minDist = (specs[i].estCrownR + specs[j].estCrownR) * 1.12;
+            if (d < minDist) {
+              const push = (minDist - d) * 0.52;
+              const nx = dx / d;
+              const nz = dz / d;
+              if (i === 0) {
+                specs[j].x += nx * push * 1.9;
+                specs[j].z += nz * push * 1.9;
+              } else {
+                specs[i].x -= nx * push;
+                specs[i].z -= nz * push;
+                specs[j].x += nx * push;
+                specs[j].z += nz * push;
+              }
+              moved = true;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+    }
+
+    for (const s of specs) {
+      const groundY = getTerrainCollarHeight(s.x, s.z, s.radius);
+      out.set(s.id, {
+        pos: new THREE.Vector3(s.x, groundY - 0.55, s.z),
+        tangent: new THREE.Vector3(0, 1, 0),
+        uAxis: new THREE.Vector3(1, 0, 0),
+        vAxis: new THREE.Vector3(0, 0, -1),
+        radius: s.radius,
+        vCoord: 0,
+      });
+    }
+
+    this.forestRootFramesCache = out;
+    return out;
+  }
+
   private makeDefaultRootFrame(): BranchFrame {
     return {
       pos: new THREE.Vector3(0, -0.5, 0),
@@ -889,6 +1067,7 @@ export class FractalTreeEngine {
   public setSeed(seed: number): void {
     this.seed = seed;
     this.spiralLayoutCache.clear();
+    this.forestRootFramesCache = null;
     this.resetToRoot();
   }
 
@@ -1179,7 +1358,13 @@ export class FractalTreeEngine {
 
   public createCrawlAdapter(): CrawlTreeAdapter {
     return {
-      getRootId: () => this.focusRootId,
+      getRootId: () => {
+        if (this.isAtForestRoot()) {
+          const first = this.getForestChildFrames().keys().next();
+          if (!first.done) return first.value;
+        }
+        return this.focusRootId;
+      },
       getBranch: (id: number): CrawlBranch | null => {
         const rec = this.active.get(id);
         if (!rec) return null;
@@ -1275,8 +1460,18 @@ export class FractalTreeEngine {
     for (let i = 0; i < chain.length - 1; i++) {
       const parentId = chain[i];
       const childId = chain[i + 1];
-      const { endFrame, curveParams } = this.computeBranchTransform(parentId, this.focusRootFrame, parentId === 0);
-      const childStart = this.computeChildStartFrame(parentId, childId, endFrame, curveParams);
+      let childStart: BranchFrame;
+      if (this.data.isForest && parentId === 0) {
+        const fFrame = this.getForestChildFrames().get(childId);
+        childStart = fFrame ? this.cloneFrame(fFrame) : this.makeDefaultRootFrame();
+      } else {
+        const { endFrame, curveParams } = this.computeBranchTransform(
+          parentId,
+          this.focusRootFrame,
+          this.isTrueTreeTrunk(parentId),
+        );
+        childStart = this.computeChildStartFrame(parentId, childId, endFrame, curveParams);
+      }
       const scaleFactor = BASE_RADIUS / Math.max(0.001, childStart.radius);
 
       this.rebaseStack.push({
@@ -1432,6 +1627,25 @@ export class FractalTreeEngine {
   }
 
   private computeCanopyPuffColor(nodeId: number): THREE.Color {
+    if (this.data.unitLabel === 'viruses') {
+      const shade = 0.88 + hashFloat(this.seed, nodeId, 77) * 0.24;
+      const extinctFrac = this.data.getExtinctFraction(nodeId);
+      const livingGreen = new THREE.Color(0x5c7450).lerp(
+        new THREE.Color(0x6c825a),
+        hashFloat(this.seed, nodeId, 78),
+      );
+      const fossilBrown = new THREE.Color(0x6b503c).lerp(
+        new THREE.Color(0x7c6048),
+        hashFloat(this.seed, nodeId, 78),
+      );
+      const baseBud =
+        extinctFrac > 0.001
+          ? livingGreen.clone().lerp(fossilBrown, Math.pow(extinctFrac, 0.72))
+          : livingGreen;
+      const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
+      const blend = this.colorMode === 'clade' ? 0.42 : 0.08;
+      return baseBud.lerp(cladeCol, blend).multiplyScalar(shade);
+    }
     const shade = 0.86 + hashFloat(this.seed, nodeId, 77) * 0.28;
     const baseForest = new THREE.Color(0x3b8a42).lerp(
       new THREE.Color(0x66ad48),
@@ -1454,6 +1668,25 @@ export class FractalTreeEngine {
   }
 
   private computeLeafSprayColor(nodeId: number): THREE.Color {
+    if (this.data.unitLabel === 'viruses') {
+      const shade = 0.90 + hashFloat(this.seed, nodeId, 89) * 0.22;
+      const extinctFrac = this.data.getExtinctFraction(nodeId);
+      const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
+      if (extinctFrac >= 0.5) {
+        // Eradicated / ancient endogenous viral fossils: natural muted dried-bud walnut brown (no bright reds!)
+        const fossilBud = new THREE.Color(0x6a4f3b).lerp(
+          new THREE.Color(0x7e624a),
+          hashFloat(this.seed, nodeId, 90),
+        );
+        return fossilBud.lerp(cladeCol, this.colorMode === 'clade' ? 0.30 : 0.04).multiplyScalar(shade);
+      }
+      // Living extant viruses: muted earthy sage-olive botanical green bud!
+      const livingBud = new THREE.Color(0x5a734f).lerp(
+        new THREE.Color(0x6d845c),
+        hashFloat(this.seed, nodeId, 90),
+      );
+      return livingBud.lerp(cladeCol, this.colorMode === 'clade' ? 0.35 : 0.05).multiplyScalar(shade);
+    }
     const cladeCol = new THREE.Color(this.data.getColorHex(nodeId));
     const extinctFrac = this.data.getExtinctFraction(nodeId);
     if (extinctFrac >= 0.5) {
@@ -1552,7 +1785,9 @@ export class FractalTreeEngine {
   private rebuildFoliageInstances(): void {
     this.foliageInstancesDirty = false;
 
+    const isViralBudTree = this.data.unitLabel === 'viruses';
     const getLobeCount = (leafCount: number): number => {
+      if (isViralBudTree) return 0;
       if (leafCount >= 1000) return 7;
       if (leafCount >= 60) return 6;
       if (leafCount >= 6) return 5;
@@ -1607,6 +1842,16 @@ export class FractalTreeEngine {
         this.sprayInstanceNodeIds[sIdx] = rec.id;
         sIdx++;
       } else if (!rec.fadingMesh && !rec.expanded && rec.tipOpacity >= 0.98) {
+        if (isViralBudTree) {
+          // Never place a giant bud on an unexpanded internal viral branch — show clean bare forked twigs instead!
+          const ef = rec.endFrame;
+          twigScale.setScalar(rec.tipBaseScale * rec.growProgress * 1.15);
+          this.instDummyMat.compose(ef.pos, rec.tipBaseQuat, twigScale);
+          twigMesh.setMatrixAt(tIdx, this.instDummyMat);
+          twigMesh.setColorAt(tIdx, new THREE.Color(0xffffff));
+          tIdx++;
+          continue;
+        }
         const crownS = rec.tipBaseScale * rec.growProgress * 1.55;
         const lobes = getLobeCount(this.data.leafCounts[rec.id]);
         const ef = rec.endFrame;
@@ -2353,10 +2598,13 @@ export class FractalTreeEngine {
     startFrame: BranchFrame,
     animateGrow: boolean,
   ): ActiveBranch {
-    const isTrueRoot = nodeId === 0 && this.rebaseStack.length === 0;
+    const isTrueRoot =
+      this.data.isForest
+        ? this.data.parents[nodeId] === 0 && this.rebaseStack.length <= 1
+        : nodeId === 0 && this.rebaseStack.length === 0;
     const isLeaf = this.data.isLeaf(nodeId);
     const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
-      this.computeBranchTransform(nodeId, startFrame, isTrueRoot);
+      this.computeBranchTransform(nodeId, startFrame, this.isTrueTreeTrunk(nodeId));
 
     // Adaptive tessellation: full roundness on primary trunks, lighter rings on slender outer twigs
     const radSegs =
@@ -2397,18 +2645,25 @@ export class FractalTreeEngine {
     // Precompute deterministic orientation & color for GPU-instanced foliage tips.
     // Strictly proportional to branch radii & segLength (100% scale-invariant across rebases!)
     // while capping unexpanded frontier clades so thick cut-off boughs never get oversized leaf blimps!
+    const isViralBudTree = this.data.unitLabel === 'viruses';
     const richnessBoost = Math.min(1.36, 1.0 + Math.log10(Math.max(1, this.data.leafCounts[nodeId])) * 0.075);
-    const tipBaseScale = isLeaf
-      ? Math.max(startFrame.radius * 2.0, endFrame.radius * 7.5, 1e-4)
-      : Math.max(
-          Math.min(endFrame.radius * 3.15 * richnessBoost, segLength * 0.68, startFrame.radius * 3.6),
-          startFrame.radius * 1.65,
-          1e-4,
-        );
+    const tipBaseScale = isViralBudTree
+      ? isLeaf
+        ? Math.max(startFrame.radius * 0.82, endFrame.radius * 3.9, 0.9)
+        : Math.max(startFrame.radius * 0.95, endFrame.radius * 1.9, 1.4)
+      : isLeaf
+        ? Math.max(startFrame.radius * 2.0, endFrame.radius * 7.5, 1e-4)
+        : Math.max(
+            Math.min(endFrame.radius * 3.15 * richnessBoost, segLength * 0.68, startFrame.radius * 3.6),
+            startFrame.radius * 1.65,
+            1e-4,
+          );
 
-    const tipPos = endFrame.pos
-      .clone()
-      .addScaledVector(endFrame.tangent, -tipBaseScale * (isLeaf ? 0.12 : 0.14));
+    const tipPos = isViralBudTree
+      ? endFrame.pos.clone().addScaledVector(endFrame.tangent, -endFrame.radius * 1.65)
+      : endFrame.pos
+          .clone()
+          .addScaledVector(endFrame.tangent, -tipBaseScale * (isLeaf ? 0.12 : 0.14));
     const tipBaseQuat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
     const twistAngle = hashFloat(this.seed, nodeId, 88) * Math.PI * 2;
     const twistQuat = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, twistAngle);
@@ -2873,8 +3128,9 @@ export class FractalTreeEngine {
     this.clearAncestorStubs();
     if (this.rebaseStack.length === 0) return;
 
+    const isViralBudTree = this.data.unitLabel === 'viruses';
     const MAX_ANCESTOR_LEVELS = 14;
-    const MAX_LOD_BRANCHES = this.maxLodBranches;
+    const MAX_LOD_BRANCHES = isViralBudTree ? Math.max(this.maxLodBranches, 190) : this.maxLodBranches;
     const MAX_LOD_DISTANCE = 4800;
     const MAX_LOD_RADIUS = 1200;
 
@@ -2910,6 +3166,37 @@ export class FractalTreeEngine {
       cumScale *= rec.scaleFactor;
       cumOffset.addScaledVector(rec.childStartInParent, -cumScale);
 
+      // In Forest/Grove mode, virtual node 0 is NOT a physical ancestor trunk!
+      // Instead, enqueue neighboring independent trees standing across the meadow as LOD background oaks.
+      if (this.data.isForest && rec.parentId === 0) {
+        const activeChildOnPath =
+          i === stackLen - 1 ? this.focusRootId : this.rebaseStack[i + 1].parentId;
+        const maxSubDepth = isViralBudTree ? (ancestorDist === 0 ? 4 : 3) : ancestorDist === 0 ? 2 : 1;
+        for (const [sibId, fFrame] of this.getForestChildFrames()) {
+          if (sibId === activeChildOnPath) continue;
+          const sibPos = fFrame.pos.clone().multiplyScalar(cumScale).add(cumOffset);
+          const sibRadius = fFrame.radius * cumScale;
+          if (sibPos.length() > MAX_LOD_DISTANCE || sibRadius > MAX_LOD_RADIUS) continue;
+          lodQueue.push({
+            nodeId: sibId,
+            parentId: 0,
+            startFrame: {
+              pos: sibPos,
+              tangent: fFrame.tangent.clone(),
+              uAxis: fFrame.uAxis.clone(),
+              vAxis: fFrame.vAxis.clone(),
+              radius: sibRadius,
+              vCoord: 0,
+            },
+            subDepth: 0,
+            maxSubDepth,
+            ancestorDist,
+            leaves: this.data.leafCounts[sibId],
+          });
+        }
+        continue;
+      }
+
       const ancRadius = rec.parentFrame.radius * cumScale;
       const ancPos = rec.parentFrame.pos.clone().multiplyScalar(cumScale).add(cumOffset);
       if (ancestorDist > 0 && (ancRadius > MAX_LOD_RADIUS || ancPos.length() > MAX_LOD_DISTANCE)) {
@@ -2925,7 +3212,7 @@ export class FractalTreeEngine {
         vCoord: rec.parentFrame.vCoord,
       };
 
-      const isTrueRoot = rec.parentId === 0;
+      const isTrueRoot = this.isTrueTreeTrunk(rec.parentId);
       const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
         this.computeBranchTransform(rec.parentId, ancStartFrame, isTrueRoot);
 
@@ -3003,8 +3290,9 @@ export class FractalTreeEngine {
       if (task.startFrame.pos.length() > MAX_LOD_DISTANCE) continue;
 
       const isLeaf = this.data.isLeaf(task.nodeId);
+      const isTaskRootTrunk = this.isTrueTreeTrunk(task.nodeId);
       const { targetDir, segLength, bodyRadius, endRadius, insetAlongParent, isSideAttached } =
-        this.computeBranchTransform(task.nodeId, task.startFrame, false);
+        this.computeBranchTransform(task.nodeId, task.startFrame, isTaskRootTrunk);
 
       const { geometry, endFrame, midPos, curveParams } = buildCurvedTube(
         task.startFrame,
@@ -3012,7 +3300,7 @@ export class FractalTreeEngine {
         segLength,
         bodyRadius,
         endRadius,
-        false,
+        isTaskRootTrunk,
         isLeaf,
         insetAlongParent,
         6,
@@ -3060,6 +3348,24 @@ export class FractalTreeEngine {
           });
         }
       } else if (endFrame.pos.length() < MAX_LOD_DISTANCE * 0.92 && endFrame.radius < 280) {
+        if (isViralBudTree) {
+          // On viral trees, NEVER place giant buds on internal LOD limbs — only place small buds on real terminal virus twigs!
+          if (isLeaf) {
+            const budScale = Math.max(task.startFrame.radius * 0.82, endFrame.radius * 3.9, 0.9);
+            const basePos = endFrame.pos.clone().addScaledVector(endFrame.tangent, -endFrame.radius * 1.65);
+            const quat = new THREE.Quaternion().setFromUnitVectors(WORLD_UP, endFrame.tangent);
+            const az = hashFloat(this.seed, task.nodeId, 82) * Math.PI * 2;
+            quat.multiply(new THREE.Quaternion().setFromAxisAngle(WORLD_UP, az));
+            const col = this.computeLeafSprayColor(task.nodeId);
+            lodCanopySpecs.push({
+              pos: basePos,
+              quat,
+              scale: budScale,
+              color: col.clone().multiplyScalar(0.95),
+            });
+          }
+          continue;
+        }
         // Cap terminal or unexpanded LOD boughs with a lush 2-cloud scale-invariant low-detail canopy
         const puffScale = isLeaf
           ? Math.max(task.startFrame.radius * 2.2, endFrame.radius * 8.0, 1e-4)
@@ -3116,13 +3422,6 @@ export class FractalTreeEngine {
     this.clearAllActive();
     this.buildAncestorStubs();
 
-    const rootRec = this.createActiveBranch(
-      this.focusRootId,
-      this.data.parents[this.focusRootId],
-      this.focusRootFrame,
-      false,
-    );
-
     // Always ensure the ant's current lineage stays expanded across rebases
     const antAncestors =
       this.antActiveBranchId !== null
@@ -3132,11 +3431,30 @@ export class FractalTreeEngine {
     // Breadth-first (depth-balanced) expansion with richness tie-breaking so ALL lower
     // and side boughs bloom evenly alongside the main trunk instead of letting one
     // species-rich central spine monopolize the entire branch budget!
-    const queue: Array<{ id: number; depth: number; leaves: number }> = [
-      { id: rootRec.id, depth: 0, leaves: this.data.leafCounts[rootRec.id] },
-    ];
-    const maxBranches = this.getMaxActiveBranches();
-    const initialBudget = budgetOverride ?? this.getInitialBranchBudget();
+    const queue: Array<{ id: number; depth: number; leaves: number }> = [];
+    let forestTreeCount = 0;
+
+    if (this.isAtForestRoot()) {
+      // Forest / Grove mode: plant every independent family as its own separate grounded tree on the meadow!
+      const forestFrames = this.getForestChildFrames();
+      forestTreeCount = forestFrames.size;
+      for (const [treeId, frame] of forestFrames) {
+        this.createActiveBranch(treeId, 0, frame, false);
+        queue.push({ id: treeId, depth: 0, leaves: this.data.leafCounts[treeId] });
+      }
+    } else {
+      const rootRec = this.createActiveBranch(
+        this.focusRootId,
+        this.data.parents[this.focusRootId],
+        this.focusRootFrame,
+        false,
+      );
+      queue.push({ id: rootRec.id, depth: 0, leaves: this.data.leafCounts[rootRec.id] });
+    }
+
+    const maxBranches = Math.max(this.getMaxActiveBranches(), forestTreeCount * 6 + 180);
+    const initialBudget =
+      budgetOverride ?? Math.max(this.getInitialBranchBudget(), forestTreeCount * 4 + 90);
     const autoBudget =
       budgetOverride !== undefined
         ? budgetOverride
@@ -3552,7 +3870,8 @@ export class FractalTreeEngine {
         } else if (!protectedForLod.has(rec.id)) {
           evictCands.push({ id: rec.id, score });
           const keepFullPhylogenomicOverview =
-            this.data.isPhylogenomic && this.data.nodeCount <= 350 && this.rebaseStack.length === 0;
+            (this.data.isPhylogenomic && this.data.nodeCount <= 350 && this.rebaseStack.length === 0) ||
+            (this.data.unitLabel === 'viruses' && this.data.nodeCount <= 350);
           const strictlyBehindAndFar =
             isFlyMode && facing < -0.35 && dist > Math.max(65, rec.startFrame.radius * 9.5);
           if (!keepFullPhylogenomicOverview && (score < collapseThresh || strictlyBehindAndFar)) {
@@ -3787,8 +4106,9 @@ export class FractalTreeEngine {
     if (camPos.distanceToSquared(this.lastRebaseCheckCamPos) < 0.04) return;
     this.lastRebaseCheckCamPos.copy(camPos);
 
+    const atForestRoot = this.isAtForestRoot();
     const focusRec = this.active.get(this.focusRootId);
-    if (!focusRec) return;
+    if (!focusRec && !atForestRoot) return;
 
     // In Dragonfly mode, focus around a live point right in front of the dragonfly (NOT stale orbitTarget!)
     const lookAhead = isFlyMode
@@ -3833,7 +4153,7 @@ export class FractalTreeEngine {
     //    - Never rebaseUp immediately after a rebaseDown (0.85s guard eliminates down<->up ping-pong!).
     //    - Measure sibling LOD distance strictly on their OUTER HALF (midPos -> endPos), NEVER their
     //      shared fork joint startPos at (0,0,0), and require you to be genuinely leaving the active subtree!
-    const distFromOrigin = camPos.distanceTo(focusRec.midPos);
+    const distFromOrigin = focusRec ? camPos.distanceTo(focusRec.midPos) : camPos.length();
     if (this.rebaseStack.length > 0 && this.lastElapsed >= this.noRebaseUpUntil) {
       if (isFlyMode) {
         let flewToNeighborLod = false;
@@ -3887,7 +4207,7 @@ export class FractalTreeEngine {
     for (const rec of this.active.values()) {
       if (rec.id === this.focusRootId) continue;
       const isDirectChild = rec.parentId === this.focusRootId;
-      if (isDirectChild && (!isFlyMode || this.data.isLeaf(rec.id))) continue;
+      if (isDirectChild && ((!isFlyMode && !atForestRoot) || this.data.isLeaf(rec.id))) continue;
 
       const dCam = camPos.distanceTo(rec.endFrame.pos);
       const dMid = camPos.distanceTo(rec.midPos);
@@ -4055,9 +4375,12 @@ export class FractalTreeEngine {
       }
 
       const isPriority = priorityIds.has(meta.nodeId);
+      const isForestTreeRoot = this.isAtForestRoot() && this.data.parents[meta.nodeId] === 0;
       let alpha = 1.0;
       if (mode === 'lod' && !isPriority) {
-        alpha = 1 - THREE.MathUtils.smoothstep(dist, 340, 720);
+        alpha = isForestTreeRoot
+          ? 1 - THREE.MathUtils.smoothstep(dist, 950, 1650)
+          : 1 - THREE.MathUtils.smoothstep(dist, 340, 720);
         if (alpha < 0.08) {
           if (rec.label) rec.label.sprite.visible = false;
           continue;
@@ -4065,20 +4388,22 @@ export class FractalTreeEngine {
       }
 
       const distT = THREE.MathUtils.clamp((dist - 20) / 240, 0, 1);
-      const targetPx = meta.isLeaf
-        ? THREE.MathUtils.lerp(22, 16, distT)
-        : THREE.MathUtils.lerp(25, 18, distT);
+      const targetPx = isForestTreeRoot
+        ? THREE.MathUtils.lerp(27, 21, distT)
+        : meta.isLeaf
+          ? THREE.MathUtils.lerp(22, 16, distT)
+          : THREE.MathUtils.lerp(25, 18, distT);
 
       const sx = (this.tmpProj.x * 0.5 + 0.5) * viewW;
       const sy = (-this.tmpProj.y * 0.5 + 0.5) * viewH;
-      const priority = isPriority ? 0 : meta.isBud ? 1 : 2;
+      const priority = isPriority ? 0 : isForestTreeRoot ? 0.5 : meta.isBud ? 1 : 2;
       candidates.push({ rec, meta, dist, priority, sx, sy, targetPx, alpha });
     }
 
-    // Prioritize selected/MRCA -> richest canopy buds -> nearest labels
+    // Prioritize selected/MRCA -> independent Forest tree titles -> richest canopy buds -> nearest labels
     candidates.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
-      if (a.priority === 1) {
+      if (a.priority <= 1) {
         const diff = this.data.leafCounts[b.meta.nodeId] - this.data.leafCounts[a.meta.nodeId];
         if (diff !== 0) return diff;
       }

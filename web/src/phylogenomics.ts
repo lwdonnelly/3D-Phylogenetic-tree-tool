@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTerrainCollarHeight, getTerrainSurfaceHeight } from './environment';
 import {
   AltTopologySet,
   FractalTreeData,
@@ -649,7 +650,8 @@ function getVineThornGeometry(): THREE.BufferGeometry {
     const r0 = iy * stride;
     const r1 = (iy + 1) * stride;
     for (let ir = 0; ir < radialSegs; ir++) {
-      indices.push(r0 + ir, r0 + ir + 1, r1 + ir + 1, r0 + ir, r1 + ir + 1, r1 + ir);
+      // Outward-facing CCW winding: (+Y) x (+Z) = (+X) so front faces are solid & properly lit!
+      indices.push(r0 + ir, r1 + ir + 1, r0 + ir + 1, r0 + ir, r1 + ir, r1 + ir + 1);
     }
   }
 
@@ -809,7 +811,7 @@ function buildSpiderWebSilkGeometry(
  * plump ovoid oak/winter terminal bud with flared basal calyx cup, overlapping 5-fold imbricate
  * bud-scale ridges, and pointed apex along +Y.
  */
-function getViralBudGeometry(): THREE.BufferGeometry {
+export function getViralBudGeometry(): THREE.BufferGeometry {
   if (sharedViralBudGeo) return sharedViralBudGeo;
 
   const rings = 14;
@@ -824,9 +826,12 @@ function getViralBudGeometry(): THREE.BufferGeometry {
     const y = t * 1.85;
     // Plump teardrop silhouette: tight stem collar -> swollen lower-mid belly -> graceful pointed tip
     let rBase: number;
-    if (t < 0.14) {
+    if (iy === 0) {
+      // Solid closed base cap so buds never look hollow when viewed from underneath
+      rBase = 0.001;
+    } else if (t < 0.14) {
       const u = t / 0.14;
-      rBase = THREE.MathUtils.lerp(0.24, 0.44, u);
+      rBase = THREE.MathUtils.lerp(0.20, 0.42, u);
     } else {
       const u = (t - 0.14) / 0.86;
       rBase = Math.sin(Math.pow(u, 0.68) * Math.PI) * 0.68;
@@ -849,7 +854,8 @@ function getViralBudGeometry(): THREE.BufferGeometry {
     const r0 = iy * stride;
     const r1 = (iy + 1) * stride;
     for (let ir = 0; ir < radialSegs; ir++) {
-      indices.push(r0 + ir, r0 + ir + 1, r1 + ir + 1, r0 + ir, r1 + ir + 1, r1 + ir);
+      // Outward-facing CCW winding: (+Y) x (+Z) = (+X) so front faces are solid & properly lit!
+      indices.push(r0 + ir, r1 + ir + 1, r0 + ir + 1, r0 + ir, r1 + ir, r1 + ir + 1);
     }
   }
 
@@ -2324,7 +2330,8 @@ export class PhylogenomicsOverlay {
       towardBigTree.normalize();
       const perpDir = new THREE.Vector3().crossVectors(UP_AXIS, towardBigTree).normalize();
 
-      // 1. Build a real recursive phylogenetic tree from each virus's `cladePath`!
+      // 1. Group viral entries by independent ICTV viral realm (polyphyletic: NO fake shared viral LUCA trunk!)
+      //    Each viral realm grows as its own physically separate miniature oak tree on the left meadow!
       interface ViralTreeNode {
         name: string;
         children: ViralTreeNode[];
@@ -2333,338 +2340,401 @@ export class PhylogenomicsOverlay {
         depth: number;
       }
 
-      // Detect whether this dataset spans multiple viral realms (e.g., Revtraviricetes + Riboviria + Naldaviricetes + Varidnaviria)
-      const hasMultiRealmVirosphere = treeEntries.some((rt) => {
-        const p = virals[rt.idx].cladePath;
-        return p && p.length > 0 && p[0] !== 'Revtraviricetes';
-      });
-      const viralRootName = hasMultiRealmVirosphere ? 'Virosphere' : 'Revtraviricetes';
-      const viralRootSubtitle = hasMultiRealmVirosphere
-        ? 'Retroviruses, RNA Fossils & Giant Viruses'
-        : 'Retrovirus & Retroelement Tree';
-
-      const rootNode: ViralTreeNode = {
-        name: viralRootName,
-        children: [],
-        leafCount: 0,
-        depth: 0,
+      const REALM_SUBTITLES: Record<string, string> = {
+        Revtraviricetes: 'Retrovirus & Retroelement Tree',
+        'Riboviria (RNA Viruses)': 'Non-Retroviral RNA Virus Fossils',
+        'Naldaviricetes (Polydnaviruses)': 'Domesticated Wasp Polydnaviruses',
+        'Varidnaviria (Giant Viruses)': 'Giant DNA Viruses (Nucleocytoviricota)',
+      };
+      const REALM_SHORT_TITLES: Record<string, string> = {
+        Revtraviricetes: 'Revtraviricetes',
+        'Riboviria (RNA Viruses)': 'Riboviria',
+        'Naldaviricetes (Polydnaviruses)': 'Naldaviricetes',
+        'Varidnaviria (Giant Viruses)': 'Varidnaviria',
       };
 
+      const entriesByRealm = new Map<string, Array<{ idx: number; anchor: PhylogenomicAnchor | null }>>();
       for (const rt of treeEntries) {
         const v = virals[rt.idx];
         const rawPath =
           v.cladePath && v.cladePath.length > 0
             ? v.cladePath
             : ['Revtraviricetes', v.group || 'Retroviridae'];
-        // Start beneath root (strip redundant root segment if it matches viralRootName)
-        const subPath = rawPath[0] === viralRootName ? rawPath.slice(1) : rawPath;
-        let cur = rootNode;
-        for (const seg of subPath) {
-          let next = cur.children.find((c) => !c.viralItem && c.name === seg);
-          if (!next) {
-            next = { name: seg, children: [], leafCount: 0, depth: cur.depth + 1 };
-            cur.children.push(next);
-          }
-          cur = next;
-        }
-        cur.children.push({
-          name: v.name,
-          children: [],
-          viralItem: rt,
-          leafCount: 1,
-          depth: cur.depth + 1,
-        });
+        const realmName = rawPath[0];
+        const list = entriesByRealm.get(realmName);
+        if (list) list.push(rt);
+        else entriesByRealm.set(realmName, [rt]);
       }
 
-      // Collapse single-child pass-through clades (except root) so the mini oak stays lush & well-proportioned
-      const collapseSingleChild = (node: ViralTreeNode): ViralTreeNode => {
-        node.children = node.children.map(collapseSingleChild);
-        if (node !== rootNode && !node.viralItem && node.children.length === 1 && !node.children[0].viralItem) {
-          return node.children[0];
-        }
-        return node;
-      };
-      collapseSingleChild(rootNode);
+      // Sort realms largest-first so Revtraviricetes anchors the scenic center of the viral grove
+      const realmGroups = Array.from(entriesByRealm.entries()).sort((a, b) => b[1].length - a[1].length);
+      const maxRealmEntries = Math.max(1, realmGroups[0]?.[1].length ?? 1);
+      const realmCount = realmGroups.length;
+      const groveSpacing = THREE.MathUtils.clamp(miniHeight * 0.76, 68 * rootScale, 136 * rootScale);
 
-      const computeMetrics = (node: ViralTreeNode, depth: number): number => {
-        node.depth = depth;
-        if (node.viralItem) {
-          node.leafCount = 1;
-          return 1;
+      // Interleave largest viral realm toward the center of the curved viral grove
+      const realmSlots: number[] = [];
+      let putPos = true;
+      for (let i = 0; i < realmCount; i++) {
+        if (i === 0) realmSlots.push(0);
+        else if (putPos) {
+          realmSlots.push(i);
+          putPos = false;
+        } else {
+          realmSlots.unshift(i);
+          putPos = true;
         }
-        let sum = 0;
-        for (const ch of node.children) sum += computeMetrics(ch, depth + 1);
-        node.leafCount = Math.max(1, sum);
-        // Sort children so clades targeting higher cellular hosts lean gracefully upward/toward them
-        node.children.sort((a, b) => b.leafCount - a.leafCount);
-        return node.leafCount;
-      };
-      computeMetrics(rootNode, 0);
-
-      // 4 natural oak root buttresses gripping the meadow earth (matching the big cellular oak)
-      for (let r = 0; r < 4; r++) {
-        const ang = (r / 4) * Math.PI * 2 + 0.55;
-        const rDir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
-        const rLen = trunkR * (2.6 + deterministicHash(r, 23) * 1.1);
-        const rp0 = treeBase.clone().addScaledVector(UP_AXIS, trunkR * 1.05);
-        const rp1 = treeBase.clone().addScaledVector(rDir, rLen * 0.5).addScaledVector(UP_AXIS, trunkR * 0.42);
-        const rp2 = treeBase.clone().addScaledVector(rDir, rLen).addScaledVector(UP_AXIS, -trunkR * 0.25);
-        const rCurve = new THREE.CatmullRomCurve3([rp0, rp1, rp2]);
-        const rGeo = buildOrganicOakLimbGeometry(rCurve, trunkR * 0.46, trunkR * 0.14, 9, 8, false);
-        this.ownedGeometries.push(rGeo);
-        const rMesh = new THREE.Mesh(rGeo, oakBarkMat);
-        rMesh.receiveShadow = true;
-        miniTreeGroup.add(rMesh);
       }
 
-      let highestTipY = treeBase.y + miniHeight * 0.4;
       let branchSeed = 1;
-      const labeledClades = new Set<string>();
 
-      // Helper to collect all descendant ViralIntegration indices under a ViralTreeNode
-      const collectDescendantVirals = (n: ViralTreeNode, out: number[] = []): number[] => {
-        if (n.viralItem) out.push(n.viralItem.idx);
-        for (const ch of n.children) collectDescendantVirals(ch, out);
-        return out;
-      };
+      for (let slot = 0; slot < realmCount; slot++) {
+        const [realmName, realmEntries] = realmGroups[realmSlots[slot]];
+        const realmFraction = realmEntries.length / maxRealmEntries;
+        const realmScale =
+          realmCount === 1
+            ? 1.0
+            : THREE.MathUtils.lerp(0.62, 0.96, Math.pow(realmFraction, 0.35));
+        const rHeight = miniHeight * realmScale;
+        const rTrunkR = THREE.MathUtils.clamp(trunkR * THREE.MathUtils.lerp(0.68, 1.0, realmScale), 2.1, 9.6);
 
-      // Helper to add a crisp small dark-glass clade pill directly on the miniature oak tree (clickable!)
-      const addMiniCladeLabel = (
-        text: string,
-        pos: THREE.Vector3,
-        cladeIndex: number,
-        subtitle?: string,
-        isTitle = false,
-      ) => {
-        const lbl = createViralCladeLabelSprite(
-          text,
-          subtitle,
-          isTitle ? 'rgba(217, 155, 67, 0.85)' : 'rgba(203, 213, 225, 0.45)',
-        );
-        this.ownedTextures.push(lbl.texture);
-        this.ownedMaterials.push(lbl.material);
-        const h = isTitle
-          ? THREE.MathUtils.clamp(miniHeight * 0.068, 6.8 * rootScale, 11.5 * rootScale)
-          : THREE.MathUtils.clamp(miniHeight * 0.042, 4.4 * rootScale, 7.6 * rootScale);
-        lbl.sprite.scale.set(h * lbl.aspect, h, 1);
-        lbl.sprite.position.copy(pos);
-        lbl.sprite.userData = {
-          isPhylogenomic: true,
-          phylogenomicKind: 'viralClade',
-          viralCladeIndex: cladeIndex,
+        // Spread independent viral realm trees cleanly along a gentle curved grove beside the cellular oak,
+        // seated accurately ON TOP of the local rolling meadow hillside!
+        const slotCentered = realmCount === 1 ? 0 : slot - (realmCount - 1) * 0.5;
+        const alongPerp = slotCentered * groveSpacing;
+        const backCurve = -Math.abs(slotCentered) * groveSpacing * 0.28;
+        const realmBase = treeBase
+          .clone()
+          .addScaledVector(perpDir, alongPerp)
+          .addScaledVector(towardBigTree, backCurve);
+        const realmMeadowX = (realmBase.x - rootOffset.x) / rootScale;
+        const realmMeadowZ = (realmBase.z - rootOffset.z) / rootScale;
+        const realmGroundY = getTerrainCollarHeight(realmMeadowX, realmMeadowZ, rTrunkR / rootScale);
+        realmBase.y = rootOffset.y + (realmGroundY - 0.5) * rootScale;
+
+        const rootNode: ViralTreeNode = {
+          name: realmName,
+          children: [],
+          leafCount: 0,
+          depth: 0,
         };
-        miniTreeGroup.add(lbl.sprite);
-        this.viralLabelSprites.push({ sprite: lbl.sprite, aspect: lbl.aspect, isTitle });
-        this.pickables.push(lbl.sprite);
-      };
 
-      let rootCladeIdx = 0;
+        for (const rt of realmEntries) {
+          const v = virals[rt.idx];
+          const rawPath =
+            v.cladePath && v.cladePath.length > 0
+              ? v.cladePath
+              : ['Revtraviricetes', v.group || 'Retroviridae'];
+          const subPath = rawPath[0] === realmName ? rawPath.slice(1) : rawPath;
+          let cur = rootNode;
+          for (const seg of subPath) {
+            let next = cur.children.find((c) => !c.viralItem && c.name === seg);
+            if (!next) {
+              next = { name: seg, children: [], leafCount: 0, depth: cur.depth + 1 };
+              cur.children.push(next);
+            }
+            cur = next;
+          }
+          cur.children.push({
+            name: v.name,
+            children: [],
+            viralItem: rt,
+            leafCount: 1,
+            depth: cur.depth + 1,
+          });
+        }
 
-      // Recursive oak branch builder with C1 tangent-continuous tucked forks & domed joints!
-      const growNode = (
-        node: ViralTreeNode,
-        forkCenter: THREE.Vector3,
-        incomingTan: THREE.Vector3,
-        growDir: THREE.Vector3,
-        startR: number,
-        segLen: number,
-        isTrunk: boolean,
-        pathSoFar: string[],
-      ) => {
-        const mySeed = branchSeed++;
-        const myPath = [...pathSoFar, node.name];
-        const endR = node.viralItem
-          ? Math.max(0.38 * rootScale, startR * 0.48)
-          : Math.max(0.72 * rootScale, startR * (isTrunk ? 0.72 : 0.76));
+        // Collapse single-child pass-through clades (except root) so each mini oak stays lush & well-proportioned
+        const collapseSingleChild = (node: ViralTreeNode): ViralTreeNode => {
+          node.children = node.children.map(collapseSingleChild);
+          if (node !== rootNode && !node.viralItem && node.children.length === 1 && !node.children[0].viralItem) {
+            return node.children[0];
+          }
+          return node;
+        };
+        collapseSingleChild(rootNode);
 
-        // Tuck branch base solidly inside the parent fork & align initial tangent with incomingTan
-        // so wood grain flows seamlessly across every fork with zero gaps or step seams!
-        const inTanNorm = incomingTan.clone().normalize();
-        const dirNorm = growDir.clone().normalize();
-        const tuckDepth = isTrunk ? 0 : Math.max(startR * 0.92, 0.9 * rootScale);
-        const p0 = forkCenter.clone().addScaledVector(inTanNorm, -tuckDepth);
-        const endPos = forkCenter
-          .clone()
-          .addScaledVector(dirNorm, segLen)
-          .addScaledVector(UP_AXIS, segLen * (isTrunk ? 0.02 : 0.04));
+        const computeMetrics = (node: ViralTreeNode, depth: number): number => {
+          node.depth = depth;
+          if (node.viralItem) {
+            node.leafCount = 1;
+            return 1;
+          }
+          let sum = 0;
+          for (const ch of node.children) sum += computeMetrics(ch, depth + 1);
+          node.leafCount = Math.max(1, sum);
+          node.children.sort((a, b) => b.leafCount - a.leafCount);
+          return node.leafCount;
+        };
+        computeMetrics(rootNode, 0);
 
-        const bendSide = (deterministicHash(mySeed, 31) - 0.5) * segLen * 0.16;
-        const c1 = forkCenter.clone().addScaledVector(inTanNorm, segLen * (isTrunk ? 0.36 : 0.32));
-        const c2 = endPos
-          .clone()
-          .addScaledVector(dirNorm, -segLen * 0.34)
-          .addScaledVector(perpDir, bendSide);
+        // 4 natural oak root buttresses hugging the local meadow hillside under each independent viral oak
+        for (let r = 0; r < 4; r++) {
+          const ang = (r / 4) * Math.PI * 2 + 0.55 + slot * 0.4;
+          const rDir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+          const rLen = rTrunkR * (2.6 + deterministicHash(r + slot * 7, 23) * 1.1);
+          const rp0 = realmBase.clone().addScaledVector(UP_AXIS, rTrunkR * 1.05);
+          const midPt = realmBase.clone().addScaledVector(rDir, rLen * 0.5);
+          const midGroundY =
+            rootOffset.y +
+            getTerrainSurfaceHeight((midPt.x - rootOffset.x) / rootScale, (midPt.z - rootOffset.z) / rootScale) *
+              rootScale;
+          const rp1 = new THREE.Vector3(midPt.x, Math.max(midGroundY + rTrunkR * 0.22, realmBase.y + rTrunkR * 0.42), midPt.z);
+          const tipPt = realmBase.clone().addScaledVector(rDir, rLen);
+          const tipGroundY =
+            rootOffset.y +
+            getTerrainSurfaceHeight((tipPt.x - rootOffset.x) / rootScale, (tipPt.z - rootOffset.z) / rootScale) *
+              rootScale;
+          const rp2 = new THREE.Vector3(tipPt.x, tipGroundY - rTrunkR * 0.35, tipPt.z);
+          const rCurve = new THREE.CatmullRomCurve3([rp0, rp1, rp2]);
+          const rGeo = buildOrganicOakLimbGeometry(rCurve, rTrunkR * 0.46, rTrunkR * 0.14, 9, 8, false);
+          this.ownedGeometries.push(rGeo);
+          const rMesh = new THREE.Mesh(rGeo, oakBarkMat);
+          rMesh.receiveShadow = true;
+          miniTreeGroup.add(rMesh);
+        }
 
-        const curve = new THREE.CubicBezierCurve3(p0, c1, c2, endPos);
-        const geo = buildOrganicOakLimbGeometry(
-          curve,
-          startR,
-          endR,
-          isTrunk ? 16 : node.viralItem ? 10 : 12,
-          isTrunk ? 12 : node.viralItem ? 8 : 10,
-          isTrunk,
-          !node.viralItem,
-        );
-        this.ownedGeometries.push(geo);
+        let highestTipY = realmBase.y + rHeight * 0.4;
+        const labeledClades = new Set<string>();
 
-        if (node.viralItem) {
-          const mesh = new THREE.Mesh(geo, oakBarkMat);
+        const collectDescendantVirals = (n: ViralTreeNode, out: number[] = []): number[] => {
+          if (n.viralItem) out.push(n.viralItem.idx);
+          for (const ch of n.children) collectDescendantVirals(ch, out);
+          return out;
+        };
+
+        const addMiniCladeLabel = (
+          text: string,
+          pos: THREE.Vector3,
+          cladeIndex: number,
+          subtitle?: string,
+          isTitle = false,
+        ) => {
+          const lbl = createViralCladeLabelSprite(
+            text,
+            subtitle,
+            isTitle ? 'rgba(217, 155, 67, 0.85)' : 'rgba(203, 213, 225, 0.45)',
+          );
+          this.ownedTextures.push(lbl.texture);
+          this.ownedMaterials.push(lbl.material);
+          const h = isTitle
+            ? THREE.MathUtils.clamp(rHeight * 0.072, 6.2 * rootScale, 11.0 * rootScale)
+            : THREE.MathUtils.clamp(rHeight * 0.044, 4.0 * rootScale, 7.2 * rootScale);
+          lbl.sprite.scale.set(h * lbl.aspect, h, 1);
+          lbl.sprite.position.copy(pos);
+          lbl.sprite.userData = {
+            isPhylogenomic: true,
+            phylogenomicKind: 'viralClade',
+            viralCladeIndex: cladeIndex,
+          };
+          miniTreeGroup.add(lbl.sprite);
+          this.viralLabelSprites.push({ sprite: lbl.sprite, aspect: lbl.aspect, isTitle });
+          this.pickables.push(lbl.sprite);
+        };
+
+        let rootCladeIdx = 0;
+
+        const growNode = (
+          node: ViralTreeNode,
+          forkCenter: THREE.Vector3,
+          incomingTan: THREE.Vector3,
+          growDir: THREE.Vector3,
+          startR: number,
+          segLen: number,
+          isTrunk: boolean,
+          pathSoFar: string[],
+        ) => {
+          const mySeed = branchSeed++;
+          const myPath = [...pathSoFar, node.name];
+          const endR = node.viralItem
+            ? Math.max(0.36 * rootScale, startR * 0.48)
+            : Math.max(0.66 * rootScale, startR * (isTrunk ? 0.72 : 0.76));
+
+          const inTanNorm = incomingTan.clone().normalize();
+          const dirNorm = growDir.clone().normalize();
+          const tuckDepth = isTrunk ? 0 : Math.max(startR * 0.92, 0.85 * rootScale);
+          const p0 = forkCenter.clone().addScaledVector(inTanNorm, -tuckDepth);
+          const endPos = forkCenter
+            .clone()
+            .addScaledVector(dirNorm, segLen)
+            .addScaledVector(UP_AXIS, segLen * (isTrunk ? 0.02 : 0.04));
+
+          const bendSide = (deterministicHash(mySeed, 31) - 0.5) * segLen * 0.16;
+          const c1 = forkCenter.clone().addScaledVector(inTanNorm, segLen * (isTrunk ? 0.36 : 0.32));
+          const c2 = endPos
+            .clone()
+            .addScaledVector(dirNorm, -segLen * 0.34)
+            .addScaledVector(perpDir, bendSide);
+
+          const curve = new THREE.CubicBezierCurve3(p0, c1, c2, endPos);
+          const geo = buildOrganicOakLimbGeometry(
+            curve,
+            startR,
+            endR,
+            isTrunk ? 16 : node.viralItem ? 10 : 12,
+            isTrunk ? 12 : node.viralItem ? 8 : 10,
+            isTrunk,
+            !node.viralItem,
+          );
+          this.ownedGeometries.push(geo);
+
+          if (node.viralItem) {
+            const mesh = new THREE.Mesh(geo, oakBarkMat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData = {
+              isPhylogenomic: true,
+              phylogenomicKind: 'viral',
+              viralIndex: node.viralItem.idx,
+            };
+            miniTreeGroup.add(mesh);
+            this.pickables.push(mesh);
+
+            if (endPos.y > highestTipY) highestTipY = endPos.y;
+            const tipTangent = curve.getTangent(1.0).normalize();
+            viralTipMap.set(node.viralItem.idx, {
+              pos: endPos.clone(),
+              dir: tipTangent,
+              twigR: endR,
+            });
+            return;
+          }
+
+          const cladeMat = this.baseBarkMaterial.clone();
+          cladeMat.color = new THREE.Color(0xffffff);
+          cladeMat.emissive = new THREE.Color(0xd97706);
+          cladeMat.emissiveIntensity = 0.0;
+          this.ownedMaterials.push(cladeMat);
+
+          const mesh = new THREE.Mesh(geo, cladeMat);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
+          const viralCladeIndex = this.viralCladeVisuals.length;
+          if (isTrunk) rootCladeIdx = viralCladeIndex;
+
+          const descVirals = collectDescendantVirals(node);
+          const summary =
+            VIRAL_CLADE_SUMMARIES[node.name] ??
+            `${node.name}: evolutionary clade within an independent viral realm (${descVirals.length} viral lineage${descVirals.length === 1 ? '' : 's'} shown).`;
+
+          this.viralCladeVisuals.push({
+            info: {
+              index: viralCladeIndex,
+              name: node.name,
+              path: myPath,
+              summary,
+              viralIndices: descVirals,
+            },
+            mesh,
+            material: cladeMat,
+            focusPos: curve.getPoint(0.55),
+            focusRadius: Math.max(segLen * 0.58, startR * 4.2),
+          });
+
           mesh.userData = {
             isPhylogenomic: true,
-            phylogenomicKind: 'viral',
-            viralIndex: node.viralItem.idx,
+            phylogenomicKind: 'viralClade',
+            viralCladeIndex,
           };
           miniTreeGroup.add(mesh);
           this.pickables.push(mesh);
 
           if (endPos.y > highestTipY) highestTipY = endPos.y;
-          const tipTangent = curve.getTangent(1.0).normalize();
-          viralTipMap.set(node.viralItem.idx, {
-            pos: endPos.clone(),
-            dir: tipTangent,
-            twigR: endR,
-          });
-          return;
-        }
 
-        // Internal viral clade branch: give it its own oak material & full click/hover/focus support!
-        const cladeMat = this.baseBarkMaterial.clone();
-        cladeMat.color = new THREE.Color(0xffffff);
-        cladeMat.emissive = new THREE.Color(0xd97706);
-        cladeMat.emissiveIntensity = 0.0;
-        this.ownedMaterials.push(cladeMat);
-
-        const mesh = new THREE.Mesh(geo, cladeMat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        const viralCladeIndex = this.viralCladeVisuals.length;
-        if (isTrunk) rootCladeIdx = viralCladeIndex;
-
-        const descVirals = collectDescendantVirals(node);
-        const summary =
-          VIRAL_CLADE_SUMMARIES[node.name] ??
-          `${node.name}: evolutionary clade within the reverse-transcribing virosphere (${descVirals.length} genomic integration${descVirals.length === 1 ? '' : 's'} shown).`;
-
-        this.viralCladeVisuals.push({
-          info: {
-            index: viralCladeIndex,
-            name: node.name,
-            path: myPath,
-            summary,
-            viralIndices: descVirals,
-          },
-          mesh,
-          material: cladeMat,
-          focusPos: curve.getPoint(0.55),
-          focusRadius: Math.max(segLen * 0.58, startR * 4.2),
-        });
-
-        mesh.userData = {
-          isPhylogenomic: true,
-          phylogenomicKind: 'viralClade',
-          viralCladeIndex,
-        };
-        miniTreeGroup.add(mesh);
-        this.pickables.push(mesh);
-
-        if (endPos.y > highestTipY) highestTipY = endPos.y;
-
-        // Label major viral clades cleanly along the miniature oak's well-separated forks
-        // (including notable iconic viral families like Lentivirus, Hepadnaviridae, Caulimoviridae!)
-        const isNotableIconicClade =
-          node.name === 'Revtraviricetes' ||
-          node.name === 'Riboviria (RNA Viruses)' ||
-          node.name === 'Naldaviricetes (Polydnaviruses)' ||
-          node.name === 'Varidnaviria (Giant Viruses)' ||
-          node.name === 'Bornaviridae' ||
-          node.name === 'Filoviridae' ||
-          node.name === 'Bracovirus (Nudiviridae)' ||
-          node.name === 'Ichnovirus' ||
-          node.name === 'Nucleocytoviricota' ||
-          node.name === 'Lentivirus' ||
-          node.name === 'Alpharetrovirus' ||
-          node.name === 'Deltaretrovirus' ||
-          node.name === 'Hepadnaviridae' ||
-          node.name === 'Caulimoviridae';
-        if (!isTrunk && !labeledClades.has(node.name) && (node.children.length >= 2 || isNotableIconicClade)) {
-          labeledClades.add(node.name);
-          const lblPos = curve
-            .getPoint(0.76)
-            .clone()
-            .addScaledVector(UP_AXIS, Math.max(2.2 * rootScale, endR * 1.1));
-          addMiniCladeLabel(node.name, lblPos, viralCladeIndex);
-        }
-
-        const count = node.children.length;
-        const parentTan = curve.getTangent(1.0).normalize();
-        const basisRight = new THREE.Vector3().crossVectors(parentTan, UP_AXIS);
-        if (basisRight.lengthSq() < 1e-4) basisRight.copy(perpDir);
-        else basisRight.normalize();
-        const basisFwd = new THREE.Vector3().crossVectors(basisRight, parentTan).normalize();
-
-        // Spread wide in the camera-facing plane (towardBigTree = +X right, -towardBigTree = -X left!)
-        const allLeaves = node.children.every((c) => Boolean(c.viralItem));
-
-        for (let ci = 0; ci < count; ci++) {
-          const child = node.children[ci];
-          const u = count === 1 ? 0 : (ci / (count - 1)) * 2 - 1;
-          let childDir: THREE.Vector3;
-
-          if (allLeaves && count > 3) {
-            const fanAngle = u * 1.15;
-            const zSplay = (ci % 2 === 0 ? 1 : -1) * (0.42 + 0.36 * deterministicHash(mySeed + ci, 61));
-            childDir = new THREE.Vector3()
-              .addScaledVector(UP_AXIS, 0.56 + (1.0 - Math.abs(u)) * 0.34)
-              .addScaledVector(towardBigTree, Math.sin(fanAngle) * 0.82 + 0.14)
-              .addScaledVector(perpDir, zSplay * 0.62)
-              .normalize();
-          } else if (count <= 3) {
-            const sideX = count === 1 ? 0.12 : u * 0.78;
-            const depthZ = count === 1 ? 0 : (ci % 2 === 0 ? 1 : -1) * 0.28;
-            childDir = parentTan
+          const isNotableIconicClade =
+            node.name === 'Bornaviridae' ||
+            node.name === 'Filoviridae' ||
+            node.name === 'Bracovirus (Nudiviridae)' ||
+            node.name === 'Ichnovirus' ||
+            node.name === 'Mimiviridae' ||
+            node.name === 'Pandoraviridae' ||
+            node.name === 'Lentivirus' ||
+            node.name === 'Alpharetrovirus' ||
+            node.name === 'Deltaretrovirus' ||
+            node.name === 'Hepadnaviridae' ||
+            node.name === 'Caulimoviridae';
+          if (!isTrunk && !labeledClades.has(node.name) && (node.children.length >= 2 || isNotableIconicClade)) {
+            labeledClades.add(node.name);
+            const lblPos = curve
+              .getPoint(0.76)
               .clone()
-              .multiplyScalar(0.62)
-              .addScaledVector(towardBigTree, sideX)
-              .addScaledVector(perpDir, depthZ)
-              .addScaledVector(UP_AXIS, 0.36)
-              .normalize();
-          } else {
-            const az = (ci / count) * Math.PI * 2 + deterministicHash(mySeed, ci) * 0.4;
-            const spreadAngle = 0.68;
-            childDir = parentTan
-              .clone()
-              .multiplyScalar(Math.cos(spreadAngle))
-              .addScaledVector(basisRight, Math.sin(spreadAngle) * Math.cos(az))
-              .addScaledVector(basisFwd, Math.sin(spreadAngle) * Math.sin(az))
-              .addScaledVector(UP_AXIS, 0.22)
-              .normalize();
+              .addScaledVector(UP_AXIS, Math.max(2.0 * rootScale, endR * 1.1));
+            addMiniCladeLabel(node.name, lblPos, viralCladeIndex);
           }
 
-          const weightRatio = child.leafCount / Math.max(1, node.leafCount);
-          // Smooth pipe-model radius coupling so child branches emerge flush without abrupt step drops!
-          const childStartR = child.viralItem
-            ? THREE.MathUtils.clamp(endR * (count > 3 ? 0.48 : 0.64), 0.48 * rootScale, endR * 0.88)
-            : THREE.MathUtils.clamp(endR * Math.pow(weightRatio, 0.36), endR * 0.64, endR * 0.96);
-          const childLen = child.viralItem
-            ? miniHeight * (0.18 + deterministicHash(child.viralItem.idx, 89) * 0.08)
-            : segLen * THREE.MathUtils.clamp(0.76 + weightRatio * 0.18, 0.68, 0.94);
+          const count = node.children.length;
+          const parentTan = curve.getTangent(1.0).normalize();
+          const basisRight = new THREE.Vector3().crossVectors(parentTan, UP_AXIS);
+          if (basisRight.lengthSq() < 1e-4) basisRight.copy(perpDir);
+          else basisRight.normalize();
+          const basisFwd = new THREE.Vector3().crossVectors(basisRight, parentTan).normalize();
 
-          growNode(child, endPos, parentTan, childDir, childStartR, childLen, false, myPath);
-        }
-      };
+          const allLeaves = node.children.every((c) => Boolean(c.viralItem));
 
-      const trunkDir = new THREE.Vector3(towardBigTree.x * 0.07, 1.0, towardBigTree.z * 0.04).normalize();
-      growNode(rootNode, treeBase, trunkDir, trunkDir, trunkR, miniHeight * 0.34, true, []);
+          for (let ci = 0; ci < count; ci++) {
+            const child = node.children[ci];
+            const u = count === 1 ? 0 : (ci / (count - 1)) * 2 - 1;
+            let childDir: THREE.Vector3;
 
-      // Crisp title badge centered directly over the miniature oak crown (clickable to focus Revtraviricetes!)
-      const signPos = new THREE.Vector3(
-        treeBase.x + towardBigTree.x * miniHeight * 0.16,
-        highestTipY + THREE.MathUtils.clamp(miniHeight * 0.095, 8.5 * rootScale, 15 * rootScale),
-        treeBase.z,
-      );
-      addMiniCladeLabel(viralRootName, signPos, rootCladeIdx, viralRootSubtitle, true);
+            if (allLeaves && count > 3) {
+              const fanAngle = u * 1.15;
+              const zSplay = (ci % 2 === 0 ? 1 : -1) * (0.42 + 0.36 * deterministicHash(mySeed + ci, 61));
+              childDir = new THREE.Vector3()
+                .addScaledVector(UP_AXIS, 0.56 + (1.0 - Math.abs(u)) * 0.34)
+                .addScaledVector(towardBigTree, Math.sin(fanAngle) * 0.82 + 0.14)
+                .addScaledVector(perpDir, zSplay * 0.62)
+                .normalize();
+            } else if (count <= 3) {
+              const sideX = count === 1 ? 0.12 : u * 0.78;
+              const depthZ = count === 1 ? 0 : (ci % 2 === 0 ? 1 : -1) * 0.28;
+              childDir = parentTan
+                .clone()
+                .multiplyScalar(0.62)
+                .addScaledVector(towardBigTree, sideX)
+                .addScaledVector(perpDir, depthZ)
+                .addScaledVector(UP_AXIS, 0.36)
+                .normalize();
+            } else {
+              const az = (ci / count) * Math.PI * 2 + deterministicHash(mySeed, ci) * 0.4;
+              const spreadAngle = 0.68;
+              childDir = parentTan
+                .clone()
+                .multiplyScalar(Math.cos(spreadAngle))
+                .addScaledVector(basisRight, Math.sin(spreadAngle) * Math.cos(az))
+                .addScaledVector(basisFwd, Math.sin(spreadAngle) * Math.sin(az))
+                .addScaledVector(UP_AXIS, 0.22)
+                .normalize();
+            }
+
+            const weightRatio = child.leafCount / Math.max(1, node.leafCount);
+            const childStartR = child.viralItem
+              ? THREE.MathUtils.clamp(endR * (count > 3 ? 0.48 : 0.64), 0.44 * rootScale, endR * 0.88)
+              : THREE.MathUtils.clamp(endR * Math.pow(weightRatio, 0.36), endR * 0.64, endR * 0.96);
+            const childLen = child.viralItem
+              ? rHeight * (0.18 + deterministicHash(child.viralItem.idx, 89) * 0.08)
+              : segLen * THREE.MathUtils.clamp(0.76 + weightRatio * 0.18, 0.68, 0.94);
+
+            growNode(child, endPos, parentTan, childDir, childStartR, childLen, false, myPath);
+          }
+        };
+
+        const trunkDir = new THREE.Vector3(towardBigTree.x * 0.07, 1.0, towardBigTree.z * 0.04).normalize();
+        growNode(rootNode, realmBase, trunkDir, trunkDir, rTrunkR, rHeight * 0.34, true, []);
+
+        // Crisp title badge centered directly over THIS independent viral realm oak!
+        const signPos = new THREE.Vector3(
+          realmBase.x + towardBigTree.x * rHeight * 0.14,
+          highestTipY + THREE.MathUtils.clamp(rHeight * 0.10, 7.8 * rootScale, 14.5 * rootScale),
+          realmBase.z,
+        );
+        addMiniCladeLabel(
+          REALM_SHORT_TITLES[realmName] ?? realmName,
+          signPos,
+          rootCladeIdx,
+          REALM_SUBTITLES[realmName] ?? 'Independent Viral Realm',
+          true,
+        );
+      }
     }
 
     // 2. Plant a sculpted Botanical Bud (NO leaves!) at every viral twig tip & spin delicate
@@ -2711,13 +2781,17 @@ export class PhylogenomicsOverlay {
         budBasePos = p0.clone();
       }
 
-      // Sculpted closed Botanical Bud crowning every oak twig tip (NO leaves!)
+      // Sculpted closed Botanical Bud crowning every oak twig tip (NO leaves!):
+      // Living extant/active viruses wear fresh spring-green buds; ancient endogenous viral fossils wear warm amber-bronze!
       const budGeo = getViralBudGeometry();
-      const budBaseColorHex = isExogenousStandalone
-        ? 0x7c7a6e // subtle silvery-bronze dormant bud for iconic standalone exogenous viruses (HIV-1, RSV, HBV...)
+      const isLivingActiveVirus =
+        isExogenousStandalone ||
+        /\b(korv|mimivirus|pandoravirus|tupanvirus)\b/i.test(`${v.id} ${v.name}`);
+      const budBaseColorHex = isLivingActiveVirus
+        ? 0x607853 // muted earthy olive-sage green bud for living active viruses
         : v.kind === 'retroelement'
-          ? 0x877b4c
-          : 0x9b6b43;
+          ? 0x745d47
+          : 0x6c523e; // natural woody dormant brown bud for ancient endogenous viral fossils
       const budMat = new THREE.MeshStandardMaterial({
         color: budBaseColorHex,
         emissive: 0xd97706,

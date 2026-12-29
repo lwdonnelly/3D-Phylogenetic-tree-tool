@@ -80,7 +80,7 @@ import {
 } from './prunedTree';
 import { ExportBranchSpec, exportTreeModel } from './treeExport';
 import { CameraMode, CameraRig } from './controls';
-import { EnvironmentController, getTerrainHeight } from './environment';
+import { EnvironmentController, getTerrainCollarHeight } from './environment';
 import { randomSeed, readUrlState, writeUrlState } from './rng';
 import { fetchWikiSummary, WikiContext, WikiSummary } from './wiki';
 import { CladeExplorer } from './explorer';
@@ -2575,6 +2575,13 @@ function renderPhylogenomicStoryChips(): void {
   addReticStory('🐕 Wolf → Arctic Sled', 'arctic sled');
   addReticStory('🗣️ Norman French → English', 'norman french');
   addReticStory('⚔️ Old Norse → English', 'old norse');
+  addReticStory('🤒 2009 Flu Reassortment', 'triple-reassortant');
+  addReticStory('🦠 SARS-CoV-2 Spike Recomb', 'sars-cov-2');
+  addReticStory('🛰️ Sputnik Virophage', 'sputnik');
+  addReticStory('🛡️ Mavirus Defense', 'mavirus');
+  addReticStory('🧬 Polinton ↔ Virophage', 'polinton');
+  addReticStory('🐵 SIVcpz → HIV-1', 'sivcpz');
+  addReticStory('🐝 Baculovirus ↔ Bracovirus', 'pif');
 
   addWgdStory('🪵 2R Vertebrate WGD', '2r');
   addWgdStory('🪵 γ Core Eudicot 3×', 'core eudicot');
@@ -2594,6 +2601,9 @@ function renderPhylogenomicStoryChips(): void {
   addAltStory('🐘 Placental Root (44%)', 'placentalia');
   addAltStory('🦁 Big-Cat ILS (48%)', 'panthera');
   addAltStory('🦋 Heliconius ILS (50%)', 'heliconius');
+  addAltStory('🤒 Flu Reassortment (34%)', 'orthomyxoviridae');
+  addAltStory('🦠 Sarbecovirus Mosaic (42%)', 'coronaviridae');
+  addAltStory('🧬 Giant Virus Chimera (48%)', 'nucleocytoviricota');
 
   for (const s of stories.slice(0, 12)) {
     const btn = document.createElement('button');
@@ -3243,14 +3253,22 @@ function computeFractalOverviewCamera(): { pos: THREE.Vector3; target: THREE.Vec
       const vFovRad = THREE.MathUtils.degToRad(camera.fov);
       const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * camera.aspect);
       const horizSpan = Math.max(size.x, size.z);
-      const distV = (size.y * 0.62) / Math.tan(vFovRad * 0.5);
-      const distH = (horizSpan * 0.74) / Math.tan(hFovRad * 0.5);
-      const dist = THREE.MathUtils.clamp(Math.max(distV, distH, 165), 180, 540);
-      const pos = new THREE.Vector3(
-        target.x + dist * 0.28,
-        target.y + size.y * 0.10,
-        target.z + dist * 0.96,
-      );
+      const isForestOverview = Boolean(fractalData?.isForest && fractalEngine.getFocusRootId() === 0);
+      const distV = (size.y * (isForestOverview ? 0.68 : 0.62)) / Math.tan(vFovRad * 0.5);
+      const distH = (horizSpan * (isForestOverview ? 0.56 : 0.74)) / Math.tan(hFovRad * 0.5);
+      const maxDist = isForestOverview ? 860 : 540;
+      const dist = THREE.MathUtils.clamp(Math.max(distV, distH, 165), 180, maxDist);
+      const pos = isForestOverview
+        ? new THREE.Vector3(
+            target.x + dist * 0.14,
+            target.y + Math.max(size.y * 0.24, dist * 0.24),
+            target.z + dist * 0.96,
+          )
+        : new THREE.Vector3(
+            target.x + dist * 0.28,
+            target.y + size.y * 0.10,
+            target.z + dist * 0.96,
+          );
       return { pos, target };
     }
   }
@@ -3729,10 +3747,18 @@ function setFractalMrca(slot: 'A' | 'B', nodeId: number): void {
   if (fractalMrcaA !== null && fractalMrcaB !== null) {
     activeFractalMrca = fractalData.findMrca(fractalMrcaA, fractalMrcaB);
     const mrcaId = activeFractalMrca.mrca;
-    mrcaAncestorName.textContent = fractalData.getDisplayName(mrcaId);
+    mrcaAncestorName.textContent = activeFractalMrca.independentOrigins
+      ? 'No Shared Ancestor'
+      : fractalData.getDisplayName(mrcaId);
 
     const stepSummary = `${activeFractalMrca.pathToA.length} steps to A · ${activeFractalMrca.pathToB.length} steps to B`;
-    if (activeFractalMrca.divergenceMa !== null) {
+    if (activeFractalMrca.independentOrigins && activeFractalMrca.originRoots) {
+      const originA = fractalData.getDisplayName(activeFractalMrca.originRoots[0]);
+      const originB = fractalData.getDisplayName(activeFractalMrca.originRoots[1]);
+      mrcaResultMeta.innerHTML =
+        `<span class="mrca-time-highlight">Independent origins (${escapeHtml(originA)} vs. ${escapeHtml(originB)})</span>` +
+        `These two lineages stand on separate trees with no documented common ancestor.`;
+    } else if (activeFractalMrca.divergenceMa !== null) {
       const divMa = activeFractalMrca.divergenceMa;
       const period = getGeologicalPeriod(divMa);
       const totalDist = activeFractalMrca.evolutionaryDistanceMa ?? divMa * 2;
@@ -3974,7 +4000,7 @@ function plantSubtree(): void {
   const radius = 180 + Math.random() * 520;
   const x = Math.cos(angle) * radius;
   const z = Math.sin(angle) * radius;
-  const y = getTerrainHeight(x, z);
+  const y = getTerrainCollarHeight(x, z, 6) - 0.5;
 
   const tree = buildFractalTree(
     root,
@@ -4160,13 +4186,18 @@ function loadFractalDatasetData(data: FractalTreeData): void {
                         ? 'Fossil Ma'
                         : 'Molecular Ma'
                       : 'Time-Calibrated';
-  statsBadge.textContent = `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
+  const forestCount = fractalData.isForest ? fractalData.getChildCount(0) : 0;
+  statsBadge.textContent = fractalData.isForest
+    ? `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${forestCount} Independent Trees`
+    : `${fractalData.speciesCount.toLocaleString()} ${fractalData.unitLabel} · ${dateTag}`;
   mobileToolsStatsEl.textContent = statsBadge.textContent;
   configureTimeTravelForData(fractalData);
   syncDinoHypothesisCard();
   syncPhylogenomicsCard();
   renderSourcesTab();
-  if (fractalData.hasPhylogenomics()) {
+  if (fractalData.isForest) {
+    showToast(`Grove Mode: ${forestCount} independent origin trees standing side-by-side (no single common ancestor)`);
+  } else if (fractalData.hasPhylogenomics()) {
     showToast('Phylogenomics Mode: 3D Spanish Moss (gCF), Organic Liana Vines, WGD Bark Burls & Ghost Trees');
   }
 

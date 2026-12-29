@@ -690,34 +690,37 @@ export class Tree2DView {
 
     const drawEdges = (parent: LayoutNode) => {
       const pScreen = this.worldToScreen(parent.x, parent.y);
+      const isVirtualForestRoot = Boolean(this.fractalData?.isForest && parent.id === 0);
       for (const child of parent.children) {
         const cScreen = this.worldToScreen(child.x, child.y);
-        const style = this.getEdgeStyle(child);
+        if (!isVirtualForestRoot) {
+          const style = this.getEdgeStyle(child);
 
-        ctx.strokeStyle = style.stroke;
-        ctx.lineWidth = style.width;
-        ctx.beginPath();
+          ctx.strokeStyle = style.stroke;
+          ctx.lineWidth = style.width;
+          ctx.beginPath();
 
-        if (this.layout === 'phylogram') {
-          // Clean phylogenetic elbow with subtle rounded corner
-          ctx.moveTo(pScreen.sx, pScreen.sy);
-          ctx.lineTo(pScreen.sx, cScreen.sy);
-          ctx.lineTo(cScreen.sx, cScreen.sy);
-        } else {
-          // Concentric arc at parent radius -> radial spoke out to child
-          const origin = this.worldToScreen(0, 0);
-          const parentR = parent.radius * this.zoom;
-          if (parentR > 1.5) {
-            let delta = child.angle - parent.angle;
-            while (delta > Math.PI) delta -= Math.PI * 2;
-            while (delta < -Math.PI) delta += Math.PI * 2;
-            ctx.arc(origin.sx, origin.sy, parentR, parent.angle, parent.angle + delta, delta < 0);
-          } else {
+          if (this.layout === 'phylogram') {
+            // Clean phylogenetic elbow with subtle rounded corner
             ctx.moveTo(pScreen.sx, pScreen.sy);
+            ctx.lineTo(pScreen.sx, cScreen.sy);
+            ctx.lineTo(cScreen.sx, cScreen.sy);
+          } else {
+            // Concentric arc at parent radius -> radial spoke out to child
+            const origin = this.worldToScreen(0, 0);
+            const parentR = parent.radius * this.zoom;
+            if (parentR > 1.5) {
+              let delta = child.angle - parent.angle;
+              while (delta > Math.PI) delta -= Math.PI * 2;
+              while (delta < -Math.PI) delta += Math.PI * 2;
+              ctx.arc(origin.sx, origin.sy, parentR, parent.angle, parent.angle + delta, delta < 0);
+            } else {
+              ctx.moveTo(pScreen.sx, pScreen.sy);
+            }
+            ctx.lineTo(cScreen.sx, cScreen.sy);
           }
-          ctx.lineTo(cScreen.sx, cScreen.sy);
+          ctx.stroke();
         }
-        ctx.stroke();
 
         drawEdges(child);
       }

@@ -132,6 +132,52 @@ const DATASET_SOURCES: Record<string, DatasetSourceBundle> = {
     ],
   },
 
+  '/data/virosphere.fractal.json': {
+    overview:
+      'Polyphyletic 4-tree Forest Grove of 117 iconic viruses following ICTV viral megataxonomy — showing Riboviria (True RNA), Revtraviricetes (Retroviruses & ERVs), Varidnaviria (Giant Viruses, Pox & Adenoviruses), and Naldaviricetes (Domesticated Wasp Polydnaviruses & Baculoviruses) as four independent origins with real reassortment, recombination & virophage reticulations.',
+    citations: [
+      {
+        authors: 'Koonin et al. (ICTV Virus Megataxonomy)',
+        year: '2020',
+        title: 'Global Organization and Proposed Megataxonomy of the Virus World',
+        venue: 'Microbiology and Molecular Biology Reviews 84(2): e00061-19',
+        note: 'Foundational polyphyletic multi-realm classification of the global virosphere',
+        url: 'https://doi.org/10.1128/MMBR.00061-19',
+      },
+      {
+        authors: 'Wolf et al.',
+        year: '2018',
+        title: 'Origins and Evolution of the Global RNA Virome',
+        venue: 'mBio 9(6): e02329-18',
+        note: 'Five major phyla of Orthornavirae (Riboviria) united by RdRp phylogeny',
+        url: 'https://doi.org/10.1128/mBio.02329-18',
+      },
+      {
+        authors: 'Smith et al. (2009) & Boni et al. (2020)',
+        year: '2009–2020',
+        title: 'Origins and evolutionary genomics of the 2009 swine-origin H1N1 influenza A epidemic & Sarbecovirus recombination',
+        venue: 'Nature 459: 1122–1125 · Nature Microbiology 5: 1408–1417',
+        note: '8-segment Influenza A triple-reassortment & SARS-CoV-2 Spike mosaic evolution',
+        url: 'https://doi.org/10.1038/nature08182',
+      },
+      {
+        authors: 'La Scola et al. (2008), Fischer & Hackl (2016) & Schulz et al. (2020)',
+        year: '2008–2020',
+        title: 'The Sputnik virophage, Mavirus host-defense symbiosis & Nucleocytoviricota giant virus diversity',
+        venue: 'Nature 455: 100–104 · Nature 540: 288–291 · Nature 578: 432–436',
+        note: 'Giant viruses (1.2–2.5 Mb) & virophages that infect giant-virus factories',
+        url: 'https://doi.org/10.1038/nature07218',
+      },
+      {
+        authors: 'Ghosh et al. (2024), Pastuzyn et al. (2018) & Bézier et al. (2009)',
+        year: '2009–2024',
+        title: 'RetroMyelin, Arc Neuronal Capsids & Domesticated Wasp Bracoviruses',
+        venue: 'Cell 187 · Cell 172 · Science 323',
+        url: 'https://doi.org/10.1016/j.cell.2024.01.011',
+      },
+    ],
+  },
+
   '/data/phylogenomics-virome.fractal.json': {
     overview:
       'Multi-realm paleovirology and viral symbiosis network connecting four distinct viral realms (Revtraviricetes, Riboviria, Naldaviricetes & Varidnaviria) to their eukaryotic hosts.',

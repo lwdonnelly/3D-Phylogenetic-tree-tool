@@ -55,6 +55,55 @@ export function getTerrainHeight(x: number, z: number): number {
   return (h1 + h2 + h3 + 8) * mask;
 }
 
+const TERRAIN_SIZE = 5200;
+const TERRAIN_SEGS = 64;
+const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
+const TERRAIN_STEP = TERRAIN_SIZE / TERRAIN_SEGS;
+
+/**
+ * Exact triangle-interpolated Y elevation of the rendered 64×64 meadow terrain mesh at (x, z),
+ * matching `PlaneGeometry(5200, 5200, 64, 64)` rotated `-PI/2` around X.
+ */
+export function getTerrainSurfaceHeight(x: number, z: number): number {
+  const gx = THREE.MathUtils.clamp((x + TERRAIN_HALF) / TERRAIN_STEP, 0, TERRAIN_SEGS - 1e-4);
+  const gz = THREE.MathUtils.clamp((z + TERRAIN_HALF) / TERRAIN_STEP, 0, TERRAIN_SEGS - 1e-4);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const fx = gx - ix;
+  const fz = gz - iz;
+
+  const x0 = -TERRAIN_HALF + ix * TERRAIN_STEP;
+  const x1 = x0 + TERRAIN_STEP;
+  const z0 = -TERRAIN_HALF + iz * TERRAIN_STEP;
+  const z1 = z0 + TERRAIN_STEP;
+
+  const h00 = getTerrainHeight(x0, z0);
+  const h10 = getTerrainHeight(x1, z0);
+  const h01 = getTerrainHeight(x0, z1);
+  const h11 = getTerrainHeight(x1, z1);
+
+  if (fx + fz <= 1) {
+    return h00 + fx * (h10 - h00) + fz * (h01 - h00);
+  }
+  return h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
+}
+
+/**
+ * Returns the ground seating Y for a tree trunk of radius `collarRadius` at (x, z):
+ * samples the center and 4 cardinal collar edges so a tree on a hillside stands proudly
+ * ON TOP of the hill while its flared downhill roots still grip solidly into the soil!
+ */
+export function getTerrainCollarHeight(x: number, z: number, collarRadius = 8): number {
+  const r = Math.max(2, collarRadius * 1.15);
+  return Math.min(
+    getTerrainSurfaceHeight(x, z),
+    getTerrainSurfaceHeight(x + r, z),
+    getTerrainSurfaceHeight(x - r, z),
+    getTerrainSurfaceHeight(x, z + r),
+    getTerrainSurfaceHeight(x, z - r),
+  );
+}
+
 function createSoftParticleTexture(): THREE.CanvasTexture {
   const size = 64;
   const canvas = document.createElement('canvas');

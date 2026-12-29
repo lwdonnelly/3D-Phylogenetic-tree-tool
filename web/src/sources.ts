@@ -13,6 +13,322 @@ export interface DatasetSourceBundle {
 }
 
 const DATASET_SOURCES: Record<string, DatasetSourceBundle> = {
+  '/data/phylogenomics-mega.fractal.json': {
+    overview:
+      'Flagship 59,283-species Mega Phylogenomic Tree of Life uniting all living vertebrates (TimeTree 5 + NCBI Taxonomy + VertLife mammal support), Bacteria, Asgard Archaea, Amoebozoa, Flowering Plant K-Pg WGD bursts, Citrus/Wheat/Strawberry/Coffee hybrids, Cross-Kingdom HGT (Whitefly, Aphids, Ferns, Herring→Smelt, Rotifers, Sweet Potato), Anopheles 98% autosome swap, 233-Primate baboon/macaque & Baleen Whale reticulations, African Great Lakes cichlid swarms, archaic hominins, and a 4-realm Virosphere oak tree (RetroMyelin, ERVs, Wasp Polydnaviruses, Bornavirus/Ebola fossils & Giant Viruses) + 5 DNA-transposon Shelf Fungi.',
+    citations: [
+      {
+        authors: 'Kumar et al. (2022) & Schoch et al. (2020)',
+        year: '2022',
+        title: 'TimeTree 5 & NCBI Taxonomy (59,190 Living Vertebrate Species Backbone)',
+        venue: 'Mol Biol Evol 39(8): msac174 · Database 2020: baaa062',
+        note: 'Time-calibrated vertebrate mega-tree with 26,699+ common names',
+        url: 'https://timetree.org',
+      },
+      {
+        authors: 'Ghosh et al. (2024), Bézier et al. (2009), Horie et al. (2010) & Schulz et al. (2020)',
+        year: '2009–2024',
+        title: 'Multi-Realm Virosphere: RetroMyelin, Domesticated Wasp Polydnaviruses, Bornavirus/Filovirus NIRVs & Giant Viruses',
+        venue: 'Cell 187 · Science 323 · Nature 463 · Nature 578',
+        url: 'https://doi.org/10.1016/j.cell.2024.01.011',
+      },
+      {
+        authors: 'Xia et al. (2021), Moran & Jarvik (2010), Li et al. (2014), Flot et al. (2013) & Graham & Davies (2021)',
+        year: '2010–2021',
+        title: 'Cross-Kingdom Horizontal Gene Transfer: Whitefly BtPMaT1, Aphid Carotenoids, Fern Neochrome, Bdelloid Rotifers & Herring→Smelt Antifreeze',
+        venue: 'Cell · Science · PNAS · Nature · Trends Genet',
+        url: 'https://doi.org/10.1016/j.cell.2021.02.014',
+      },
+      {
+        authors: 'Fontaine et al. (2015), Zuntini et al. (2024), Kuderna et al. (2023), Árnason et al. (2018) & Ronco et al. (2021)',
+        year: '2015–2024',
+        title: 'Anopheles 98% Autosomal Introgression, Kew 9,500 Flowering Plants, 233-Primate Genomes, Baleen Whales & Lake Tanganyika Cichlids',
+        venue: 'Science · Nature · Science Advances',
+        url: 'https://doi.org/10.1126/science.1258524',
+      },
+      {
+        authors: 'Upham, Esselstyn & Jetz (2019), Stiller et al. (2024) & Foley et al. / Zoonomia (2023)',
+        year: '2019–2024',
+        title: 'VertLife Mammal Support, 363-Bird Phylogenome & Zoonomia 240-Mammal Genomic Timescale',
+        venue: 'PLOS Biology · Nature 629 · Science 380',
+        url: 'https://doi.org/10.1038/s41586-024-07323-1',
+      },
+      {
+        authors: 'Pastuzyn et al. (2018), Mi et al. (2000), Grow et al. (2015), Xia et al. (2024) & Kapitonov & Jurka (2005)',
+        year: '2000–2024',
+        title: 'Endogenous Retroviruses & DNA Transposons (Arc, Syncytins, HERV-K, AluY-TBXT, KoRV, Transib RAG1/2 & SPIN)',
+        venue: 'Cell · Nature · Science · PLOS Biology · PNAS',
+        url: 'https://doi.org/10.1016/j.cell.2017.12.024',
+      },
+      {
+        authors: 'Green et al. (2010), Reich et al. (2010), Wu et al. (2018), IWGSC (2018) & Edger et al. (2019)',
+        year: '2010–2019',
+        title: 'Archaic Hominin Introgression, Citrus Hybrids, Bread Wheat (6n) & Octoploid Strawberry (8n)',
+        venue: 'Science · Nature · Nature Genetics',
+        url: 'https://doi.org/10.1126/science.1188021',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-hgt.fractal.json': {
+    overview:
+      'Confirmed cross-kingdom Horizontal Gene Transfer (HGT) network spanning Bacteria, Fungi, Plants, Insects, Rotifers & Fishes — showing functional genes jumping across distant domains of life.',
+    citations: [
+      {
+        authors: 'Xia et al.',
+        year: '2021',
+        title: 'Whitefly hijacks a plant detoxification gene that neutralizes plant toxins',
+        venue: 'Cell 184(7): 1693–1705',
+        note: 'First confirmed Plant → Insect functional HGT (BtPMaT1)',
+        url: 'https://doi.org/10.1016/j.cell.2021.02.014',
+      },
+      {
+        authors: 'Moran & Jarvik',
+        year: '2010',
+        title: 'Lateral transfer of genes from fungi underlies carotenoid production in aphids',
+        venue: 'Science 328(5978): 624–627',
+        note: 'Fungi → Pea Aphid red/green pigment synthesis',
+        url: 'https://doi.org/10.1126/science.1187113',
+      },
+      {
+        authors: 'Li et al.',
+        year: '2014',
+        title: 'Horizontal transfer of an adaptive chimeric photoreceptor from bryophytes to ferns',
+        venue: 'PNAS 111(18): 6672–6677',
+        note: 'Hornwort → Fern Neochrome light-sensor transfer (~179 Ma)',
+        url: 'https://doi.org/10.1073/pnas.1319929111',
+      },
+      {
+        authors: 'Graham & Davies',
+        year: '2021',
+        title: 'Horizontal gene transfer in vertebrates: a fishy tale',
+        venue: 'Trends in Genetics 37(6): 501–503',
+        note: 'Atlantic Herring → Rainbow Smelt Type II Antifreeze Protein HGT',
+        url: 'https://doi.org/10.1016/j.tig.2021.02.006',
+      },
+      {
+        authors: 'Flot et al.',
+        year: '2013',
+        title: 'Genomic evidence for ameiotic evolution in the bdelloid rotifer Adineta vaga',
+        venue: 'Nature 500: 453–457',
+        note: '~8–10% of genes acquired horizontally from bacteria, fungi & plants',
+        url: 'https://doi.org/10.1038/nature12326',
+      },
+      {
+        authors: 'Kyndt et al.',
+        year: '2015',
+        title: 'The genome of cultivated sweet potato contains Agrobacterium T-DNAs with expressed genes: An example of a naturally transgenic food crop',
+        venue: 'PNAS 112(18): 5844–5849',
+        note: 'Natural transgenic Sweet Potato (~8,000 years ago)',
+        url: 'https://doi.org/10.1073/pnas.1419685112',
+      },
+      {
+        authors: 'Yang et al. (2019) & Dunning Hotopp et al. (2007)',
+        year: '2007–2019',
+        title: 'Landscape of horizontal gene transfer in parasitic plants (Cuscuta) & Wolbachia whole-chromosome transfer in Drosophila',
+        venue: 'Nature Plants 5: 991–1001 · Science 317: 1753–1756',
+        url: 'https://doi.org/10.1038/s41477-019-0458-0',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-virome.fractal.json': {
+    overview:
+      'Multi-realm paleovirology and viral symbiosis network connecting four distinct viral realms (Revtraviricetes, Riboviria, Naldaviricetes & Varidnaviria) to their eukaryotic hosts.',
+    citations: [
+      {
+        authors: 'Ghosh et al.',
+        year: '2024',
+        title: 'A retroviral link to vertebrate myelination through retrotransposon-RNA-mediated control of myelin gene expression',
+        venue: 'Cell 187(4): 814–830',
+        note: 'RetroMyelin — retroviral RNA element enabling jawed-vertebrate myelin sheaths',
+        url: 'https://doi.org/10.1016/j.cell.2024.01.011',
+      },
+      {
+        authors: 'Bézier et al.',
+        year: '2009',
+        title: 'Polydnaviruses of braconid wasps derive from an ancestral nudivirus',
+        venue: 'Science 323(5916): 926–930',
+        note: '103 Ma domestication of Nudivirus into Bracovirus wasp syringes',
+        url: 'https://doi.org/10.1126/science.1166788',
+      },
+      {
+        authors: 'Horie et al. (2010) & Fujino et al. (2014)',
+        year: '2010–2014',
+        title: 'Endogenous non-retroviral RNA virus elements in mammalian genomes (EBLNs) & Squirrel antiviral defense',
+        venue: 'Nature 463: 84–87 · PNAS 111: 13175–13180',
+        note: 'Ancient Bornavirus nucleoprotein fossils reverse-transcribed by LINE-1',
+        url: 'https://doi.org/10.1038/nature08695',
+      },
+      {
+        authors: 'Taylor, Leach & Bruenn',
+        year: '2010',
+        title: 'Filoviruses are ancient and integrated into mammalian genomes',
+        venue: 'BMC Evolutionary Biology 10: 193',
+        note: '~30 Ma endogenous Ebola/Marburg-like Filovirus DNA fossils in bats & rodents',
+        url: 'https://doi.org/10.1186/1471-2148-10-193',
+      },
+      {
+        authors: 'Schulz et al. (2020) & Krupovic & Koonin (2015)',
+        year: '2015–2020',
+        title: 'Giant virus diversity and host interactions (Nucleocytoviricota) & Polintons/Mavericks',
+        venue: 'Nature 578: 432–436 · Nature Reviews Microbiology 13: 105–115',
+        url: 'https://doi.org/10.1038/s41586-020-1957-x',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-anopheles.fractal.json': {
+    overview:
+      'Landmark malaria-mosquito phylogenomic study proving that rampant autosomal hybridization overwrote 98% of the genome, leaving only the X chromosome to preserve the true species tree.',
+    citations: [
+      {
+        authors: 'Fontaine et al.',
+        year: '2015',
+        title: 'Extensive introgression in a malaria vector species complex revealed by phylogenomics',
+        venue: 'Science 347(6217): 1258524',
+        note: '98% autosomal introgression vs. 2% X-chromosome species tree in Anopheles gambiae complex',
+        url: 'https://doi.org/10.1126/science.1258524',
+      },
+      {
+        authors: 'Norris et al.',
+        year: '2015',
+        title: 'Adaptive introgression in an African malaria mosquito coincident with the increased usage of insecticide-treated bed nets',
+        venue: 'PNAS 112(3): 815–820',
+        note: 'Rapid kdr insecticide-resistance gene transfer from A. gambiae to A. coluzzii',
+        url: 'https://doi.org/10.1073/pnas.1418892112',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-plants.fractal.json': {
+    overview:
+      'Flowering-plant phylogenome highlighting 14 landmark Whole-Genome Duplications (ζ, ε, γ 3×, τ, ρ, and the K-Pg polyploidy wave), Mesangiospermae ILS, and hybrid crops.',
+    citations: [
+      {
+        authors: 'Zuntini et al. (PAFTOL / Kew Tree of Life)',
+        year: '2024',
+        title: 'Phylogenomics and the rise of the angiosperms',
+        venue: 'Nature 629: 843–850',
+        note: '9,506 flowering plant genera (~58% of all angiosperm genera) & rapid early angiosperm ILS',
+        url: 'https://doi.org/10.1038/s41586-024-07324-0',
+      },
+      {
+        authors: 'Leebens-Mack et al. (OneKP Initiative)',
+        year: '2019',
+        title: 'One thousand plant transcriptomes and the phylogenomics of green plants',
+        venue: 'Nature 574: 679–685',
+        note: '244 ancient WGD events mapped across Viridiplantae',
+        url: 'https://doi.org/10.1038/s41586-019-1693-2',
+      },
+      {
+        authors: 'Vanneste, Baele, Maere & Van de Peer (2014) & Jiao et al. (2011)',
+        year: '2011–2014',
+        title: 'Ancestral polyploidy in seed plants & angiosperms (ζ, ε) and the K-Pg global WGD wave',
+        venue: 'Nature 473: 97–100 · Genome Research 24: 1334–1347',
+        url: 'https://doi.org/10.1038/nature09916',
+      },
+      {
+        authors: 'Edger et al. (2019) & Palfalvi et al. (2020)',
+        year: '2019–2020',
+        title: 'Origin of octoploid garden strawberry (8n) & carnivorous Venus Flytrap WGD',
+        venue: 'Nature Genetics 51: 541–547 · Current Biology 30: 2312–2320',
+        url: 'https://doi.org/10.1038/s41588-019-0356-4',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-primates.fractal.json': {
+    overview:
+      'Primate Genomes Project (233 species across 86% of primate genera) highlighting rampant baboon, macaque, guenon & lemur hybridization alongside New World Monkey and Gibbon rapid-radiation ILS.',
+    citations: [
+      {
+        authors: 'Kuderna et al. (Primate Genomes Project)',
+        year: '2023',
+        title: 'A global catalog of whole-genome diversity from 233 primate species',
+        venue: 'Science 380(6648): 906–913',
+        note: 'Whole-genome phylogeny & introgression across 16 primate families',
+        url: 'https://doi.org/10.1126/science.abn7829',
+      },
+      {
+        authors: 'Sørensen et al. (2023) & Rogers et al. (2019)',
+        year: '2019–2023',
+        title: 'Genome-wide coancestry reveals details of ancient and recent male-driven reticulation in baboons',
+        venue: 'Science 380(6648): eabn8153 · Science Advances 5: eaau6947',
+        note: 'Living Papio baboon hybrid swarm parallel to archaic hominin admixture',
+        url: 'https://doi.org/10.1126/science.abn8153',
+      },
+      {
+        authors: 'Wu et al. (2023) & Fan et al. (2018)',
+        year: '2018–2023',
+        title: 'Hybrid speciation in Golden Snub-Nosed Monkeys & Stump-Tailed Macaques',
+        venue: 'Science 380(6648): eabl4997 · Mol Biol Evol 35: 2049–2063',
+        url: 'https://doi.org/10.1126/science.abl4997',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-cetaceans.fractal.json': {
+    overview:
+      'Whole-genome cetacean phylogenomics revealing extensive baleen-whale hybridization (Blue × Fin, Humpback × Gray), the wild Greenland Narluga (Narwhal × Beluga), and oceanic dolphin rapid-radiation ILS.',
+    citations: [
+      {
+        authors: 'Árnason et al.',
+        year: '2018',
+        title: 'Whole-genome sequencing of the blue whale and other rorquals finds signatures for introgressive gene flow',
+        venue: 'Science Advances 4(4): eaap9873',
+        note: 'Reticulated baleen whale evolution & Gray Whale nested inside Rorquals',
+        url: 'https://doi.org/10.1126/sciadv.aap9873',
+      },
+      {
+        authors: 'McGowen et al. (2020) & Jossey et al. (2024)',
+        year: '2020–2024',
+        title: 'Phylogenomic resolution of the cetacean tree of life & ~3.5% Fin Whale introgression in North Atlantic Blue Whales',
+        venue: 'Systematic Biology 69(3): 479–501 · Conservation Genetics 25: 593–605',
+        url: 'https://doi.org/10.1093/sysbio/syz068',
+      },
+      {
+        authors: 'Skovrind et al.',
+        year: '2019',
+        title: 'Hybridization between two high Arctic cetaceans confirmed by genomic analysis',
+        venue: 'Scientific Reports 9: 7729',
+        note: 'Confirmed wild Narwhal × Beluga ("Narluga") first-generation hybrid',
+        url: 'https://doi.org/10.1038/s41598-019-44038-0',
+      },
+    ],
+  },
+
+  '/data/phylogenomics-cichlids.fractal.json': {
+    overview:
+      'Explosive adaptive radiations of >1,500 African Great Lakes cichlid species across Lakes Tanganyika (~10 Ma), Malawi (~0.8 Ma) & Victoria (~15 ka), supercharged by ancient hybrid swarms and massive ILS.',
+    citations: [
+      {
+        authors: 'Ronco et al.',
+        year: '2021',
+        title: 'Drivers and dynamics of a massive adaptive radiation in cichlid fishes',
+        venue: 'Nature 589: 76–81',
+        note: '240 Lake Tanganyika species across 12 tribes & early hybridization pulse',
+        url: 'https://doi.org/10.1038/s41586-020-2930-4',
+      },
+      {
+        authors: 'Malinsky et al.',
+        year: '2018',
+        title: 'Whole-genome sequences of Malawi cichlids reveal multiple radiations interconnected by gene flow',
+        venue: 'Nature Ecology & Evolution 2: 1940–1955',
+        note: '~800 Lake Malawi species with massive ILS & riverine Astatotilapia gene flow',
+        url: 'https://doi.org/10.1038/s41559-018-0717-x',
+      },
+      {
+        authors: 'Meier et al.',
+        year: '2017',
+        title: 'Ancient hybridization fuels rapid cichlid fish adaptive radiations',
+        venue: 'Nature Communications 8: 14363',
+        note: 'Congo × Upper Nile hybrid swarm driving 500 Lake Victoria species in <15,000 years',
+        url: 'https://doi.org/10.1038/ncomms14363',
+      },
+    ],
+  },
+
   '/data/phylogenomics.fractal.json': {
     overview:
       'Curated whole-genome Tree of Life integrating two-domain Archaea–Eukaryote phylogenomics, endosymbiotic organelle captures, endogenous retroviruses (ERVs), whole-genome duplications (WGDs), and gene concordance factors (gCF).',

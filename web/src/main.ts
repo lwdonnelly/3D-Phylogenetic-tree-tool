@@ -2410,11 +2410,17 @@ function selectPhylogenomicEvent(
   }
 
   if (ev && focusCamera && fractalEngine && !tree2d.isActive()) {
-    const worldFocus = fractalEngine.getPhylogenomicEventWorldFocus(ev);
-    if (worldFocus) {
-      cameraRig.focusOrbitTarget(worldFocus.pos);
-    } else if (focusNodeFallback !== undefined) {
+    // On mega fractal trees (59,000+ species), if the target host clade is currently collapsed inside
+    // an unopened canopy bud, dive directly down to it so its vines/webs/burls/shelf fungi bloom live!
+    if (focusNodeFallback !== undefined && !fractalEngine.getBranchWorldMid(focusNodeFallback)) {
       fractalEngine.startDiveToNode(focusNodeFallback);
+    } else {
+      const worldFocus = fractalEngine.getPhylogenomicEventWorldFocus(ev);
+      if (worldFocus) {
+        cameraRig.focusOrbitTarget(worldFocus.pos);
+      } else if (focusNodeFallback !== undefined) {
+        fractalEngine.startDiveToNode(focusNodeFallback);
+      }
     }
   }
 }
@@ -2514,7 +2520,13 @@ function renderPhylogenomicStoryChips(): void {
     }
   };
 
-  // Curated highlights across all 4 Phylogenomic datasets (only matches present in active dataset render!)
+  // Curated highlights across all Phylogenomic datasets (only matches present in active dataset render!)
+  addViralStory('⚡ RetroMyelin (2024)', 'retromyelin');
+  addViralStory('🐝 Wasp Polydnavirus', 'bracovirus');
+  addViralStory('🧬 Ancient Bornavirus', 'bornavirus');
+  addViralStory('🦇 Ebola/Filovirus Fossil', 'filovirus');
+  addViralStory('🦠 Giant Mimivirus', 'mimivirus');
+  addViralStory('🍄 Polinton Giant TE', 'polinton');
   addViralStory('🧠 Arc Memory Virus', 'arc memory');
   addViralStory('🤰 Syncytin-1 Placenta', 'syncytin-1');
   addViralStory('🧬 Alu Tail Loss', 'tail loss');
@@ -2524,6 +2536,23 @@ function renderPhylogenomicStoryChips(): void {
   addViralStory('🛡️ RAG1/2 Immunity', 'rag1/rag2');
   addViralStory('🦎 Lizard Syncytin-Mab1', 'syncytin-mab1');
   addViralStory('🛸 Space Invaders SPIN', 'space invaders');
+  addReticStory('🪲 Whitefly Plant Gene', 'btpmat1');
+  addReticStory('🐞 Aphid Fungal Pigment', 'carotenoid');
+  addReticStory('🌿 Fern Neochrome', 'neochrome');
+  addReticStory('🐟 Herring→Smelt Antifreeze', 'antifreeze');
+  addReticStory('🔬 Rotifer 10% HGT', 'rotifer');
+  addReticStory('🍠 Transgenic Sweet Potato', 'sweet potato');
+  addReticStory('🌱 Dodder Host HGT', 'dodder');
+  addReticStory('🦟 98% Autosome Swap', '98%');
+  addReticStory('🦟 2La Inversion Flow', '2la');
+  addReticStory('🐋 Blue × Fin Whale', 'blue × fin');
+  addReticStory('🐋 Humpback × Gray', 'humpback');
+  addReticStory('🦄 Narluga Hybrid', 'narluga');
+  addReticStory('🐒 Baboon Introgression', 'baboon');
+  addReticStory('🐵 Macaque Hybrid', 'macaque');
+  addReticStory('🐠 Tanganyika Swarm', 'tanganyika');
+  addReticStory('🐠 Malawi Hybridization', 'malawi');
+  addReticStory('🍓 Strawberry 8n', 'octoploid strawberry');
   addReticStory('⚡ Mitochondria', 'mitochondria');
   addReticStory('🌿 Chloroplasts', 'chloroplast');
   addReticStory('🦴 Neanderthal 2%', 'neanderthal introgression');
@@ -2538,16 +2567,28 @@ function renderPhylogenomicStoryChips(): void {
   addReticStory('☕ Arabica Coffee 4n', 'arabica coffee');
   addReticStory('🍺 Lager Yeast Hybrid', 'lager yeast');
   addReticStory('🦋 Heliconius Mimicry', 'optix');
-  addReticStory('🐟 Victoria Cichlid Swarm', '500 cichlids');
+  addReticStory('🐟 Victoria Cichlid Swarm', '500 lake victoria');
   addReticStory('🦁 Lion → Jaguar DNA', 'lion → jaguar');
   addReticStory('🐺 Black Wolf Coat', 'black coat');
   addReticStory('🐻‍❄️ Polar → Brown Bear', 'polar → brown bear');
+  addReticStory('🐕 Boxer → Bull Terrier', 'bull terrier');
+  addReticStory('🐕 Wolf → Arctic Sled', 'arctic sled');
+  addReticStory('🗣️ Norman French → English', 'norman french');
+  addReticStory('⚔️ Old Norse → English', 'old norse');
 
   addWgdStory('🪵 2R Vertebrate WGD', '2r');
+  addWgdStory('🪵 γ Core Eudicot 3×', 'core eudicot');
+  addWgdStory('🪵 K-Pg Plant Burst', 'k-pg');
+  addWgdStory('🪵 Strawberry 8n WGD', 'strawberry');
   addWgdStory('🪵 Bread Wheat 6n WGD', 'bread wheat');
   addWgdStory('🪵 Xenopus 4n WGD', 'xenopus');
   addWgdStory('🪵 4R Salmon WGD', '4r salmonid');
 
+  addAltStory('🦟 Anopheles X-vs-Auto (12%)', 'gambiae complex');
+  addAltStory('🌸 Mesangiosperm Root (41%)', 'mesangiospermae');
+  addAltStory('🐋 Baleen Whale ILS (42%)', 'mysticeti');
+  addAltStory('🐠 Tanganyika Burst (38%)', 'tanganyika');
+  addAltStory('🐒 Baboon/Macaque ILS (46%)', 'cercopithecini');
   addAltStory('🦍 Ape ILS (70/15/15%)', 'homininae');
   addAltStory('🐦 K-Pg Bird Burst (36%)', 'neoaves');
   addAltStory('🐘 Placental Root (44%)', 'placentalia');
@@ -4088,10 +4129,16 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   const lowerTitle = fractalData.title.toLowerCase();
   const dateTag = fractalData.isStreaming
     ? 'Live API'
-    : fractalData.isPhylogenomic
-      ? 'Whole-Genome Ma'
-      : fractalData.distanceUnit === 'compression'
-      ? 'Zipping (zlib)'
+    : fractalData.distanceUnit === 'compression'
+      ? fractalData.isPhylogenomic
+        ? 'Zipping + Contact'
+        : 'Zipping (zlib)'
+      : fractalData.unitLabel === 'breeds'
+        ? fractalData.isPhylogenomic
+          ? 'Breed Admixture'
+          : 'Genomic Clades'
+        : fractalData.isPhylogenomic
+          ? 'Whole-Genome Ma'
       : fractalData.unitLabel === 'words'
         ? lowerTitle.includes('world')
           ? 'World Roots'

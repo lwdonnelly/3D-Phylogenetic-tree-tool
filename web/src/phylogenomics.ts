@@ -932,6 +932,7 @@ function getShelfFungusTexture(): THREE.CanvasTexture {
 function buildShelfFungusClusterGeometry(
   branchRadius: number,
   seedIdx: number,
+  isOnBurl = false,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -946,7 +947,14 @@ function buildShelfFungusClusterGeometry(
     { zOff: -0.94, azOff: 0.30, reach: 0.62, width: 0.70, thick: 0.19, tilt: -0.10 },
   ];
 
-  const baseReach = Math.max(branchRadius * 1.38, 2.35);
+  // When growing out of a swollen WGD burl (~1.55x branchRadius), embed roots deep inside the
+  // branch core (`0.78 * branchRadius`) and extend reach so caps emerge flush out of the burl bark
+  // with zero floating gap (whether WGD burls are toggled on OR off!).
+  const embedR = branchRadius * 0.78;
+  const baseReach = isOnBurl
+    ? Math.max(branchRadius * 2.25, 3.2)
+    : Math.max(branchRadius * 1.42, 2.35);
+  const zSpread = Math.max(branchRadius * (isOnBurl ? 0.55 : 0.65), 1.35);
   const arcSegs = 14;
   const radSegs = 6;
   const rStride = arcSegs + 1;
@@ -955,9 +963,9 @@ function buildShelfFungusClusterGeometry(
     const sp = specs[s];
     const hVar = 0.88 + deterministicHash(seedIdx * 17 + s, 29) * 0.26;
     const reach = baseReach * sp.reach * hVar;
-    const halfWidth = baseReach * sp.width * 0.72 * hVar;
-    const maxThick = reach * sp.thick;
-    const zCenter = sp.zOff * Math.max(branchRadius * 0.65, 1.35);
+    const halfWidth = baseReach * sp.width * (isOnBurl ? 0.58 : 0.72) * hVar;
+    const maxThick = reach * sp.thick * (isOnBurl ? 0.78 : 1.0);
+    const zCenter = sp.zOff * zSpread;
     const azCenter = sp.azOff + (deterministicHash(seedIdx + s, 43) - 0.5) * 0.24;
     const cosAz = Math.cos(azCenter);
     const sinAz = Math.sin(azCenter);
@@ -969,8 +977,8 @@ function buildShelfFungusClusterGeometry(
 
     // Helper to transform local shelf coords (sx outward, sy sideways, sz along branch) onto branch surface
     const pushShelfVert = (sx: number, sy: number, sz: number, u: number, v: number) => {
-      // Embed root slightly inside bark (`branchRadius * 0.82`) so shelves grow cleanly out of the wood!
-      const rad = branchRadius * 0.82 + sx;
+      // Embed root inside the branch core so shelves grow solidly out of the wood/burl with zero gap!
+      const rad = embedR + sx;
       const wx = rad * cosAz - sy * sinAz;
       const wy = rad * sinAz + sy * cosAz;
       const wz = zCenter + sz;
@@ -1140,6 +1148,30 @@ const VIRAL_CLADE_SUMMARIES: Record<string, string> = {
     'Sister order to Ortervirales within Class Revtraviricetes — compact circular DNA viruses (Hepadnaviridae) that replicate through an RNA intermediate via reverse transcription.',
   Hepadnaviridae:
     'Family of reverse-transcribing DNA viruses including Hepatitis B Virus (HBV) and its bird and reptile hepadnavirus relatives.',
+  Virosphere:
+    'Multi-realm non-cellular virosphere uniting reverse-transcribing viruses (Revtraviricetes), negative-strand RNA viruses (Riboviria: Bornaviruses & Ebola/Filoviruses), domesticated wasp Polydnaviruses (Naldaviricetes), and Giant DNA Viruses (Varidnaviria).',
+  'Riboviria (RNA Viruses)':
+    'RNA virus realm (RNA-dependent RNA polymerase). Although non-retroviral, ancient Bornaviruses and Filoviruses were accidentally reverse-transcribed by host LINE-1 enzymes into primate, bat, and rodent genomes!',
+  Mononegavirales:
+    'Order of negative-sense single-stranded RNA viruses including Bornaviridae (Borna disease) and Filoviridae (Ebola & Marburg) — both left permanent fossil genes (NIRVs) inside mammalian DNA.',
+  Bornaviridae:
+    'Negative-strand RNA viruses whose nucleoprotein genes (EBLNs) were repeatedly captured by LINE-1 reverse transcription in primates (~40 Ma) and squirrels, where some now act as antiviral shields (Horie et al. 2010 Nature).',
+  Filoviridae:
+    'Family containing Ebola and Marburg viruses; ancient filovirus-like fossils (NIRVs) integrated into bat and rodent genomes ~30 Ma ago (Taylor et al. 2010 BMC Evol Biol).',
+  'Naldaviricetes (Polydnaviruses)':
+    'Large nuclear arthropod DNA viruses (including Nudiviridae & Baculoviridae) domesticated ~100 Ma ago inside parasitoid wasp chromosomes to manufacture immune-suppressing biological syringes (Bézier et al. 2009 Science).',
+  'Bracovirus (Nudiviridae)':
+    'Domesticated nudivirus permanently integrated into Braconid wasp genomes ~100 Ma ago; wasp ovaries mass-produce viral particles to disarm caterpillar immune systems.',
+  Ichnovirus:
+    'Independently domesticated large DNA virus integrated into Ichneumonid parasitoid wasp genomes — remarkable convergent viral symbiosis alongside Bracoviruses.',
+  'Varidnaviria (Giant Viruses)':
+    'Realm of double-jelly-roll capsid dsDNA viruses including Nucleocytoviricota (Giant Viruses) and Virophages — giant amoeba-infecting viruses carrying hundreds to >2,500 genes and trading DNA with early eukaryotes (Schulz et al. 2020 Nature).',
+  Nucleocytoviricota:
+    'Nucleocytoplasmic Large DNA Viruses (NCLDVs / Giant Viruses) including Mimivirus, Pandoravirus, and Tupanvirus — rivals to small bacteria in physical size and genome complexity.',
+  Mimiviridae:
+    'Giant amoeba-infecting viruses (Mimivirus & Tupanvirus) equipped with translation machinery genes and parasitized by their own viruses (Sputnik Virophage).',
+  Pandoraviridae:
+    'Amphora-shaped giant viruses (Pandoravirus) with massive ~2.5 Mb genomes — larger than many parasitic bacteria — exchanging genes with Acanthamoeba hosts.',
 };
 
 /**
@@ -1958,6 +1990,9 @@ export class PhylogenomicsOverlay {
         p0 = fromAnchor.pos.clone();
         p3 = toAnchor.pos.clone();
         const dist = p0.distanceTo(p3);
+        // On mega-scale fractal trees (60k+ species), skip species-level vines whose endpoints
+        // are BOTH still collapsed inside the same unopened canopy bud until the user zooms in!
+        if (!fromAnchor.isExact && !toAnchor.isExact && dist < 1.0) continue;
         if (dist < 0.05 || dist > 2600) {
           const activeAnchor = toAnchor.isActive ? toAnchor : fromAnchor;
           const otherPos = toAnchor.isActive ? p0 : p3;
@@ -2140,14 +2175,14 @@ export class PhylogenomicsOverlay {
     for (const i of indices) {
       const v = virals[i];
       if (v.target === null) continue;
-      // Always anchor Shelf Fungi on the woody MID-BRANCH (preferTip=false) so they grow cleanly
-      // on bare oak bark instead of getting buried inside a leaf tip rosette!
+      // Always anchor Shelf Fungi on the woody MID-BRANCH (preferTip=false) and only when the
+      // host limb itself is expanded (`isExact`), so deep transposons bloom cleanly as you zoom in!
       const anchor = resolveAnchor(v.target, false);
-      if (!anchor || !anchor.isActive) continue;
+      if (!anchor || !anchor.isActive || !anchor.isExact) continue;
 
       const r = Math.max(anchor.radius, 0.55);
       const hasWgdAtNode = this.data.getWgdIndexForNode(v.target) !== null;
-      const geo = buildShelfFungusClusterGeometry(r * (hasWgdAtNode ? 1.18 : 1.0), i * 19 + v.target);
+      const geo = buildShelfFungusClusterGeometry(r, i * 19 + v.target, hasWgdAtNode);
       this.ownedGeometries.push(geo);
 
       const mat = new THREE.MeshStandardMaterial({
@@ -2181,11 +2216,11 @@ export class PhylogenomicsOverlay {
       const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
       mesh.quaternion.setFromRotationMatrix(basis);
 
-      // If this same limb also has a swollen WGD bark burl at its midpoint, perch the shelf fungi
-      // cleanly on the upper/outer shoulder of the burl so both landmarks shine clearly!
+      // Anchor strictly on the branch axis (never offset into open air!) so every shelf bracket
+      // emerges solidly out of the wood/burl flesh with zero floating gap!
       const mountPos = anchor.pos.clone();
       if (hasWgdAtNode) {
-        mountPos.addScaledVector(zAxis, r * 1.15).addScaledVector(xAxis, r * 0.55);
+        mountPos.addScaledVector(zAxis, r * 0.14);
       }
       mesh.position.copy(mountPos);
 
@@ -2298,8 +2333,18 @@ export class PhylogenomicsOverlay {
         depth: number;
       }
 
+      // Detect whether this dataset spans multiple viral realms (e.g., Revtraviricetes + Riboviria + Naldaviricetes + Varidnaviria)
+      const hasMultiRealmVirosphere = treeEntries.some((rt) => {
+        const p = virals[rt.idx].cladePath;
+        return p && p.length > 0 && p[0] !== 'Revtraviricetes';
+      });
+      const viralRootName = hasMultiRealmVirosphere ? 'Virosphere' : 'Revtraviricetes';
+      const viralRootSubtitle = hasMultiRealmVirosphere
+        ? 'Retroviruses, RNA Fossils & Giant Viruses'
+        : 'Retrovirus & Retroelement Tree';
+
       const rootNode: ViralTreeNode = {
-        name: 'Revtraviricetes',
+        name: viralRootName,
         children: [],
         leafCount: 0,
         depth: 0,
@@ -2311,8 +2356,8 @@ export class PhylogenomicsOverlay {
           v.cladePath && v.cladePath.length > 0
             ? v.cladePath
             : ['Revtraviricetes', v.group || 'Retroviridae'];
-        // Start beneath Revtraviricetes root
-        const subPath = rawPath[0] === 'Revtraviricetes' ? rawPath.slice(1) : rawPath;
+        // Start beneath root (strip redundant root segment if it matches viralRootName)
+        const subPath = rawPath[0] === viralRootName ? rawPath.slice(1) : rawPath;
         let cur = rootNode;
         for (const seg of subPath) {
           let next = cur.children.find((c) => !c.viralItem && c.name === seg);
@@ -2529,6 +2574,15 @@ export class PhylogenomicsOverlay {
         // Label major viral clades cleanly along the miniature oak's well-separated forks
         // (including notable iconic viral families like Lentivirus, Hepadnaviridae, Caulimoviridae!)
         const isNotableIconicClade =
+          node.name === 'Revtraviricetes' ||
+          node.name === 'Riboviria (RNA Viruses)' ||
+          node.name === 'Naldaviricetes (Polydnaviruses)' ||
+          node.name === 'Varidnaviria (Giant Viruses)' ||
+          node.name === 'Bornaviridae' ||
+          node.name === 'Filoviridae' ||
+          node.name === 'Bracovirus (Nudiviridae)' ||
+          node.name === 'Ichnovirus' ||
+          node.name === 'Nucleocytoviricota' ||
           node.name === 'Lentivirus' ||
           node.name === 'Alpharetrovirus' ||
           node.name === 'Deltaretrovirus' ||
@@ -2610,7 +2664,7 @@ export class PhylogenomicsOverlay {
         highestTipY + THREE.MathUtils.clamp(miniHeight * 0.095, 8.5 * rootScale, 15 * rootScale),
         treeBase.z,
       );
-      addMiniCladeLabel('Revtraviricetes', signPos, rootCladeIdx, 'Retrovirus & Retroelement Tree', true);
+      addMiniCladeLabel(viralRootName, signPos, rootCladeIdx, viralRootSubtitle, true);
     }
 
     // 2. Plant a sculpted Botanical Bud (NO leaves!) at every viral twig tip & spin delicate
@@ -2923,6 +2977,7 @@ export class PhylogenomicsOverlay {
         const p0 = fromAnchor.pos.clone();
         const p3 = toAnchor.pos.clone();
         const dist = p0.distanceTo(p3);
+        if (!fromAnchor.isExact && !toAnchor.isExact && dist < 1.0) continue;
         if (dist < 0.04 || dist > 1800) continue;
 
         const hubPos = hubAnchor

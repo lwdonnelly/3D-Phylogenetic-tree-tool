@@ -34,7 +34,7 @@ import {
   PhylogenomicSelection,
   ReticulationFilter,
 } from './phylogenomics';
-import { getDatasetSources } from './sources';
+import { getDatasetSources, getEventReadingLinks } from './sources';
 import { formatMa, getGeologicalPeriod } from './geology';
 import { estimateFractalCousinship } from './cousinship';
 import { Tree2DView } from './tree2d';
@@ -2114,6 +2114,21 @@ function formatEventAge(ageMa: number | null): string {
   return `~${formatMa(ageMa)}`;
 }
 
+function renderReadingLinksHtml(label: string, summary: string, kindTerm: string): string {
+  const links = getEventReadingLinks(label, summary, kindTerm);
+  if (links.length === 0) return '';
+  return (
+    `<div class="phylo-ev-links">` +
+    links
+      .map(
+        (l) =>
+          `<a class="phylo-read-link ${l.kind}" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)} &nearr;</a>`,
+      )
+      .join('') +
+    `</div>`
+  );
+}
+
 function renderReticulationBlockHtml(idx: number): string {
   if (!fractalData) return '';
   const ev = fractalData.reticulations[idx];
@@ -2122,6 +2137,16 @@ function renderReticulationBlockHtml(idx: number): string {
   const toName = fractalData.getDisplayName(ev.to);
   const ageStr = formatEventAge(ev.ageMa);
   const pctStr = ev.percent !== null ? ` · ~${ev.percent}% genome` : '';
+  const kindQueryTerm =
+    ev.kind === 'retrovirus'
+      ? 'endogenous retrovirus evolution'
+      : ev.kind === 'endosymbiosis'
+        ? 'endosymbiosis'
+        : ev.kind === 'hybrid'
+          ? 'hybrid speciation genomics'
+          : ev.kind === 'hgt'
+            ? 'horizontal gene transfer'
+            : 'introgression genomics';
   return (
     `<div class="phylo-ev-header">` +
     `<span class="phylo-ev-tag ${ev.kind}">${escapeHtml(formatReticulationKindLabel(ev.kind))}</span>` +
@@ -2133,7 +2158,8 @@ function renderReticulationBlockHtml(idx: number): string {
     `<span>&rarr;</span>` +
     `<button class="phylo-node-jump" data-jump-node="${ev.to}" type="button" title="Jump to recipient branch">${escapeHtml(toName)}</button>` +
     `</div>` +
-    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>`
+    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>` +
+    renderReadingLinksHtml(ev.label, ev.summary, kindQueryTerm)
   );
 }
 
@@ -2151,7 +2177,8 @@ function renderWgdBlockHtml(idx: number): string {
     `<div class="phylo-ev-route">` +
     `<button class="phylo-node-jump" data-jump-node="${ev.node}" type="button">Inspect ${escapeHtml(nodeName)}</button>` +
     `</div>` +
-    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>`
+    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>` +
+    renderReadingLinksHtml(ev.label, ev.summary, 'whole genome duplication polyploidy')
   );
 }
 
@@ -2184,7 +2211,8 @@ function renderAltTopologyBlockHtml(idx: number): string {
     `<div class="phylo-ev-title">${escapeHtml(nodeName)} · 3D Cloudogram</div>` +
     `<div class="phylo-ils-bar">${segs.join('')}</div>` +
     `<div class="phylo-ils-legend">${rows.join('')}</div>` +
-    `<div class="phylo-ev-summary">${escapeHtml(set.summary)}</div>`
+    `<div class="phylo-ev-summary">${escapeHtml(set.summary)}</div>` +
+    renderReadingLinksHtml(nodeName, set.summary, 'incomplete lineage sorting phylogenomics')
   );
 }
 

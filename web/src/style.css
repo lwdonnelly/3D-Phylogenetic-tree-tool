@@ -2120,6 +2120,57 @@ kbd {
   line-height: 1.42;
 }
 
+.phylo-ev-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.phylo-read-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: rgba(14, 116, 144, 0.22);
+  color: #bae6fd;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.phylo-read-link:hover {
+  background: rgba(14, 116, 144, 0.42);
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #f0f9ff;
+}
+
+.phylo-read-link.paper {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(180, 83, 9, 0.22);
+  color: #fde68a;
+}
+
+.phylo-read-link.paper:hover {
+  background: rgba(180, 83, 9, 0.4);
+  border-color: rgba(253, 224, 71, 0.75);
+  color: #fef9c3;
+}
+
+.phylo-read-link.google {
+  border-color: rgba(148, 163, 184, 0.34);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+}
+
+.phylo-read-link.google:hover {
+  border-color: rgba(203, 213, 225, 0.65);
+  background: rgba(51, 65, 85, 0.85);
+}
+
 .phylo-ev-route {
   display: flex;
   align-items: center;

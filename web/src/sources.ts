@@ -602,6 +602,120 @@ const DATASET_SOURCES: Record<string, DatasetSourceBundle> = {
   },
 };
 
+export interface ReadingLink {
+  label: string;
+  url: string;
+  kind: 'paper' | 'wiki' | 'google';
+}
+
+interface CuratedTopicMatch {
+  pattern: RegExp;
+  wikiTitle?: string;
+  paperLabel?: string;
+  paperUrl?: string;
+}
+
+const CURATED_EVENT_LINKS: CuratedTopicMatch[] = [
+  { pattern: /\barc memory\b|\bty3\/gypsy\b/i, wikiTitle: 'Activity-regulated_cytoskeleton-associated_protein', paperLabel: 'Pastuzyn et al. 2018 (Cell)', paperUrl: 'https://doi.org/10.1016/j.cell.2017.12.024' },
+  { pattern: /\brag1\b|\btransib\b/i, wikiTitle: 'V(D)J_recombination', paperLabel: 'Kapitonov & Jurka 2005 (PLOS Biol)', paperUrl: 'https://doi.org/10.1371/journal.pbio.0030181' },
+  { pattern: /\bpeg10\b|\bsushi-ichi\b/i, wikiTitle: 'PEG10', paperLabel: 'Ono et al. 2006 (Nature Genet)', paperUrl: 'https://doi.org/10.1038/ng1699' },
+  { pattern: /\bsyncytin-1\b|\bherv-w\b/i, wikiTitle: 'Syncytin-1', paperLabel: 'Mi et al. 2000 (Nature)', paperUrl: 'https://doi.org/10.1038/35001608' },
+  { pattern: /\bsyncytin-2\b|\bherv-frd\b/i, wikiTitle: 'HERV-FRD', paperLabel: 'Blaise et al. 2003 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.2132646100' },
+  { pattern: /\bmer41\b/i, wikiTitle: 'Endogenous_retrovirus', paperLabel: 'Chuong et al. 2016 (Science)', paperUrl: 'https://doi.org/10.1126/science.aad5497' },
+  { pattern: /\bamy1\b|\bherv-e\b/i, wikiTitle: 'Salivary_amylase', paperLabel: 'Samuelson et al. 1990 (Mol Cell Biol)', paperUrl: 'https://doi.org/10.1128/mcb.10.6.2513-2520.1990' },
+  { pattern: /\bherv-k\b/i, wikiTitle: 'Human_endogenous_retrovirus_K', paperLabel: 'Grow et al. 2015 (Nature)', paperUrl: 'https://doi.org/10.1038/nature14308' },
+  { pattern: /\bherv-h\b/i, wikiTitle: 'Endogenous_retrovirus', paperLabel: 'Zhang et al. 2019 (Nature Genet)', paperUrl: 'https://doi.org/10.1038/s41588-019-0479-7' },
+  { pattern: /\bthe1b\b|\bbirth-clock\b/i, wikiTitle: 'Corticotropin-releasing_hormone', paperLabel: 'Dunn-Fletcher et al. 2018 (PLOS Biol)', paperUrl: 'https://doi.org/10.1371/journal.pbio.2006337' },
+  { pattern: /\baluy-tbxt\b|\btail loss\b/i, wikiTitle: 'Alu_element', paperLabel: 'Xia et al. 2024 (Nature)', paperUrl: 'https://doi.org/10.1038/s41586-024-07095-8' },
+  { pattern: /\berv9\b|\bgtap63\b/i, wikiTitle: 'TP63', paperLabel: 'Beyer et al. 2011 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1016201108' },
+  { pattern: /\bsyncytin-a\b|\bsyncytin-b\b/i, wikiTitle: 'Syncytin', paperLabel: 'Dupressoir et al. 2005 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.0406509102' },
+  { pattern: /\bsyncytin-ory1\b/i, wikiTitle: 'Syncytin', paperLabel: 'Heidmann et al. 2009 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.0906423106' },
+  { pattern: /\bsyncytin-car1\b/i, wikiTitle: 'Syncytin', paperLabel: 'Cornelis et al. 2012 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1119415109' },
+  { pattern: /\bsyncytin-rum1\b/i, wikiTitle: 'Syncytin', paperLabel: 'Cornelis et al. 2013 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1219415110' },
+  { pattern: /\bsyncytin-ten1\b/i, wikiTitle: 'Syncytin', paperLabel: 'Cornelis et al. 2014 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1412268111' },
+  { pattern: /\bsyncytin-mab1\b/i, wikiTitle: 'Mabuya', paperLabel: 'Cornelis et al. 2017 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1714590114' },
+  { pattern: /\benjsrv\b/i, wikiTitle: 'Jaagsiekte_sheep_retrovirus', paperLabel: 'Arnaud et al. 2007 (PLOS Pathog)', paperUrl: 'https://doi.org/10.1371/journal.ppat.0030170' },
+  { pattern: /\bkorv\b|koala retrovirus/i, wikiTitle: 'Koala_retrovirus', paperLabel: 'Tarlinton et al. 2006 (Nature)', paperUrl: 'https://doi.org/10.1038/nature04841' },
+  { pattern: /\bmitochondria\b/i, wikiTitle: 'Symbiogenesis', paperLabel: 'Imachi et al. 2020 (Nature)', paperUrl: 'https://doi.org/10.1038/s41586-019-1916-6' },
+  { pattern: /\bchloroplast\b|\bsecondary red-algal plastid\b/i, wikiTitle: 'Symbiogenesis', paperLabel: 'Archibald 2015 (Curr Biol)', paperUrl: 'https://doi.org/10.1016/j.cub.2015.07.055' },
+  { pattern: /\bbovb\b/i, wikiTitle: 'Horizontal_gene_transfer', paperLabel: 'Walsh et al. 2013 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1205856110' },
+  { pattern: /\bspace invaders\b|\bspin\b/i, wikiTitle: 'Horizontal_gene_transfer', paperLabel: 'Pace et al. 2008 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.0806548105' },
+  { pattern: /\bdiatoms?\b/i, wikiTitle: 'Phaeodactylum_tricornutum', paperLabel: 'Bowler et al. 2008 (Nature)', paperUrl: 'https://doi.org/10.1038/nature07410' },
+  { pattern: /\bepas1\b|tibetan/i, wikiTitle: 'EPAS1', paperLabel: 'Huerta-Sánchez et al. 2014 (Nature)', paperUrl: 'https://doi.org/10.1038/nature13408' },
+  { pattern: /\bdenny\b/i, wikiTitle: 'Denny_(hybrid_hominin)', paperLabel: 'Slon et al. 2018 (Nature)', paperUrl: 'https://doi.org/10.1038/s41586-018-0455-x' },
+  { pattern: /\bafrican ghost\b|ghost archaic/i, wikiTitle: 'Archaic_human_admixture_with_modern_humans', paperLabel: 'Durvasula & Sankararaman 2020', paperUrl: 'https://doi.org/10.1126/sciadv.aax5097' },
+  { pattern: /\bneanderthal\b/i, wikiTitle: 'Interbreeding_between_archaic_and_modern_humans', paperLabel: 'Green et al. 2010 (Science)', paperUrl: 'https://doi.org/10.1126/science.1188021' },
+  { pattern: /\bdenisov/i, wikiTitle: 'Denisovan', paperLabel: 'Reich et al. 2010 (Nature)', paperUrl: 'https://doi.org/10.1038/nature09710' },
+  { pattern: /\bbonobo\b.*\bchimp/i, wikiTitle: 'Bonobo', paperLabel: 'de Manuel et al. 2016 (Science)', paperUrl: 'https://doi.org/10.1126/science.aag2602' },
+  { pattern: /\b1r\b|\b2r\b.*vertebrate/i, wikiTitle: '2R_hypothesis', paperLabel: 'Dehal & Boore 2005 (PLOS Biol)', paperUrl: 'https://doi.org/10.1371/journal.pbio.0030314' },
+  { pattern: /\b3r\b.*teleost/i, wikiTitle: 'Teleost', paperLabel: 'Jaillon et al. 2004 (Nature)', paperUrl: 'https://doi.org/10.1038/nature03025' },
+  { pattern: /\b4r\b.*salmon/i, wikiTitle: 'Atlantic_salmon', paperLabel: 'Lien et al. 2016 (Nature)', paperUrl: 'https://doi.org/10.1038/nature17164' },
+  { pattern: /\bxenopus\b/i, wikiTitle: 'African_clawed_frog', paperLabel: 'Session et al. 2016 (Nature)', paperUrl: 'https://doi.org/10.1038/nature19840' },
+  { pattern: /\bviscacha rat\b/i, wikiTitle: 'Plains_viscacha_rat', paperLabel: 'Gallardo et al. 1999 (Nature)', paperUrl: 'https://doi.org/10.1038/43815' },
+  { pattern: /\bflowering plant wgd|angiosperm/i, wikiTitle: 'Paleopolyploidy', paperLabel: 'Jiao et al. 2011 (Nature)', paperUrl: 'https://doi.org/10.1038/nature09916' },
+  { pattern: /\byeast hybrid wgd|baker's yeast/i, wikiTitle: 'Saccharomyces_cerevisiae', paperLabel: 'Wolfe & Shields 1997 (Nature)', paperUrl: 'https://doi.org/10.1038/42711' },
+  { pattern: /\blager yeast|eubayanus/i, wikiTitle: 'Saccharomyces_pastorianus', paperLabel: 'Libkind et al. 2011 (PNAS)', paperUrl: 'https://doi.org/10.1073/pnas.1105430108' },
+  { pattern: /\bbread wheat|goatgrass|a-genome wheat|b-genome|d-genome/i, wikiTitle: 'Common_wheat', paperLabel: 'IWGSC 2018 (Science)', paperUrl: 'https://doi.org/10.1126/science.aar7191' },
+  { pattern: /\bcanola|rapeseed|triangle of u|brassica/i, wikiTitle: 'Triangle_of_U', paperLabel: 'Chalhoub et al. 2014 (Science)', paperUrl: 'https://doi.org/10.1126/science.1253435' },
+  { pattern: /\barabica coffee|eugenioides/i, wikiTitle: 'Coffea_arabica', paperLabel: 'Salojärvi et al. 2024 (Nature Genet)', paperUrl: 'https://doi.org/10.1038/s41588-024-01695-w' },
+  { pattern: /\bsweet orange|grapefruit|lemon|key lime|pomelo|citron|bitter orange|micrantha/i, wikiTitle: 'Citrus_taxonomy', paperLabel: 'Wu et al. 2018 (Nature)', paperUrl: 'https://doi.org/10.1038/nature25447' },
+  { pattern: /\bheliconius|optix|heurippa|timareta/i, wikiTitle: 'Heliconius', paperLabel: 'Edelman et al. 2019 (Science)', paperUrl: 'https://doi.org/10.1126/science.aaw2090' },
+  { pattern: /\bcichlid|victoria/i, wikiTitle: 'Lake_Victoria_cichlids', paperLabel: 'Meier et al. 2017 (Nature Comms)', paperUrl: 'https://doi.org/10.1038/ncomms14363' },
+  { pattern: /\blion|jaguar|snow leopard|panthera|big-cat/i, wikiTitle: 'Panthera', paperLabel: 'Figueiró et al. 2017 (Sci Adv)', paperUrl: 'https://doi.org/10.1126/sciadv.1700299' },
+  { pattern: /\bblack coat|cbd103/i, wikiTitle: 'Black_wolf', paperLabel: 'Anderson et al. 2009 (Science)', paperUrl: 'https://doi.org/10.1126/science.1165448' },
+  { pattern: /\bred wolf|coyote/i, wikiTitle: 'Red_wolf', paperLabel: 'vonHoldt et al. 2016 (Sci Adv)', paperUrl: 'https://doi.org/10.1126/sciadv.1501714' },
+  { pattern: /\bpolar.*brown bear/i, wikiTitle: 'Grizzly–polar_bear_hybrid', paperLabel: 'Cahill et al. 2015 (Mol Ecol)', paperUrl: 'https://doi.org/10.1111/mec.13038' },
+  { pattern: /\bfinch|alx1/i, wikiTitle: "Darwin's_finches", paperLabel: 'Lamichhaney et al. 2015 (Nature)', paperUrl: 'https://doi.org/10.1038/nature14181' },
+  { pattern: /\bhomininae|human.*gorilla.*chimp/i, wikiTitle: 'Incomplete_lineage_sorting', paperLabel: 'Scally et al. 2012 (Nature)', paperUrl: 'https://doi.org/10.1038/nature10842' },
+  { pattern: /\bneoaves|telluraves|k-pg/i, wikiTitle: 'Neoaves', paperLabel: 'Stiller et al. 2024 (Nature)', paperUrl: 'https://doi.org/10.1038/s41586-024-07323-1' },
+  { pattern: /\bplacentalia|laurasiatheria|zoonomia/i, wikiTitle: 'Placentalia', paperLabel: 'Foley et al. 2023 (Science)', paperUrl: 'https://doi.org/10.1126/science.abl8189' },
+  { pattern: /\bmetazoa|ctenophora|porifera/i, wikiTitle: 'Ctenophora', paperLabel: 'Schultz et al. 2023 (Nature)', paperUrl: 'https://doi.org/10.1038/s41586-023-05936-6' },
+];
+
+/**
+ * Builds direct Further Reading links (peer-reviewed paper DOI, Wikipedia article,
+ * and pre-filled Google Search) for any clicked reticulation vine, WGD burl, or ILS filament.
+ */
+export function getEventReadingLinks(
+  label: string,
+  summary: string,
+  fallbackKindTerm: string,
+): ReadingLink[] {
+  const haystack = `${label} ${summary}`;
+  const links: ReadingLink[] = [];
+
+  for (const entry of CURATED_EVENT_LINKS) {
+    if (entry.pattern.test(haystack)) {
+      if (entry.paperUrl && entry.paperLabel) {
+        links.push({ label: `📄 ${entry.paperLabel}`, url: entry.paperUrl, kind: 'paper' });
+      }
+      if (entry.wikiTitle) {
+        links.push({
+          label: '📖 Wikipedia',
+          url: `https://en.wikipedia.org/wiki/${entry.wikiTitle}`,
+          kind: 'wiki',
+        });
+      }
+      break;
+    }
+  }
+
+  // Clean query for Google Search (strip age/percent parentheses like "(~28 Ma)" or "(~2% DNA)")
+  const cleanLabel = label
+    .replace(/\([^)]*\d+\s*(?:Ma|Ga|ka|%|yrs?)[^)]*\)/gi, '')
+    .replace(/[·→×]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const query = `${cleanLabel} ${fallbackKindTerm}`.trim();
+  links.push({
+    label: '🔍 Search Google',
+    url: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+    kind: 'google',
+  });
+
+  return links;
+}
+
 export function getDatasetSources(
   datasetUrl: string,
   fallbackTitle?: string,

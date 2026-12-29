@@ -756,6 +756,37 @@ export class Tree2DView {
       ctx.restore();
     }
 
+    // 2c. Draw subtle external viral/transposon integration markers beside host cellular nodes
+    if (this.fractalData && this.fractalData.viralIntegrations.length > 0) {
+      ctx.save();
+      const countsByTarget = new Map<number, number>();
+      for (const v of this.fractalData.viralIntegrations) {
+        if (v.target === null) continue;
+        countsByTarget.set(v.target, (countsByTarget.get(v.target) ?? 0) + 1);
+      }
+      for (const [targetId, count] of countsByTarget.entries()) {
+        const host = this.layoutNodes.get(targetId);
+        if (!host) continue;
+        const p = this.worldToScreen(host.x, host.y);
+        if (p.sx < -40 || p.sx > vw + 40 || p.sy < -40 || p.sy > vh + 40) continue;
+        const isSel = this.selectedId === targetId;
+        ctx.strokeStyle = isSel ? '#fbbf24' : '#d99b43';
+        ctx.lineWidth = isSel ? 2.2 : 1.4;
+        ctx.globalAlpha = isSel ? 0.95 : 0.72;
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, isSel ? 11 : 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+        if (count > 1) {
+          ctx.fillStyle = '#fde68a';
+          ctx.font = '700 9px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`+${count}`, p.sx + 10, p.sy - 9);
+        }
+      }
+      ctx.restore();
+    }
+
     // 3. Draw nodes, collapsed clade badges, and decluttered labels
     interface LabelCand {
       node: LayoutNode;

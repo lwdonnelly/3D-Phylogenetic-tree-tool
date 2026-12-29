@@ -1069,6 +1069,20 @@ function raycastFractalSceneHit(ndc: THREE.Vector2): FractalSceneHit | null {
           point: hit.point.clone(),
         };
       }
+      if (pKind === 'viral' && typeof hit.object.userData.viralIndex === 'number') {
+        return {
+          kind: 'phylogenomic',
+          event: { kind: 'viral', index: hit.object.userData.viralIndex },
+          point: hit.point.clone(),
+        };
+      }
+      if (pKind === 'viralClade' && typeof hit.object.userData.viralCladeIndex === 'number') {
+        return {
+          kind: 'phylogenomic',
+          event: { kind: 'viralClade', index: hit.object.userData.viralCladeIndex },
+          point: hit.point.clone(),
+        };
+      }
       if (pKind === 'wgd' && typeof hit.object.userData.wgdIndex === 'number') {
         return {
           kind: 'phylogenomic',
@@ -1106,16 +1120,6 @@ function raycastFractalSceneHit(ndc: THREE.Vector2): FractalSceneHit | null {
     }
   }
   return null;
-}
-
-function raycastFractalHit(ndc: THREE.Vector2): { id: number; point: THREE.Vector3 } | null {
-  const hit = raycastFractalSceneHit(ndc);
-  if (hit && hit.kind === 'node') return { id: hit.id, point: hit.point };
-  return null;
-}
-
-function raycastFractal(ndc: THREE.Vector2): number | null {
-  return raycastFractalHit(ndc)?.id ?? null;
 }
 
 // Species Hunt Game State
@@ -2163,6 +2167,97 @@ function renderReticulationBlockHtml(idx: number): string {
   );
 }
 
+function renderViralBlockHtml(idx: number): string {
+  if (!fractalData) return '';
+  const ev = fractalData.viralIntegrations[idx];
+  if (!ev) return '';
+  const isExogenous = ev.target === null;
+  const targetName = ev.target !== null ? fractalData.getDisplayName(ev.target) : null;
+  const ageStr = formatEventAge(ev.ageMa);
+  const pctStr = ev.percent !== null ? ` · ~${ev.percent}% genome` : '';
+  const isDna = ev.kind === 'dnaTransposon';
+  const isRetroElem = ev.kind === 'retroelement' || ev.kind === 'transposon';
+  const tagClass = isDna
+    ? 'dna-transposon'
+    : isExogenous
+      ? 'exogenous'
+      : isRetroElem
+        ? 'transposon'
+        : 'retrovirus';
+  const tagText = isDna
+    ? '🍄 DNA Transposon (Shelf Fungus)'
+    : isExogenous
+      ? '🦠 Exogenous Virus (Revtraviricetes)'
+      : isRetroElem
+        ? '🕸️ Retroelement (Revtraviricetes)'
+        : '🕸️ Endogenous Retrovirus (ERV)';
+  const kindQueryTerm = isDna
+    ? 'DNA transposon horizontal transfer evolution'
+    : isExogenous
+      ? 'retrovirus virology evolution'
+      : isRetroElem
+        ? 'retrotransposon evolution genomics'
+        : 'endogenous retrovirus evolution';
+  const lineageHtml =
+    ev.cladePath && ev.cladePath.length > 0
+      ? `<div class="phylo-ev-lineage">${escapeHtml(ev.cladePath.join(' › '))}</div>`
+      : isDna
+        ? `<div class="phylo-ev-lineage">Class II Cut-and-Paste DNA Transposon (non-viral)</div>`
+        : '';
+  const routeHtml =
+    ev.target !== null && targetName
+      ? `<div class="phylo-ev-route">` +
+        `<span class="phylo-ev-donor-pill" title="${escapeHtml(ev.group)}">${escapeHtml(ev.name)}</span>` +
+        `<span>&rarr;</span>` +
+        `<button class="phylo-node-jump" data-jump-node="${ev.target}" type="button" title="Jump to host cellular branch">${escapeHtml(targetName)}</button>` +
+        `</div>`
+      : `<div class="phylo-ev-route">` +
+        `<span class="phylo-ev-donor-pill" title="${escapeHtml(ev.group)}">${escapeHtml(ev.name)}</span>` +
+        `<span class="fractal-meta">Exogenous (no germline integration)</span>` +
+        `</div>`;
+  return (
+    `<div class="phylo-ev-header">` +
+    `<span class="phylo-ev-tag ${tagClass}">${escapeHtml(tagText)}</span>` +
+    (ageStr || pctStr ? `<span class="fractal-meta">${escapeHtml(ageStr + pctStr)}</span>` : '') +
+    `</div>` +
+    `<div class="phylo-ev-title">${escapeHtml(ev.label)}</div>` +
+    lineageHtml +
+    routeHtml +
+    `<div class="phylo-ev-summary">${escapeHtml(ev.summary)}</div>` +
+    renderReadingLinksHtml(`${ev.name} ${ev.label}`, ev.summary, kindQueryTerm)
+  );
+}
+
+function renderViralCladeBlockHtml(idx: number): string {
+  if (!fractalData || !fractalEngine) return '';
+  const info = fractalEngine.getViralCladeInfo(idx);
+  if (!info) return '';
+  const lineageHtml =
+    info.path.length > 0
+      ? `<div class="phylo-ev-lineage">${escapeHtml(info.path.join(' › '))}</div>`
+      : '';
+  const memberButtons = info.viralIndices
+    .slice(0, 8)
+    .map((vIdx) => {
+      const v = fractalData!.viralIntegrations[vIdx];
+      if (!v) return '';
+      return `<button class="phylo-node-jump" data-select-viral="${vIdx}" type="button" title="Inspect ${escapeHtml(v.label)}">${escapeHtml(v.name)}</button>`;
+    })
+    .filter(Boolean)
+    .join('');
+  return (
+    `<div class="phylo-ev-header">` +
+    `<span class="phylo-ev-tag retrovirus">🌳 Viral Clade (Revtraviricetes)</span>` +
+    `<span class="fractal-meta">${info.viralIndices.length} integration${info.viralIndices.length === 1 ? '' : 's'}</span>` +
+    `</div>` +
+    `<div class="phylo-ev-title">${escapeHtml(info.name)}</div>` +
+    lineageHtml +
+    `<div class="phylo-ev-summary">${escapeHtml(info.summary)}</div>` +
+    (memberButtons ? `<div class="phylo-ev-route">${memberButtons}</div>` : '') +
+    renderReadingLinksHtml(info.name, info.summary, 'retrovirus evolution ICTV')
+  );
+}
+
 function renderWgdBlockHtml(idx: number): string {
   if (!fractalData) return '';
   const ev = fractalData.wgdEvents[idx];
@@ -2235,6 +2330,17 @@ function wireSpotlightJumpButtons(): void {
       }
     });
   }
+  const viralBtns = phyloEventSpotlightEl.querySelectorAll<HTMLButtonElement>('[data-select-viral]');
+  for (const btn of viralBtns) {
+    btn.addEventListener('click', () => {
+      const vIdx = Number(btn.dataset.selectViral);
+      if (!Number.isFinite(vIdx) || !fractalData) return;
+      const ev = fractalData.viralIntegrations[vIdx];
+      if (!ev) return;
+      if (ev.target !== null) selectFractalNode(ev.target, true);
+      selectPhylogenomicEvent({ kind: 'viral', index: vIdx }, true, ev.target ?? undefined);
+    });
+  }
 }
 
 function renderPhylogenomicSpotlight(): void {
@@ -2244,6 +2350,10 @@ function renderPhylogenomicSpotlight(): void {
     let html = '';
     if (selectedPhylogenomicEvent.kind === 'reticulation') {
       html = renderReticulationBlockHtml(selectedPhylogenomicEvent.index);
+    } else if (selectedPhylogenomicEvent.kind === 'viral') {
+      html = renderViralBlockHtml(selectedPhylogenomicEvent.index);
+    } else if (selectedPhylogenomicEvent.kind === 'viralClade') {
+      html = renderViralCladeBlockHtml(selectedPhylogenomicEvent.index);
     } else if (selectedPhylogenomicEvent.kind === 'wgd') {
       html = renderWgdBlockHtml(selectedPhylogenomicEvent.index);
     } else if (selectedPhylogenomicEvent.kind === 'altTopology') {
@@ -2262,6 +2372,10 @@ function renderPhylogenomicSpotlight(): void {
     if (wgdIdx !== null) blocks.push(renderWgdBlockHtml(wgdIdx));
     const altIdx = fractalData.getAltTopologyIndexForNode(selectedFractalId);
     if (altIdx !== null) blocks.push(renderAltTopologyBlockHtml(altIdx));
+    const viralIdxs = fractalData.getViralIndicesForNode(selectedFractalId);
+    for (const vIdx of viralIdxs.slice(0, 3)) {
+      blocks.push(renderViralBlockHtml(vIdx));
+    }
     const reticIdxs = fractalData.getReticulationIndicesForNode(selectedFractalId);
     for (const rIdx of reticIdxs.slice(0, 3)) {
       blocks.push(renderReticulationBlockHtml(rIdx));
@@ -2277,7 +2391,7 @@ function renderPhylogenomicSpotlight(): void {
 
   phyloEventSpotlightEl.innerHTML =
     `<div class="phylo-spotlight-hint">` +
-    `Click any twisting <strong>liana vine</strong>, <strong>swollen WGD bark burl</strong>, <strong>ghost ILS filament</strong>, or landmark below to inspect whole-genome events. ` +
+    `Click any <strong>thorny vine</strong>, <strong>spider-web silk strand</strong>, <strong>viral oak branch/bud</strong>, <strong>shelf fungus</strong>, <strong>wooden WGD burl</strong>, or <strong>ghost ILS filament</strong> to inspect whole-genome events. ` +
     `<strong>Clean bare wood</strong> = high gene concordance (gCF &ge;90%); <strong>heavy Spanish moss</strong> = lower confidence / rapid-radiation discordance.` +
     `</div>`;
 }
@@ -2317,12 +2431,37 @@ function renderPhylogenomicStoryChips(): void {
   const stories: StoryHighlight[] = [];
   const findRetic = (substr: string) =>
     fractalData!.reticulations.findIndex((r) => r.label.toLowerCase().includes(substr.toLowerCase()));
+  const findViral = (substr: string) => {
+    const q = substr.toLowerCase();
+    return fractalData!.viralIntegrations.findIndex(
+      (v) => v.label.toLowerCase().includes(q) || v.name.toLowerCase().includes(q),
+    );
+  };
   const findWgd = (substr: string) =>
     fractalData!.wgdEvents.findIndex((w) => w.label.toLowerCase().includes(substr.toLowerCase()));
   const findAlt = (nodeSubstr: string) =>
     fractalData!.altTopologies.findIndex((a) =>
       fractalData!.getDisplayName(a.node).toLowerCase().includes(nodeSubstr.toLowerCase()),
     );
+
+  const addViralStory = (chipLabel: string, match: string) => {
+    const idx = findViral(match);
+    if (idx >= 0) {
+      const ev = fractalData!.viralIntegrations[idx];
+      stories.push({
+        label: chipLabel,
+        select: () => {
+          fractalEngine?.setPhylogenomicSettings({
+            showReticulations: true,
+            reticulationFilter: 'all',
+          });
+          syncPhylogenomicToggleUI();
+          if (ev.target !== null) selectFractalNode(ev.target, true);
+          selectPhylogenomicEvent({ kind: 'viral', index: idx }, true, ev.target ?? undefined);
+        },
+      });
+    }
+  };
 
   const addReticStory = (chipLabel: string, match: string) => {
     const idx = findRetic(match);
@@ -2376,13 +2515,15 @@ function renderPhylogenomicStoryChips(): void {
   };
 
   // Curated highlights across all 4 Phylogenomic datasets (only matches present in active dataset render!)
-  addReticStory('🧠 Arc Memory Virus', 'arc memory');
-  addReticStory('🤰 Syncytin-1 Placenta', 'syncytin-1');
-  addReticStory('🧬 Alu Tail Loss', 'tail loss');
-  addReticStory('🧪 HERV-K Embryo Shield', 'herv-k');
-  addReticStory('⏰ THE1B Birth Clock', 'birth-clock');
-  addReticStory('🐨 Live Koala ERV', 'korv');
-  addReticStory('🛡️ RAG1/2 Immunity', 'rag1/rag2');
+  addViralStory('🧠 Arc Memory Virus', 'arc memory');
+  addViralStory('🤰 Syncytin-1 Placenta', 'syncytin-1');
+  addViralStory('🧬 Alu Tail Loss', 'tail loss');
+  addViralStory('🧪 HERV-K Embryo Shield', 'herv-k');
+  addViralStory('⏰ THE1B Birth Clock', 'birth-clock');
+  addViralStory('🐨 Live Koala ERV', 'korv');
+  addViralStory('🛡️ RAG1/2 Immunity', 'rag1/rag2');
+  addViralStory('🦎 Lizard Syncytin-Mab1', 'syncytin-mab1');
+  addViralStory('🛸 Space Invaders SPIN', 'space invaders');
   addReticStory('⚡ Mitochondria', 'mitochondria');
   addReticStory('🌿 Chloroplasts', 'chloroplast');
   addReticStory('🦴 Neanderthal 2%', 'neanderthal introgression');
@@ -2390,7 +2531,6 @@ function renderPhylogenomicStoryChips(): void {
   addReticStory('👻 African Ghost DNA', 'african ghost');
   addReticStory('👧 Denny F1 Hybrid', 'denny');
   addReticStory('🐄 BovB Snake→Cow', 'bovb');
-  addReticStory('🛸 Space Invaders SPIN', 'space invaders');
   addReticStory('🐦 Darwin Finch Beak', 'beak gene');
   addReticStory('🍊 Sweet Orange Hybrid', 'pomelo → sweet orange');
   addReticStory('🍋 Lemon Hybrid', 'citron × bitter orange');
@@ -2449,7 +2589,12 @@ function syncPhylogenomicsCard(): void {
   hoveredPhylogenomicEvent = null;
   if (!show || !fractalData) return;
 
-  phyloGenomicsBadgeEl.textContent = `${fractalData.reticulations.length} vines · ${fractalData.wgdEvents.length} WGDs · ${fractalData.altTopologies.length} ILS`;
+  const badgeParts: string[] = [];
+  if (fractalData.reticulations.length > 0) badgeParts.push(`${fractalData.reticulations.length} vines`);
+  if (fractalData.viralIntegrations.length > 0) badgeParts.push(`${fractalData.viralIntegrations.length} viral`);
+  if (fractalData.wgdEvents.length > 0) badgeParts.push(`${fractalData.wgdEvents.length} WGDs`);
+  if (fractalData.altTopologies.length > 0) badgeParts.push(`${fractalData.altTopologies.length} ILS`);
+  phyloGenomicsBadgeEl.textContent = badgeParts.join(' · ');
   syncPhylogenomicToggleUI();
   renderPhylogenomicStoryChips();
   renderPhylogenomicSpotlight();
@@ -2766,16 +2911,31 @@ const cameraRig = new CameraRig(camera, canvas, {
   },
   onDoubleClickAtNdc: (ndc) => {
     if (!isFractalMode() || !fractalEngine) return;
-    const id = raycastFractal(ndc);
-    if (id !== null) {
-      selectFractalNode(id);
-      fractalEngine.startDiveToNode(id);
+    const hit = raycastFractalSceneHit(ndc);
+    if (!hit) return;
+    if (hit.kind === 'phylogenomic') {
+      selectPhylogenomicEvent(hit.event, false);
+      const focus = fractalEngine.getPhylogenomicEventWorldFocus(hit.event) ?? {
+        pos: hit.point.clone(),
+        radius: 14,
+      };
+      const viewDir = new THREE.Vector3().subVectors(camera.position, focus.pos);
+      if (viewDir.lengthSq() < 1e-3) viewDir.set(0.3, 0.25, 1.0);
+      viewDir.normalize();
+      const dist = THREE.MathUtils.clamp(focus.radius * 2.4, 22, 110);
+      const dest = focus.pos.clone().addScaledVector(viewDir, dist);
+      dest.y = Math.max(dest.y, 4.5);
+      cameraRig.flyTo(dest, focus.pos);
+    } else {
+      selectFractalNode(hit.id);
+      fractalEngine.startDiveToNode(hit.id);
     }
   },
   onZoomTargetAtNdc: (ndc) => {
     if (isFractalMode() && fractalEngine) {
-      const hit = raycastFractalHit(ndc);
+      const hit = raycastFractalSceneHit(ndc);
       if (hit) {
+        if (hit.kind === 'phylogenomic') return hit.point;
         const tip = fractalEngine.getBranchWorldTip(hit.id);
         return tip ? tip.pos : hit.point;
       }
@@ -2877,6 +3037,23 @@ function setHoveredPhylogenomic(
     const r = fractalData.reticulations[ev.index];
     if (r) {
       text = `🧬 ${r.label} · ${fractalData.getDisplayName(r.from)} → ${fractalData.getDisplayName(r.to)} · click to inspect`;
+    }
+  } else if (ev.kind === 'viral') {
+    const v = fractalData.viralIntegrations[ev.index];
+    if (v) {
+      if (v.target === null) {
+        text = `🦠 ${v.label} · ${v.name} (Exogenous) · click to inspect`;
+      } else {
+        const icon =
+          v.kind === 'dnaTransposon' ? '🍄' : v.kind === 'retroelement' || v.kind === 'transposon' ? '🕸️' : '🕸️';
+        const suffix = v.kind === 'dnaTransposon' ? ' (Shelf Fungus)' : '';
+        text = `${icon} ${v.label} · ${v.name}${suffix} → ${fractalData.getDisplayName(v.target)} · click to inspect`;
+      }
+    }
+  } else if (ev.kind === 'viralClade') {
+    const info = fractalEngine?.getViralCladeInfo(ev.index);
+    if (info) {
+      text = `🌳 ${info.name} · ${info.viralIndices.length} viral integration${info.viralIndices.length === 1 ? '' : 's'} · click to focus & inspect`;
     }
   } else if (ev.kind === 'wgd') {
     const w = fractalData.wgdEvents[ev.index];

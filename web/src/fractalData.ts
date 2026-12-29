@@ -216,6 +216,21 @@ function isExtinctTaxonMetadata(
 
 export type DistanceUnit = 'ma' | 'compression' | 'none';
 export type ReticulationKind = 'retrovirus' | 'endosymbiosis' | 'introgression' | 'hgt' | 'hybrid';
+export type ViralKind = 'retrovirus' | 'retroelement' | 'dnaTransposon' | 'transposon';
+
+export interface ViralIntegration {
+  id: string;
+  name: string;
+  commonName: string;
+  group: string;
+  cladePath?: string[];
+  kind: ViralKind;
+  target: number | null;
+  label: string;
+  percent: number | null;
+  ageMa: number | null;
+  summary: string;
+}
 
 export interface ReticulationEvent {
   from: number;
@@ -272,6 +287,7 @@ export interface RawFractalDataset {
   ottNodeIds?: string[];
   loadedFlags?: boolean[];
   reticulations?: ReticulationEvent[];
+  viralIntegrations?: ViralIntegration[];
   wgdEvents?: WgdEvent[];
   altTopologies?: AltTopologySet[];
 }
@@ -318,6 +334,7 @@ export class FractalTreeData {
   public nodeCount: number;
   public readonly palette: string[];
   public readonly reticulations: ReticulationEvent[];
+  public readonly viralIntegrations: ViralIntegration[];
   public readonly wgdEvents: WgdEvent[];
   public readonly altTopologies: AltTopologySet[];
 
@@ -357,6 +374,7 @@ export class FractalTreeData {
 
   // Fast phylogenomic event lookups by node ID
   private readonly reticByNode = new Map<number, number[]>();
+  private readonly viralByTarget = new Map<number, number[]>();
   private readonly wgdByNode = new Map<number, number>();
   private readonly altByNode = new Map<number, number>();
 
@@ -366,6 +384,7 @@ export class FractalTreeData {
     this.isStreaming = Boolean(raw.isStreaming);
     this.isPhylogenomic = Boolean(raw.isPhylogenomic);
     this.reticulations = raw.reticulations ? [...raw.reticulations] : [];
+    this.viralIntegrations = raw.viralIntegrations ? [...raw.viralIntegrations] : [];
     this.wgdEvents = raw.wgdEvents ? [...raw.wgdEvents] : [];
     this.altTopologies = raw.altTopologies ? [...raw.altTopologies] : [];
 
@@ -379,6 +398,13 @@ export class FractalTreeData {
         if (toList) toList.push(i);
         else this.reticByNode.set(r.to, [i]);
       }
+    }
+    for (let i = 0; i < this.viralIntegrations.length; i++) {
+      const v = this.viralIntegrations[i];
+      if (v.target === null) continue;
+      const list = this.viralByTarget.get(v.target);
+      if (list) list.push(i);
+      else this.viralByTarget.set(v.target, [i]);
     }
     for (let i = 0; i < this.wgdEvents.length; i++) {
       this.wgdByNode.set(this.wgdEvents[i].node, i);
@@ -851,6 +877,7 @@ export class FractalTreeData {
     return (
       this.isPhylogenomic ||
       this.reticulations.length > 0 ||
+      this.viralIntegrations.length > 0 ||
       this.wgdEvents.length > 0 ||
       this.altTopologies.length > 0
     );
@@ -858,6 +885,10 @@ export class FractalTreeData {
 
   public getReticulationIndicesForNode(id: number): number[] {
     return this.reticByNode.get(id) ?? [];
+  }
+
+  public getViralIndicesForNode(id: number): number[] {
+    return this.viralByTarget.get(id) ?? [];
   }
 
   public getWgdIndexForNode(id: number): number | null {

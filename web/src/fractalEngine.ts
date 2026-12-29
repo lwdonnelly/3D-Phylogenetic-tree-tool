@@ -26,6 +26,7 @@ import {
   PhylogenomicSelection,
   SpanishMossBranchSpec,
   SpanishMossSystem,
+  ViralCladeInfo,
 } from './phylogenomics';
 
 interface BranchFrame {
@@ -973,6 +974,10 @@ export class FractalTreeEngine {
     sel: PhylogenomicSelection,
   ): { pos: THREE.Vector3; radius: number } | null {
     return this.phylogenomicsOverlay.getEventWorldFocus(sel);
+  }
+
+  public getViralCladeInfo(index: number): ViralCladeInfo | null {
+    return this.phylogenomicsOverlay.getViralCladeInfo(index);
   }
 
   public setHover(hoveredId: number | null): void {
@@ -2565,9 +2570,20 @@ export class FractalTreeEngine {
 
   private rebuildPhylogenomicsOverlay(): void {
     if (!this.data.hasPhylogenomics()) return;
+    const rootTf = this.getRootWorldTransform();
+    const treeBounds = new THREE.Box3();
+    for (const b of this.active.values()) {
+      treeBounds.expandByPoint(b.startFrame.pos);
+      treeBounds.expandByPoint(b.endFrame.pos);
+    }
     this.phylogenomicsOverlay.rebuild(
       (nodeId, preferTip) => this.resolvePhylogenomicAnchor(nodeId, preferTip),
       (nodeId) => this.active.get(nodeId)?.mesh.visible ?? true,
+      {
+        rootOffset: rootTf.offset,
+        rootScale: rootTf.scale,
+        treeBounds,
+      },
     );
   }
 
@@ -3409,7 +3425,7 @@ export class FractalTreeEngine {
   ): void {
     this.lastElapsed = elapsed;
     this.windTimeUniform.value = elapsed;
-    this.phylogenomicsOverlay.update(elapsed);
+    this.phylogenomicsOverlay.update(elapsed, camera.position, labelMode !== 'off');
     if (this.rebaseCooldown > 0) this.rebaseCooldown = Math.max(0, this.rebaseCooldown - dt);
 
     // 1. Animate sprouting branches & temporary parting cross-fade on actively blooming/collapsing puffs

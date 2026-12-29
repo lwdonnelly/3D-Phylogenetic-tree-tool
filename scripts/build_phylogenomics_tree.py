@@ -66,7 +66,7 @@ class TreeBuilder:
         self.id_by_key[key] = idx
         return idx
 
-    def build_json(self, reticulations, wgd_events, alt_topologies):
+    def build_json(self, reticulations, wgd_events, alt_topologies, viral_integrations=None, default_viral_mode="companionTree"):
         n = len(self.names)
         children = [[] for _ in range(n)]
         for i in range(1, n):
@@ -99,6 +99,23 @@ class TreeBuilder:
                 "percent": r.get("percent"),
                 "ageMa": r.get("ageMa"),
                 "summary": r["summary"],
+            })
+
+        viral_out = []
+        for v in (viral_integrations or []):
+            t_key = v.get("target")
+            viral_out.append({
+                "id": v["id"],
+                "name": v["name"],
+                "commonName": v["commonName"],
+                "group": v["group"],
+                "cladePath": v.get("cladePath", []),
+                "kind": v["kind"],
+                "target": self.id_by_key[t_key] if t_key is not None else None,
+                "label": v["label"],
+                "percent": v.get("percent"),
+                "ageMa": v.get("ageMa"),
+                "summary": v["summary"],
             })
 
         wgd_out = []
@@ -134,6 +151,7 @@ class TreeBuilder:
             "distanceUnit": "ma",
             "hasRealDates": True,
             "isPhylogenomic": True,
+            "defaultViralMode": default_viral_mode,
             "speciesCount": leaf_counts[0],
             "nodeCount": n,
             "palette": PALETTE,
@@ -148,6 +166,7 @@ class TreeBuilder:
             "glosses": self.glosses,
             "commonNames": self.common_names,
             "reticulations": retic_out,
+            "viralIntegrations": viral_out,
             "wgdEvents": wgd_out,
             "altTopologies": alt_out,
         }
@@ -156,107 +175,11 @@ class TreeBuilder:
 def main():
     tb = TreeBuilder()
 
-    # Root: Cellular Life & Virosphere (~3,900 Ma)
+    # Root: Pure Cellular Tree of Life (LUCA ~3,900 Ma; viruses/transposons live in the external Virosphere!)
     tb.add(
-        "root", "LUCA & Virosphere", None, "root", 1, 3900.0, 96,
-        "Last Universal Common Ancestor + ancient viral/retroelement gene pool (~3.9 Ga)",
-        "Universal Tree of Life",
-    )
-
-    # =========================================================================
-    # 1. RETROVIRIDAE & MOBILE RETROELEMENTS (Viral DNA Donors!)
-    # =========================================================================
-    tb.add(
-        "retroviridae", "Retroviridae & Retroelements", "root", "realm", 0, 1200.0, 88,
-        "Reverse-transcribing viruses & mobile elements that permanently integrate into host germlines (~8% of human DNA!)",
-        "Retroviruses & Retroelements",
-    )
-    tb.add(
-        "ancient_retro", "Ancient Retroelements & Transposons", "retroviridae", "clade", 0, 750.0, 86,
-        "Pre-vertebrate mobile genetic elements domesticated for brains, immunity, and placentas",
-        "Ancient Retroelements",
-    )
-    tb.add(
-        "ty3_gypsy", "Ty3/Gypsy (Arc Capsid Donor)", "ancient_retro", "family", 0, 0.0, 94,
-        "Metaviridae retroelement whose capsid gene became vertebrate Arc — essential for neuron-to-neuron RNA shuttling & memory!",
-        "Arc Retroviral Donor",
-    )
-    tb.add(
-        "transib", "Transib DNA Transposon (RAG1/2)", "ancient_retro", "family", 0, 0.0, 92,
-        "Cut-and-paste DNA transposon domesticated ~450 Ma to build jawed vertebrate V(D)J antibody recombination",
-        "RAG1/2 Transposon Donor",
-    )
-    tb.add(
-        "sushi_ichi", "Sushi-ichi Retroelement (PEG10/RTL1)", "ancient_retro", "family", 0, 0.0, 95,
-        "LTR retrotransposon domesticated ~160 Ma in early live-bearing mammals to form the therian placenta",
-        "PEG10 Placenta Donor",
-    )
-
-    tb.add(
-        "primate_ervs", "Primate-Co-opted ERVs", "retroviridae", "clade", 0, 90.0, 91,
-        "Retroviruses integrated into primate genomes that now drive placentation, starch digestion, immunity & early embryogenesis",
-        "Primate Endogenous Retroviruses",
-    )
-    tb.add(
-        "herv_frd", "HERV-FRD (Syncytin-2)", "primate_ervs", "species", 0, 0.0, 98,
-        "Integrated ~40 Ma in Simiiformes; encodes fusogenic Syncytin-2 protein + suppresses maternal immune rejection of the fetus",
-        "Syncytin-2 Retrovirus",
-    )
-    tb.add(
-        "herv_w", "HERV-W (Syncytin-1)", "primate_ervs", "species", 0, 0.0, 99,
-        "Integrated ~28 Ma in Catarrhini (apes & Old World monkeys); fuses placental cells into the nutrient-exchanging syncytiotrophoblast",
-        "Syncytin-1 Retrovirus",
-    )
-    tb.add(
-        "herv_e", "HERV-E (AMY1 Salivary LTR)", "primate_ervs", "species", 0, 0.0, 96,
-        "Retroviral LTR promoter inserted ~30 Ma next to pancreatic amylase, switching starch digestion ON in human & ape saliva!",
-        "Salivary Amylase Retrovirus",
-    )
-    tb.add(
-        "mer41", "MER41 (Interferon Enhancer)", "primate_ervs", "species", 0, 0.0, 95,
-        "Endogenous retroviral enhancers co-opted ~50 Ma to wire the AIM2 inflammasome & innate interferon immunity in primates",
-        "MER41 Immune Retrovirus",
-    )
-    tb.add(
-        "herv_k", "HERV-K (HML-2)", "primate_ervs", "species", 0, 0.0, 97,
-        "Most recently active human ERV family; expressed in 8-cell human embryos to trigger innate antiviral protection!",
-        "HERV-K Embryo Retrovirus",
-    )
-
-    tb.add(
-        "convergent_ervs", "Convergent Placental & Live ERVs", "retroviridae", "clade", 0, 110.0, 90,
-        "Independent retroviruses captured separately by rodents, carnivores, ruminants, lizards, sheep & modern koalas!",
-        "Convergent Animal Retroviruses",
-    )
-    tb.add(
-        "erv_rodent", "Syncytin-A/B Retrovirus", "convergent_ervs", "species", 0, 0.0, 97,
-        "Independently captured ~20 Ma in Muridae (mice & rats) to build the rodent placenta via viral cell-fusion",
-        "Rodent Syncytin Retrovirus",
-    )
-    tb.add(
-        "erv_carnivora", "Syncytin-Car1 Retrovirus", "convergent_ervs", "species", 0, 0.0, 96,
-        "Captured ~60 Ma at the root of Carnivora (dogs, cats, bears, seals) — oldest known intact mammalian Syncytin!",
-        "Carnivore Syncytin Retrovirus",
-    )
-    tb.add(
-        "erv_ruminant", "Syncytin-Rum1 Retrovirus", "convergent_ervs", "species", 0, 0.0, 96,
-        "Captured ~30 Ma in ruminants (cattle, sheep, deer) to fuse binucleate placental cells",
-        "Ruminant Syncytin Retrovirus",
-    )
-    tb.add(
-        "enjsrv", "enJSRV (Sheep Endogenous Retrovirus)", "convergent_ervs", "species", 0, 0.0, 97,
-        "Integrated into sheep DNA; blocks infectious JSRV lung retrovirus AND is required for sheep embryo implantation",
-        "Sheep Protective Retrovirus",
-    )
-    tb.add(
-        "korv", "KoRV (Koala Retrovirus)", "convergent_ervs", "species", 0, 0.0, 99,
-        "Actively invading the koala germline RIGHT NOW (~50,000 yrs ago → present) — endogenization caught in real time!",
-        "Live Koala Retrovirus",
-    )
-    tb.add(
-        "erv_mabuya", "Syncytin-Mab1 Retrovirus", "convergent_ervs", "species", 0, 0.0, 95,
-        "Captured ~25 Ma by live-bearing Mabuya skinks — proving reptiles independently hijacked retroviruses for placentas too!",
-        "Lizard Syncytin Retrovirus",
+        "root", "LUCA (Cellular Tree of Life)", None, "root", 1, 3900.0, 96,
+        "Last Universal Common Ancestor of all cellular life (~3.9 Ga) — interacting externally with the Virosphere!",
+        "Universal Cellular Tree of Life",
     )
 
     # =========================================================================
@@ -614,122 +537,7 @@ def main():
             "summary": "Ancestral Stramenopiles (giant kelp & marine diatoms) engulfed an entire eukaryotic Red Alga, acquiring photosynthesis second-hand!",
         },
 
-        # --- Retroviral & Retroelement DNA Integrations (Electric Magenta/Violet) ---
-        {
-            "from": "ty3_gypsy",
-            "to": "tetrapoda",
-            "kind": "retrovirus",
-            "label": "Arc Memory Gene (Ty3/Gypsy · ~375 Ma)",
-            "ageMa": 375,
-            "summary": "An ancient retrovirus-like Ty3/Gypsy capsid gene integrated into early Tetrapods ~375 Ma (Pastuzyn et al. 2018 Cell). Today Arc forms literal virus-like protein capsids inside your brain that shuttle mRNA between neurons — essential for long-term memory!",
-        },
-        {
-            "from": "transib",
-            "to": "gnathostomata",
-            "kind": "retrovirus",
-            "label": "RAG1/RAG2 Antibodies (Transib · ~450 Ma)",
-            "ageMa": 450,
-            "summary": "A cut-and-paste Transib mobile genetic element inserted into early jawed vertebrates ~450 Ma, giving rise to RAG1 & RAG2 enzymes that shuffle antibody and T-cell receptor DNA (V(D)J recombination) — inventing adaptive immunity!",
-        },
-        {
-            "from": "sushi_ichi",
-            "to": "theria",
-            "kind": "retrovirus",
-            "label": "PEG10 & RTL1 Placenta (Sushi-ichi · ~160 Ma)",
-            "ageMa": 160,
-            "summary": "A retroviral gag-pol gene from a Sushi-ichi retrotransposon integrated into the ancestor of marsupials and placental mammals ~160 Ma. Mice lacking PEG10 cannot form a placenta and die early in development.",
-        },
-        {
-            "from": "herv_frd",
-            "to": "simiiformes",
-            "kind": "retrovirus",
-            "label": "Syncytin-2 Placenta (HERV-FRD · ~40 Ma)",
-            "ageMa": 40,
-            "summary": "A retroviral envelope protein (HERV-FRD) integrated into ancestral monkeys & apes ~40 Ma. Syncytin-2 both fuses placental cells AND uses its viral immunosuppressive domain to stop the mother's immune system from rejecting the fetus!",
-        },
-        {
-            "from": "mer41",
-            "to": "simiiformes",
-            "kind": "retrovirus",
-            "label": "MER41 Innate Immunity (ERV · ~50 Ma)",
-            "ageMa": 50,
-            "summary": "Over 1,000 copies of the MER41 retrovirus scattered across primate genomes ~50 Ma (Chuong et al. 2016 Science), wiring interferon-responsive enhancers directly onto human innate immune genes like AIM2.",
-        },
-        {
-            "from": "herv_w",
-            "to": "catarrhini",
-            "kind": "retrovirus",
-            "label": "Syncytin-1 Placenta (HERV-W · ~28 Ma)",
-            "ageMa": 28,
-            "summary": "A HERV-W retrovirus infected an Old World primate ancestor ~28 Ma. Its viral envelope fusion gene became human Syncytin-1, fusing cells into the seamless syncytiotrophoblast layer that nourishes every human baby in the womb!",
-        },
-        {
-            "from": "herv_e",
-            "to": "catarrhini",
-            "kind": "retrovirus",
-            "label": "AMY1 Salivary Amylase (HERV-E · ~30 Ma)",
-            "ageMa": 30,
-            "summary": "A HERV-E retroviral promoter landed right upstream of the pancreatic amylase gene ~30 Ma, hijacking its expression into salivary glands so apes and humans can digest starchy foods right in their mouths!",
-        },
-        {
-            "from": "herv_k",
-            "to": "human",
-            "kind": "retrovirus",
-            "label": "HERV-K Embryo Shield (~5 Ma–200 ka)",
-            "percent": 8.0,
-            "ageMa": 2.0,
-            "summary": "The youngest human endogenous retrovirus family (~8% of the human genome is ERV DNA overall). HERV-K proteins switch on inside 8-cell human embryos, activating an antiviral shield (IFITM1) that protects the embryo from new viral infections!",
-        },
-        {
-            "from": "erv_rodent",
-            "to": "muridae",
-            "kind": "retrovirus",
-            "label": "Syncytin-A/B Convergent Placenta (~20 Ma)",
-            "ageMa": 20,
-            "summary": "Completely independent of primate Syncytin-1/2, mice & rats hijacked TWO different retroviruses (~20 Ma) to perform the exact same placental cell-fusion job!",
-        },
-        {
-            "from": "erv_carnivora",
-            "to": "carnivora",
-            "kind": "retrovirus",
-            "label": "Syncytin-Car1 Convergent Placenta (~60 Ma)",
-            "ageMa": 60,
-            "summary": "Dogs, cats, bears, and seals all share Syncytin-Car1 — an independent retroviral envelope gene captured ~60 Ma, the oldest intact mammalian Syncytin known.",
-        },
-        {
-            "from": "erv_ruminant",
-            "to": "ruminantia",
-            "kind": "retrovirus",
-            "label": "Syncytin-Rum1 Convergent Placenta (~30 Ma)",
-            "ageMa": 30,
-            "summary": "Cattle, sheep, and deer independently domesticated yet another retrovirus (~30 Ma) to build their specialized ruminant placenta.",
-        },
-        {
-            "from": "enjsrv",
-            "to": "sheep",
-            "kind": "retrovirus",
-            "label": "enJSRV Viral Immunity & Placenta (~5 Ma)",
-            "ageMa": 5,
-            "summary": "Endogenous Jaagsiekte sheep retroviruses integrated into sheep DNA actually BLOCK modern infectious JSRV lung retroviruses from entering cells — viral DNA defending the host against its own viral cousins!",
-        },
-        {
-            "from": "korv",
-            "to": "koala",
-            "kind": "retrovirus",
-            "label": "KoRV Live Germline Invasion (Today!)",
-            "ageMa": 0.05,
-            "summary": "Koala Retrovirus (KoRV) is actively endogenizing right now: northern Australian koalas carry ~100 inherited genomic copies while some southern populations are still uninfected — letting scientists watch how human ERVs originally entered our DNA!",
-        },
-        {
-            "from": "erv_mabuya",
-            "to": "mabuya",
-            "kind": "retrovirus",
-            "label": "Syncytin-Mab1 Lizard Placenta (~25 Ma)",
-            "ageMa": 25,
-            "summary": "Even outside mammals! Live-bearing Mabuya skinks independently captured a retroviral envelope gene ~25 Ma to fuse cells in their reptile placenta.",
-        },
-
-        # --- Archaic Human Introgression (Warm Amber-Gold) ---
+        # --- Archaic Human Introgression (Cellular Reticulations) ---
         {
             "from": "neanderthal",
             "to": "human",
@@ -749,7 +557,7 @@ def main():
             "summary": "Ancient interbreeding contributed ~4–5% Denisovan DNA to Oceanian/Melanesian populations and gave modern Tibetans the EPAS1 high-altitude oxygen-adaptation gene!",
         },
 
-        # --- Horizontal Gene Transfer (Electric Sky-Blue) ---
+        # --- Horizontal Gene Transfer (Cellular -> Cellular) ---
         {
             "from": "gammaproteo",
             "to": "diatom",
@@ -767,6 +575,206 @@ def main():
             "percent": 25.0,
             "ageMa": 35,
             "summary": "One of the most jaw-dropping horizontal transfers in vertebrates (Walsh et al. 2013 PNAS): parasitic ticks carried the BovB retroelement from snakes/lizards directly into ancestral ruminants — today BovB copies make up ~25% of the entire cow genome!",
+        },
+    ]
+
+    # =========================================================================
+    # EXTERNAL VIROSPHERE (Revtraviricetes Miniature Oak Tree w/ Buds) &
+    # CLASS II DNA TRANSPOSONS (Bracket / Shelf Fungi directly on Host Bark!)
+    # =========================================================================
+    viral_integrations = [
+        {
+            "id": "ty3_gypsy", "name": "Ty3/Gypsy (Arc Capsid)", "commonName": "Arc Retroviral Donor",
+            "group": "Metaviridae (Ty3/Gypsy)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Metaviridae (Ty3/Gypsy)"],
+            "kind": "retroelement", "target": "tetrapoda",
+            "label": "Arc Memory Gene (Ty3/Gypsy · ~375 Ma)", "ageMa": 375,
+            "summary": "An ancient retrovirus-like Ty3/Gypsy capsid gene (Metaviridae) integrated into early Tetrapods ~375 Ma (Pastuzyn et al. 2018 Cell). Today Arc forms literal virus-like protein capsids inside your brain that shuttle mRNA between neurons — essential for long-term memory!",
+        },
+        {
+            "id": "transib", "name": "Transib DNA Transposon (RAG1/2)", "commonName": "RAG1/2 DNA Transposon",
+            "group": "Class II DNA Transposons",
+            "cladePath": [],
+            "kind": "dnaTransposon", "target": "gnathostomata",
+            "label": "RAG1/RAG2 Antibodies (Transib · ~450 Ma)", "ageMa": 450,
+            "summary": "A cut-and-paste Class II DNA transposon (Transib — unrelated to retroviruses!) inserted into early jawed vertebrates ~450 Ma, giving rise to RAG1 & RAG2 enzymes that shuffle antibody and T-cell receptor DNA (V(D)J recombination) — inventing adaptive immunity!",
+        },
+        {
+            "id": "sushi_ichi", "name": "Sushi-ichi (PEG10/RTL1)", "commonName": "PEG10 Placenta Donor",
+            "group": "Metaviridae (Ty3/Gypsy)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Metaviridae (Ty3/Gypsy)"],
+            "kind": "retroelement", "target": "theria",
+            "label": "PEG10 & RTL1 Placenta (Sushi-ichi · ~160 Ma)", "ageMa": 160,
+            "summary": "A retroviral gag-pol gene from a Sushi-ichi LTR retrotransposon (Metaviridae) integrated into the ancestor of marsupials and placental mammals ~160 Ma. Mice lacking PEG10 cannot form a placenta and die early in development.",
+        },
+        {
+            "id": "herv_frd", "name": "HERV-FRD (Syncytin-2)", "commonName": "Syncytin-2 Retrovirus",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "simiiformes",
+            "label": "Syncytin-2 Placenta (HERV-FRD · ~40 Ma)", "ageMa": 40,
+            "summary": "A Class I Gammaretrovirus-like envelope protein (HERV-FRD) integrated into ancestral monkeys & apes ~40 Ma. Syncytin-2 both fuses placental cells AND uses its viral immunosuppressive domain to stop the mother's immune system from rejecting the fetus!",
+        },
+        {
+            "id": "mer41", "name": "MER41 (Interferon Enhancer)", "commonName": "MER41 Immune ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "simiiformes",
+            "label": "MER41 Innate Immunity (ERV · ~50 Ma)", "ageMa": 50,
+            "summary": "Over 1,000 copies of the Class I MER41 retrovirus scattered across primate genomes ~50 Ma (Chuong et al. 2016 Science), wiring interferon-responsive enhancers directly onto human innate immune genes like AIM2.",
+        },
+        {
+            "id": "herv_w", "name": "HERV-W (Syncytin-1)", "commonName": "Syncytin-1 Retrovirus",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "catarrhini",
+            "label": "Syncytin-1 Placenta (HERV-W · ~28 Ma)", "ageMa": 28,
+            "summary": "A Class I HERV-W retrovirus infected an Old World primate ancestor ~28 Ma. Its viral envelope fusion gene became human Syncytin-1, fusing cells into the seamless syncytiotrophoblast layer that nourishes every human baby in the womb!",
+        },
+        {
+            "id": "herv_e", "name": "HERV-E (AMY1 Salivary LTR)", "commonName": "Salivary Amylase ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "catarrhini",
+            "label": "AMY1 Salivary Amylase (HERV-E · ~30 Ma)", "ageMa": 30,
+            "summary": "A Class I HERV-E retroviral promoter landed right upstream of the pancreatic amylase gene ~30 Ma, hijacking its expression into salivary glands so apes and humans can digest starchy foods right in their mouths!",
+        },
+        {
+            "id": "herv_k", "name": "HERV-K (HML-2)", "commonName": "HERV-K Embryo ERV",
+            "group": "Class II (Betaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class II (Beta-like)"],
+            "kind": "retrovirus", "target": "human",
+            "label": "HERV-K Embryo Shield (~5 Ma–200 ka)", "percent": 8.0, "ageMa": 2.0,
+            "summary": "The youngest human Class II (Betaretrovirus-like) ERV family (~8% of the human genome is ERV DNA overall). HERV-K proteins switch on inside 8-cell human embryos, activating an antiviral shield (IFITM1) that protects the embryo from new viral infections!",
+        },
+        {
+            "id": "erv_rodent", "name": "Syncytin-A/B Retrovirus", "commonName": "Rodent Syncytin ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "muridae",
+            "label": "Syncytin-A/B Convergent Placenta (~20 Ma)", "ageMa": 20,
+            "summary": "Completely independent of primate Syncytin-1/2, mice & rats hijacked TWO different Class I retroviruses (~20 Ma) to perform the exact same placental cell-fusion job!",
+        },
+        {
+            "id": "erv_carnivora", "name": "Syncytin-Car1 Retrovirus", "commonName": "Carnivore Syncytin ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "carnivora",
+            "label": "Syncytin-Car1 Convergent Placenta (~60 Ma)", "ageMa": 60,
+            "summary": "Dogs, cats, bears, and seals all share Syncytin-Car1 — an independent Class I retroviral envelope gene captured ~60 Ma, the oldest intact mammalian Syncytin known.",
+        },
+        {
+            "id": "erv_ruminant", "name": "Syncytin-Rum1 Retrovirus", "commonName": "Ruminant Syncytin ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "ruminantia",
+            "label": "Syncytin-Rum1 Convergent Placenta (~30 Ma)", "ageMa": 30,
+            "summary": "Cattle, sheep, and deer independently domesticated yet another Class I retrovirus (~30 Ma) to build their specialized ruminant placenta.",
+        },
+        {
+            "id": "enjsrv", "name": "enJSRV (Sheep ERV)", "commonName": "Sheep Protective ERV",
+            "group": "Class II (Betaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class II (Beta-like)"],
+            "kind": "retrovirus", "target": "sheep",
+            "label": "enJSRV Viral Immunity & Placenta (~5 Ma)", "ageMa": 5,
+            "summary": "Endogenous Jaagsiekte sheep Betaretroviruses integrated into sheep DNA actually BLOCK modern infectious JSRV lung retroviruses from entering cells — viral DNA defending the host against its own viral cousins!",
+        },
+        {
+            "id": "korv", "name": "KoRV (Koala Retrovirus)", "commonName": "Live Koala ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "koala",
+            "label": "KoRV Live Germline Invasion (Today!)", "ageMa": 0.05,
+            "summary": "Koala Retrovirus (a live Gammaretrovirus) is actively endogenizing right now: northern Australian koalas carry ~100 inherited genomic copies while some southern populations are still uninfected — letting scientists watch how human ERVs originally entered our DNA!",
+        },
+        {
+            "id": "erv_mabuya", "name": "Syncytin-Mab1 Retrovirus", "commonName": "Lizard Syncytin ERV",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": "mabuya",
+            "label": "Syncytin-Mab1 Lizard Placenta (~25 Ma)", "ageMa": 25,
+            "summary": "Even outside mammals! Live-bearing Mabuya skinks independently captured a Class I retroviral envelope gene ~25 Ma to fuse cells in their reptile placenta.",
+        },
+        # --- Iconic Exogenous / Standalone Revtraviricetes (fleshing out the viral tree!) ---
+        {
+            "id": "hiv1", "name": "HIV-1 (Lentivirus)", "commonName": "Human Immunodeficiency Virus 1",
+            "group": "Lentivirus",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Lentivirus"],
+            "kind": "retrovirus", "target": None,
+            "label": "HIV-1 — Iconic Exogenous Lentivirus", "ageMa": None,
+            "summary": "Human Immunodeficiency Virus 1 (HIV-1) is an exogenous Lentivirus that crossed into humans from chimpanzee SIVcpz in early 20th-century Central Africa. Unlike ERVs, HIV-1 infects somatic CD4+ T cells rather than germline DNA.",
+        },
+        {
+            "id": "siv", "name": "SIV (Simian Lentivirus)", "commonName": "Simian Immunodeficiency Virus",
+            "group": "Lentivirus",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Lentivirus"],
+            "kind": "retrovirus", "target": None,
+            "label": "SIV — Ancient African Primate Lentivirus", "ageMa": None,
+            "summary": "Simian Immunodeficiency Viruses circulate naturally in over 40 African primate species (including chimpanzees and sooty mangabeys), having co-evolved with primate innate-immunity genes like APOBEC3G and tetherin for millions of years.",
+        },
+        {
+            "id": "fiv", "name": "FIV (Feline Lentivirus)", "commonName": "Feline Immunodeficiency Virus",
+            "group": "Lentivirus",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Lentivirus"],
+            "kind": "retrovirus", "target": None,
+            "label": "FIV — Big Cat & Domestic Cat Lentivirus", "ageMa": None,
+            "summary": "Feline Immunodeficiency Virus infects domestic cats, lions, pumas, and hyenas worldwide — a close cousin of primate lentiviruses that helps virologists trace deep carnivore–virus co-evolution.",
+        },
+        {
+            "id": "htlv1", "name": "HTLV-1 (Deltaretrovirus)", "commonName": "Human T-Lymphotropic Virus 1",
+            "group": "Deltaretrovirus",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Deltaretrovirus"],
+            "kind": "retrovirus", "target": None,
+            "label": "HTLV-1 — First Human Retrovirus Discovered (1980)", "ageMa": None,
+            "summary": "Discovered in 1980 (Poiesz et al. PNAS), HTLV-1 was the very first retrovirus proven to infect humans. Its viral phylogeny closely mirrors ancient human migrations across Africa, Asia, and the Americas.",
+        },
+        {
+            "id": "rsv", "name": "RSV (Rous Sarcoma Virus)", "commonName": "Rous Sarcoma Virus",
+            "group": "Alpharetrovirus",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Alpharetrovirus"],
+            "kind": "retrovirus", "target": None,
+            "label": "Rous Sarcoma Virus — Oncogenes & Reverse Transcriptase", "ageMa": None,
+            "summary": "Isolated from chickens by Peyton Rous in 1911 (1966 Nobel Prize), RSV proved that viruses can cause cancer, led to the discovery of reverse transcriptase (Temin & Baltimore, 1975 Nobel), and revealed the first cellular oncogene (v-src)!",
+        },
+        {
+            "id": "mlv", "name": "MLV (Murine Leukemia Virus)", "commonName": "Murine Leukemia Virus",
+            "group": "Class I (Gammaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class I (Gamma-like)"],
+            "kind": "retrovirus", "target": None,
+            "label": "MLV — Classic Lab Gammaretrovirus", "ageMa": None,
+            "summary": "Murine Leukemia Virus is the canonical Gammaretrovirus used to pioneer retroviral gene therapy vectors and study how exogenous viruses transition into endogenous germline copies.",
+        },
+        {
+            "id": "mmtv", "name": "MMTV (Betaretrovirus)", "commonName": "Mouse Mammary Tumor Virus",
+            "group": "Class II (Betaretrovirus-like)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class II (Beta-like)"],
+            "kind": "retrovirus", "target": None,
+            "label": "MMTV — Milk-Transmitted Betaretrovirus", "ageMa": None,
+            "summary": "Mouse Mammary Tumor Virus is a milk-borne Betaretrovirus closely related to human HERV-K (HML-2) and sheep JSRV — famous for encoding a viral superantigen and hormone-responsive LTR promoter.",
+        },
+        {
+            "id": "sfv", "name": "SFV (Simian Foamy Virus)", "commonName": "Simian Foamy Virus",
+            "group": "Class III (Spuma / MaLR)",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Retroviridae", "Class III (Spuma / MaLR)"],
+            "kind": "retrovirus", "target": None,
+            "label": "Simian Foamy Virus — 450 Ma Co-Evolving Retrovirus", "ageMa": None,
+            "summary": "Foamy viruses (Spumaretrovirinae) are the oldest known vertebrate retrovirus lineage (~450+ Ma, tracing back to jawed fishes!) and co-speciate faithfully alongside monkeys, apes, and mammals without causing disease.",
+        },
+        {
+            "id": "camv", "name": "CaMV (Cauliflower Mosaic Virus)", "commonName": "Cauliflower Mosaic Virus",
+            "group": "Caulimoviridae",
+            "cladePath": ["Revtraviricetes", "Ortervirales", "Caulimoviridae"],
+            "kind": "retrovirus", "target": None,
+            "label": "CaMV — Reverse-Transcribing Plant Virus (35S Promoter)", "ageMa": None,
+            "summary": "Cauliflower Mosaic Virus is a double-stranded DNA plant pararetrovirus in Order Ortervirales that replicates via reverse transcription. Its powerful 35S promoter became one of the most widely used tools in plant molecular biology.",
+        },
+        {
+            "id": "hbv", "name": "HBV (Hepatitis B Virus)", "commonName": "Hepatitis B Virus",
+            "group": "Hepadnaviridae",
+            "cladePath": ["Revtraviricetes", "Blubervirales", "Hepadnaviridae"],
+            "kind": "retrovirus", "target": None,
+            "label": "Hepatitis B Virus — Reverse-Transcribing DNA Virus", "ageMa": None,
+            "summary": "Hepatitis B Virus (Order Blubervirales, Family Hepadnaviridae) is a compact 3.2 kb circular DNA virus that still replicates through an RNA intermediate using a homologous Revtraviricetes reverse transcriptase!",
         },
     ]
 
@@ -853,15 +861,15 @@ def main():
         },
     ]
 
-    data = tb.build_json(reticulations, wgd_events, alt_topologies)
+    data = tb.build_json(reticulations, wgd_events, alt_topologies, viral_integrations, default_viral_mode="companionTree")
     out_path = os.path.join("web", "public", "data", "phylogenomics.fractal.json")
     with open(out_path, "w") as f:
         json.dump(data, f, separators=(",", ":"))
     size_kb = os.path.getsize(out_path) / 1024.0
     print(
-        f"Built {out_path}: {data['nodeCount']} nodes, {data['speciesCount']} leaves, "
-        f"{len(data['reticulations'])} reticulations, {len(data['wgdEvents'])} WGDs, "
-        f"{len(data['altTopologies'])} ILS discordance sets ({size_kb:.1f} KB)"
+        f"Built {out_path}: {data['nodeCount']} cellular nodes, {data['speciesCount']} leaves, "
+        f"{len(data['reticulations'])} cellular reticulations, {len(data['viralIntegrations'])} external viral/transposon integrations, "
+        f"{len(data['wgdEvents'])} WGDs, {len(data['altTopologies'])} ILS ({size_kb:.1f} KB)"
     )
 
 

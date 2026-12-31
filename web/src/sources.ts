@@ -1,3 +1,5 @@
+import { REGISTRY_DATASET_CITATIONS, REGISTRY_EVENT_LINKS } from './generatedSources';
+
 export interface SourceCitation {
   authors: string;
   year: string;
@@ -1057,7 +1059,7 @@ export function getEventReadingLinks(
   const haystack = `${label} ${summary}`;
   const links: ReadingLink[] = [];
 
-  for (const entry of CURATED_EVENT_LINKS) {
+  for (const entry of [...REGISTRY_EVENT_LINKS, ...CURATED_EVENT_LINKS]) {
     if (entry.pattern.test(haystack)) {
       if (entry.paperUrl && entry.paperLabel) {
         links.push({ label: `📄 ${entry.paperLabel}`, url: entry.paperUrl, kind: 'paper' });
@@ -1095,7 +1097,22 @@ export function getDatasetSources(
   fallbackSource?: string,
 ): DatasetSourceBundle {
   const exact = DATASET_SOURCES[datasetUrl];
-  if (exact) return exact;
+  const extra = REGISTRY_DATASET_CITATIONS[datasetUrl] ?? [];
+  if (exact) {
+    if (extra.length === 0) return exact;
+    const seenUrls = new Set(exact.citations.map((c) => (c.url ?? '').toLowerCase()));
+    const merged = [
+      ...extra.filter((c) => !c.url || !seenUrls.has(c.url.toLowerCase())),
+      ...exact.citations,
+    ];
+    return { overview: exact.overview, citations: merged };
+  }
+  if (extra.length > 0) {
+    return {
+      overview: fallbackSource || `Tree loaded from ${fallbackTitle || datasetUrl}.`,
+      citations: extra,
+    };
+  }
   return {
     overview: fallbackSource || `Tree loaded from ${fallbackTitle || datasetUrl}.`,
     citations: [

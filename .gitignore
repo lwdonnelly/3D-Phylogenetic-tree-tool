@@ -3,3 +3,4 @@ __pycache__/
 *.py[cod]
 web/node_modules/
 web/dist/
+data/phylogenomic_candidates.json

@@ -1,0 +1,126 @@
+name: Check New Phylogenomic Papers
+
+on:
+  schedule:
+    # Runs on the 1st of every month at 14:00 UTC (~9:00 AM EST)
+    - cron: '0 14 1 * *'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Look back N days from today'
+        required: false
+        default: '35'
+        type: string
+      limit:
+        description: 'Maximum candidate papers to include'
+        required: false
+        default: '12'
+        type: string
+      include_preprints:
+        description: 'Also scan recent bioRxiv preprints'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  discover-papers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Query OpenAlex for new phylogenomic discoveries
+        env:
+          INPUT_DAYS: ${{ inputs.days || '35' }}
+          INPUT_LIMIT: ${{ inputs.limit || '12' }}
+          INPUT_PREPRINTS: ${{ inputs.include_preprints || false }}
+        run: |
+          ARGS="--days ${INPUT_DAYS} --limit ${INPUT_LIMIT} --write-candidates"
+          if [ "${INPUT_PREPRINTS}" = "true" ]; then
+            ARGS="${ARGS} --include-preprints"
+          fi
+          python3 scripts/check_new_papers.py ${ARGS}
+
+      - name: Upload candidate JSON artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phylogenomic-candidates
+          path: data/phylogenomic_candidates.json
+          retention-days: 60
+
+      - name: Open GitHub Issue with candidate papers
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const payload = JSON.parse(fs.readFileSync('data/phylogenomic_candidates.json', 'utf8'));
+            const candidates = payload.candidates || [];
+
+            if (candidates.length === 0) {
+              core.info('No new candidate phylogenomic papers found; skipping issue creation.');
+              return;
+            }
+
+            const lines = [
+              `Automated scan of tracked evolutionary genomics & virology journals since **${payload.sinceDate}** (excluding all DOIs already in \`data/phylogenomic_events.json\` and \`web/src/sources.ts\`).`,
+              '',
+              `Found **${payload.totalFound}** new matching papers — top **${candidates.length}** ranked below:`,
+              '',
+            ];
+
+            candidates.forEach((c, idx) => {
+              const taxa = c.matchedTaxa && c.matchedTaxa.length > 0
+                ? c.matchedTaxa.map((t) => `\`${t}\``).join(', ')
+                : '_No exact Mega/Virosphere node match (check clade or graft)_';
+              lines.push(`### ${idx + 1}. [${c.category.toUpperCase()}] ${c.title}`);
+              lines.push(`- **Citation:** ${c.authors} (${c.publicationDate}) · *${c.journal || 'Unknown Journal'}* · cited: ${c.citedBy}`);
+              lines.push(`- **DOI:** ${c.url}`);
+              lines.push(`- **Suggested 3D Layer:** ${c.suggestedLayer}`);
+              lines.push(`- **Matched Tree Nodes:** ${taxa}`);
+              if (c.abstractSnippet) {
+                lines.push(`- **Summary:** ${c.abstractSnippet}`);
+              }
+              lines.push(`- **Quick scaffold command:** \`python3 scripts/sync_phylogenomic_registry.py --add-doi ${c.doi}\``);
+              lines.push('');
+            });
+
+            lines.push('---');
+            lines.push('#### How to Add Approved Papers');
+            lines.push('```bash');
+            lines.push('python3 scripts/sync_phylogenomic_registry.py --add-doi <DOI>');
+            lines.push('# Edit data/phylogenomic_events.json -> fill in vines/viralIntegrations/wgdEvents/altTopologies & set status="active"');
+            lines.push('python3 scripts/sync_phylogenomic_registry.py --validate');
+            lines.push('python3 scripts/sync_phylogenomic_registry.py');
+            lines.push('```');
+
+            // Ensure 'phylogenomics' label exists (ignore if already created)
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'phylogenomics',
+                color: '2d8a4e',
+                description: 'New phylogenomic papers and tree updates',
+              });
+            } catch (_) {
+              // Label already exists
+            }
+
+            const title = `Phylogenomics Paper Digest — ${payload.generatedDate} (${candidates.length} candidates)`;
+            const issue = await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body: lines.join('\n'),
+              labels: ['phylogenomics'],
+            });
+            core.info(`Created issue #${issue.data.number}: ${issue.data.html_url}`);

@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "description": "Single source of truth for adding new peer-reviewed phylogenomic discoveries (reticulation vines, viral/transposon integrations, WGD bark burls, ILS ghost cloudograms, grafted taxa, and CrossRef citations) across all phylogenomic trees. Run `python3 scripts/sync_phylogenomic_registry.py` after adding or activating entries.",
+  "meta": {
+    "trackedJournals": [
+      { "name": "Nature", "issn": "0028-0836" },
+      { "name": "Science", "issn": "0036-8075" },
+      { "name": "Cell", "issn": "0092-8674" },
+      { "name": "PNAS", "issn": "0027-8424" },
+      { "name": "Nature Genetics", "issn": "1061-4036" },
+      { "name": "Nature Ecology & Evolution", "issn": "2397-334X" },
+      { "name": "Nature Microbiology", "issn": "2058-5276" },
+      { "name": "Nature Plants", "issn": "2055-0278" },
+      { "name": "Nature Communications", "issn": "2041-1723" },
+      { "name": "Science Advances", "issn": "2375-2548" },
+      { "name": "Current Biology", "issn": "0960-9822" },
+      { "name": "PLOS Biology", "issn": "1545-7885" },
+      { "name": "Molecular Biology and Evolution", "issn": "0737-4038" },
+      { "name": "Systematic Biology", "issn": "1063-5157" },
+      { "name": "Genome Biology", "issn": "1474-760X" },
+      { "name": "eLife", "issn": "2050-084X" }
+    ],
+    "searchQueries": [
+      { "category": "retrovirus", "query": "\"endogenous retrovirus\" OR \"endogenous viral element\" OR \"paleovirology\" OR \"retroviral\" domestication evolution" },
+      { "category": "hgt", "query": "\"horizontal gene transfer\" eukaryote OR animal OR plant OR vertebrate genome" },
+      { "category": "introgression", "query": "phylogenomics introgression OR \"hybrid speciation\" OR \"reticulate evolution\" genome" },
+      { "category": "wgd", "query": "\"whole-genome duplication\" OR paleopolyploidy phylogenomics evolution" },
+      { "category": "ils", "query": "\"incomplete lineage sorting\" OR \"gene concordance\" phylogenomics \"rapid radiation\"" }
+    ]
+  },
+  "knownDois": [
+    "10.1002/ajpa.22902",
+    "10.1016/j.cell.2016.08.020",
+    "10.1016/j.cell.2017.12.024",
+    "10.1016/j.cell.2021.02.014",
+    "10.1016/j.cell.2024.01.011",
+    "10.1016/j.celrep.2017.03.079",
+    "10.1016/j.cub.2015.07.055",
+    "10.1016/j.tig.2021.02.006",
+    "10.1038/35001608",
+    "10.1038/42711",
+    "10.1038/43815",
+    "10.1038/nature03025",
+    "10.1038/nature04841",
+    "10.1038/nature07218",
+    "10.1038/nature07410",
+    "10.1038/nature08182",
+    "10.1038/nature08695",
+    "10.1038/nature09710",
+    "10.1038/nature09916",
+    "10.1038/nature10842",
+    "10.1038/nature11128",
+    "10.1038/nature12326",
+    "10.1038/nature13408",
+    "10.1038/nature14181",
+    "10.1038/nature14308",
+    "10.1038/nature17164",
+    "10.1038/nature19840",
+    "10.1038/nature21700",
+    "10.1038/nature24011",
+    "10.1038/nature25447",
+    "10.1038/ncomms13954",
+    "10.1038/ncomms14363",
+    "10.1038/ng1699",
+    "10.1038/s41477-019-0458-0",
+    "10.1038/s41559-018-0717-x",
+    "10.1038/s41586-018-0455-x",
+    "10.1038/s41586-019-1693-2",
+    "10.1038/s41586-019-1916-6",
+    "10.1038/s41586-020-1957-x",
+    "10.1038/s41586-020-2930-4",
+    "10.1038/s41586-023-05936-6",
+    "10.1038/s41586-024-07095-8",
+    "10.1038/s41586-024-07323-1",
+    "10.1038/s41586-024-07324-0",
+    "10.1038/s41588-019-0356-4",
+    "10.1038/s41588-019-0479-7",
+    "10.1038/s41588-024-01695-w",
+    "10.1038/s41598-019-44038-0",
+    "10.1073/pnas.0406509102",
+    "10.1073/pnas.0806548105",
+    "10.1073/pnas.0906423106",
+    "10.1073/pnas.1016201108",
+    "10.1073/pnas.1105430108",
+    "10.1073/pnas.1119415109",
+    "10.1073/pnas.1205856110",
+    "10.1073/pnas.1219415110",
+    "10.1073/pnas.1319929111",
+    "10.1073/pnas.1412268111",
+    "10.1073/pnas.1418892112",
+    "10.1073/pnas.1419685112",
+    "10.1073/pnas.1714590114",
+    "10.1073/pnas.2132646100",
+    "10.1073/pnas.77.12.7415",
+    "10.1084/jem.13.4.397",
+    "10.1093/sysbio/syz068",
+    "10.1101/cshperspect.a006841",
+    "10.1103/PhysRevLett.88.048702",
+    "10.1111/mec.13038",
+    "10.1126/sciadv.1501714",
+    "10.1126/sciadv.1700299",
+    "10.1126/sciadv.aap9873",
+    "10.1126/sciadv.aax5097",
+    "10.1126/science.1126531",
+    "10.1126/science.1165448",
+    "10.1126/science.1166788",
+    "10.1126/science.1187113",
+    "10.1126/science.1188021",
+    "10.1126/science.1253435",
+    "10.1126/science.1258524",
+    "10.1126/science.aad5497",
+    "10.1126/science.aag2602",
+    "10.1126/science.aar7191",
+    "10.1126/science.aaw2090",
+    "10.1126/science.abl4997",
+    "10.1126/science.abl8189",
+    "10.1126/science.abn7829",
+    "10.1126/science.abn8153",
+    "10.1128/JVI.79.13.8282-8294.2005",
+    "10.1128/MMBR.00061-19",
+    "10.1128/mBio.02329-18",
+    "10.1128/mcb.10.6.2513-2520.1990",
+    "10.1186/1471-2148-10-193",
+    "10.1371/journal.pbio.0030181",
+    "10.1371/journal.pbio.0030314",
+    "10.1371/journal.pbio.2006337",
+    "10.1371/journal.pbio.3000494",
+    "10.1371/journal.ppat.0030170"
+  ],
+  "entries": [
+    {
+      "id": "title-2024-snake-singularity",
+      "status": "active",
+      "addedDate": "2026-12-31",
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Title et al.",
+        "year": "2024",
+        "title": "The macroevolutionary singularity of snakes",
+        "venue": "Science 383(6685): 918–923",
+        "doi": "10.1126/science.adh2449",
+        "url": "https://doi.org/10.1126/science.adh2449",
+        "note": "1,018-genome squamate phylogenome documenting the explosive evolutionary singularity of snakes & Toxicofera rapid-radiation ILS"
+      },
+      "readingLink": {
+        "pattern": "toxicofera|snake singularity|title et al",
+        "wikiTitle": "Toxicofera",
+        "paperLabel": "Title et al. 2024 (Science)"
+      },
+      "nodeUpdates": [
+        {
+          "node": "Toxicofera",
+          "gcf": 49,
+          "gloss": "1,018-genome squamate phylogenome (Title et al. 2024 Science): explosive early radiation of Snakes, Iguanians & Monitor Lizards left ~51% gene-tree discordance (gCF ~49%)!"
+        },
+        {
+          "node": "Serpentes",
+          "gloss": "Macroevolutionary singularity of snakes (Title et al. 2024 Science): up to 3× faster ecological & phenotypic evolution than all other lizards!"
+        }
+      ],
+      "graftNodes": [],
+      "reticulations": [],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Toxicofera",
+          "primaryPct": 49,
+          "summary": "1,018-genome squamate phylogenome (Title et al. 2024 Science): Snakes (Serpentes), Iguanians (Iguania), and Monitor/Anguimorph lizards radiated so fast in the Jurassic that ~51% of gene trees conflict!",
+          "alternatives": [
+            {
+              "from": "Serpentes",
+              "to": "Iguania",
+              "pct": 28,
+              "label": "28% loci: Snakes + Iguanians (Toxicofera ILS)"
+            },
+            {
+              "from": "Serpentes",
+              "to": "Anguimorpha",
+              "pct": 23,
+              "label": "23% loci: Snakes + Monitor/Anguimorph Lizards"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

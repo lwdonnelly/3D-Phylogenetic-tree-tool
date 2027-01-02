@@ -1371,7 +1371,9 @@ kbd {
 
 .victory-card {
   pointer-events: auto;
-  width: min(296px, calc(100vw - 28px));
+  width: min(312px, calc(100vw - 28px));
+  max-height: calc(100vh - 124px);
+  overflow-y: auto;
   border-radius: 14px;
   padding: 16px 18px;
   text-align: center;
@@ -1436,14 +1438,16 @@ kbd {
 .victory-actions {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
 }
 
 .victory-actions .btn {
-  flex: 1;
-  padding: 8px 12px;
-  font-size: 13px;
+  flex: 1 1 112px;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 12.5px;
 }
 
 .fork-chip.hinted {
@@ -2734,11 +2738,13 @@ kbd {
 .victory-share-row {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .victory-share-row .btn {
-  flex: 1;
+  flex: 1 1 110px;
+  min-width: 0;
   padding: 6px 8px;
   font-size: 12px;
 }

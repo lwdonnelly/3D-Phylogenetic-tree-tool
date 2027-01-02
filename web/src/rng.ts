@@ -28,6 +28,8 @@ export function randomSeed(): number {
 
 export interface UrlAppState {
   dataset?: string;
+  treeUrl?: string;
+  treeTitle?: string;
   seed?: number;
   clade?: string;
   lengthMode?: 'organic' | 'branchLength';
@@ -44,6 +46,12 @@ export function readUrlState(): UrlAppState {
 
   const dataset = params.get('dataset');
   if (dataset) state.dataset = dataset;
+
+  const treeUrl = params.get('treeUrl');
+  if (treeUrl) state.treeUrl = treeUrl;
+
+  const treeTitle = params.get('treeTitle');
+  if (treeTitle) state.treeTitle = treeTitle;
 
   const seedRaw = params.get('seed');
   if (seedRaw !== null) {
@@ -94,7 +102,12 @@ export function readUrlState(): UrlAppState {
 
 export function writeUrlState(state: UrlAppState): string {
   const params = new URLSearchParams();
-  if (state.dataset) params.set('dataset', state.dataset);
+  if (state.treeUrl) {
+    params.set('treeUrl', state.treeUrl);
+    if (state.treeTitle) params.set('treeTitle', state.treeTitle);
+  } else if (state.dataset) {
+    params.set('dataset', state.dataset);
+  }
   if (state.seed !== undefined) params.set('seed', String(state.seed));
   if (state.clade) params.set('clade', state.clade);
   if (state.lengthMode && state.lengthMode !== 'branchLength') params.set('length', state.lengthMode);

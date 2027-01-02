@@ -3,6 +3,10 @@ export interface Clade {
   name: string;
   branchLength: number | null;
   confidence: number | null;
+  /** Optional metadata note (e.g., IQ-TREE UFBoot / gCF / sCF breakdown). */
+  gloss?: string;
+  /** True when `confidence` came from gene concordance factors (gCF) rather than plain bootstrap. */
+  hasConcordance?: boolean;
   children: Clade[];
   parent: Clade | null;
   /** Number of terminal leaves under this clade (1 for a leaf). */
@@ -169,13 +173,124 @@ export function parsePhyloXml(xmlText: string): Clade {
 }
 
 /**
- * Recursive-descent Newick (.nwk / .tre) parser supporting quoted labels,
- * underscores-as-spaces, branch lengths (:0.123), numeric bootstrap confidences
- * on internal nodes, and square-bracket comments ([...]).
+ * Parses IQ-TREE / RAxML / MrBayes / BEAST internal node support labels and bracket annotations:
+ * - `100/42.5/51.2` (UFBoot/gCF/sCF) -> confidence = 43 (gCF!), hasConcordance = true
+ * - `100/98/42.5/51.2` (SH-aLRT/UFBoot/gCF/sCF) -> confidence = 43 (gCF!), hasConcordance = true
+ * - `95/42.5` (Support/gCF or SH-aLRT/UFBoot) -> parses both cleanly
+ * - `95` or `0.95` -> confidence = 95
  */
-export function parseNewick(rawText: string): Clade {
-  // Strip square-bracket comments [...]
-  const text = rawText.replace(/\[[^\]]*\]/g, '').trim();
+function parseSupportLabel(label: string): {
+  confidence: number;
+  gloss?: string;
+  hasConcordance?: boolean;
+} | null {
+  const clean = label.trim();
+  if (!clean) return null;
+
+  // Slash-separated support vector (e.g., IQ-TREE `100/42.5/51.2` or `100/99/42.5/51.2`)
+  if (/^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){1,3}$/.test(clean)) {
+    const nums = clean.split('/').map((s) => Number.parseFloat(s));
+    const norm = (v: number) => Math.round(Math.max(0, Math.min(100, v <= 1 ? v * 100 : v)));
+    if (nums.length === 4) {
+      // SH-aLRT / UFBoot / gCF / sCF
+      const [sh, boot, gcf, scf] = nums;
+      return {
+        confidence: norm(gcf),
+        gloss: `IQ-TREE: gCF ${gcf.toFixed(1)}% · sCF ${scf.toFixed(1)}% · UFBoot ${boot.toFixed(0)}% · SH-aLRT ${sh.toFixed(0)}%`,
+        hasConcordance: true,
+      };
+    }
+    if (nums.length === 3) {
+      // UFBoot / gCF / sCF (standard IQ-TREE .cf.tree format!)
+      const [boot, gcf, scf] = nums;
+      return {
+        confidence: norm(gcf),
+        gloss: `IQ-TREE: gCF ${gcf.toFixed(1)}% · sCF ${scf.toFixed(1)}% · UFBoot ${boot.toFixed(0)}%`,
+        hasConcordance: true,
+      };
+    }
+    if (nums.length === 2) {
+      const [a, b] = nums;
+      return {
+        confidence: norm(b),
+        gloss: `Support: ${a.toFixed(1)} / ${b.toFixed(1)}`,
+        hasConcordance: false,
+      };
+    }
+  }
+
+  // Plain numeric bootstrap / posterior probability (0..1 or 0..100)
+  if (/^\d+(?:\.\d+)?$/.test(clean)) {
+    const num = Number.parseFloat(clean);
+    if (!Number.isFinite(num)) return null;
+    const pct = num <= 1 ? Math.round(num * 100) : Math.round(Math.min(100, num));
+    return { confidence: pct };
+  }
+
+  return null;
+}
+
+/** Extracts `[&gCF=42.5,sCF=51.2,posterior=0.98]` or `[&&NHX:B=88]` comment annotations. */
+function parseBracketCommentMeta(comment: string): {
+  confidence: number | null;
+  gloss?: string;
+  hasConcordance?: boolean;
+} {
+  const gcfMatch = comment.match(/\bgcf\s*=\s*([0-9.]+)/i);
+  const scfMatch = comment.match(/\bscf\s*=\s*([0-9.]+)/i);
+  const bootMatch = comment.match(/\b(?:ufboot|bootstrap|boot|support|b)\s*=\s*([0-9.]+)/i);
+  const postMatch = comment.match(/\b(?:posterior|prob|pp)\s*=\s*([0-9.]+)/i);
+
+  const norm = (v: number) => Math.round(Math.max(0, Math.min(100, v <= 1 ? v * 100 : v)));
+  if (gcfMatch) {
+    const gcf = Number.parseFloat(gcfMatch[1]);
+    const parts = [`gCF ${gcf.toFixed(1)}%`];
+    if (scfMatch) parts.push(`sCF ${Number.parseFloat(scfMatch[1]).toFixed(1)}%`);
+    if (bootMatch) parts.push(`Boot ${Number.parseFloat(bootMatch[1]).toFixed(0)}%`);
+    return { confidence: norm(gcf), gloss: parts.join(' · '), hasConcordance: true };
+  }
+  if (postMatch) {
+    const p = Number.parseFloat(postMatch[1]);
+    return { confidence: norm(p), gloss: `Posterior ${p <= 1 ? (p * 100).toFixed(1) : p.toFixed(1)}%` };
+  }
+  if (bootMatch) {
+    const b = Number.parseFloat(bootMatch[1]);
+    return { confidence: norm(b) };
+  }
+  return { confidence: null };
+}
+
+/**
+ * Normalizes user-pasted tree URLs (converting GitHub `/blob/` links to raw files and
+ * Zenodo file links to `?download=1`) so pasting directly from a browser bar works.
+ */
+export function normalizeTreeUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  // GitHub file page -> raw.githubusercontent.com
+  const ghBlob = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlob) {
+    return `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}`;
+  }
+  // GitHub Gist page -> raw gist
+  const gist = trimmed.match(/^https?:\/\/gist\.github\.com\/([^/]+)\/([a-f0-9]+)\/?$/i);
+  if (gist) {
+    return `https://gist.githubusercontent.com/${gist[1]}/${gist[2]}/raw`;
+  }
+  // Zenodo file URL -> append ?download=1 if needed
+  if (/^https?:\/\/zenodo\.org\/records?\/\d+\/files\//i.test(trimmed) && !trimmed.includes('download=')) {
+    return trimmed + (trimmed.includes('?') ? '&download=1' : '?download=1');
+  }
+  return trimmed;
+}
+
+/**
+ * Recursive-descent Newick (.nwk / .tre / .treefile / .cf.tree) parser supporting quoted labels,
+ * underscores-as-spaces, branch lengths (:0.123), IQ-TREE gCF/sCF/UFBoot support vectors,
+ * numeric bootstrap confidences, and BEAST/NHX square-bracket metadata comments (`[&...]`).
+ */
+export function parseNewick(rawText: string, translateMap?: Map<string, string>): Clade {
+  const text = rawText.trim();
   if (!text) {
     throw new Error('Empty Newick tree file.');
   }
@@ -183,12 +298,30 @@ export function parseNewick(rawText: string): Clade {
   let idx = 0;
   let nextId = 1;
 
-  function skipWs(): void {
-    while (idx < text.length && /\s/.test(text[idx])) idx++;
+  function skipWsAndComments(collectComments?: string[]): void {
+    while (idx < text.length) {
+      if (/\s/.test(text[idx])) {
+        idx++;
+      } else if (text[idx] === '[') {
+        const start = idx + 1;
+        idx++;
+        let depth = 1;
+        while (idx < text.length && depth > 0) {
+          if (text[idx] === '[') depth++;
+          else if (text[idx] === ']') depth--;
+          idx++;
+        }
+        if (collectComments) {
+          collectComments.push(text.slice(start, Math.max(start, idx - 1)));
+        }
+      } else {
+        break;
+      }
+    }
   }
 
   function readLabel(): string {
-    skipWs();
+    skipWsAndComments();
     if (idx >= text.length) return '';
 
     const quote = text[idx];
@@ -208,31 +341,32 @@ export function parseNewick(rawText: string): Clade {
           out += text[idx++];
         }
       }
-      return out.trim();
+      return out.trim().replace(/_/g, ' ');
     }
 
     const start = idx;
-    while (idx < text.length && !/[,():;]/.test(text[idx])) {
+    while (idx < text.length && !/[,():;\[\]]/.test(text[idx])) {
       idx++;
     }
     return text.slice(start, idx).trim().replace(/_/g, ' ');
   }
 
-  function readLength(): number | null {
-    skipWs();
+  function readLength(comments: string[]): number | null {
+    skipWsAndComments(comments);
     if (text[idx] !== ':') return null;
     idx++;
-    skipWs();
+    skipWsAndComments(comments);
     const start = idx;
-    while (idx < text.length && !/[,():;\s]/.test(text[idx])) {
+    while (idx < text.length && !/[,():;\[\]\s]/.test(text[idx])) {
       idx++;
     }
     const val = Number.parseFloat(text.slice(start, idx));
+    skipWsAndComments(comments);
     return Number.isFinite(val) ? val : null;
   }
 
   function parseSubtree(parent: Clade | null): Clade {
-    skipWs();
+    skipWsAndComments();
     const clade: Clade = {
       id: nextId++,
       name: '',
@@ -249,7 +383,7 @@ export function parseNewick(rawText: string): Clade {
       idx++;
       while (true) {
         clade.children.push(parseSubtree(clade));
-        skipWs();
+        skipWsAndComments();
         if (text[idx] === ',') {
           idx++;
         } else if (text[idx] === ')') {
@@ -261,27 +395,50 @@ export function parseNewick(rawText: string): Clade {
       }
     }
 
-    const label = readLabel();
-    if (label) {
-      // Pure numeric internal labels in Newick commonly represent bootstrap support (0..100 or 0..1)
-      if (clade.children.length > 0 && /^\d+(\.\d+)?$/.test(label)) {
-        const num = Number.parseFloat(label);
-        clade.confidence = num <= 1 ? Math.round(num * 100) : num;
+    const comments: string[] = [];
+    const rawLabel = readLabel();
+    skipWsAndComments(comments);
+    clade.branchLength = readLength(comments);
+
+    if (rawLabel) {
+      if (clade.children.length === 0 && translateMap) {
+        const mapped = translateMap.get(rawLabel) ?? translateMap.get(rawLabel.replace(/ /g, '_'));
+        clade.name = mapped ? mapped.replace(/_/g, ' ') : rawLabel;
+      } else if (clade.children.length > 0) {
+        const sup = parseSupportLabel(rawLabel);
+        if (sup) {
+          clade.confidence = sup.confidence;
+          if (sup.gloss) clade.gloss = sup.gloss;
+          if (sup.hasConcordance) clade.hasConcordance = true;
+        } else {
+          clade.name = rawLabel;
+        }
       } else {
-        clade.name = label;
+        clade.name = rawLabel;
       }
     }
 
-    clade.branchLength = readLength();
+    for (const c of comments) {
+      const meta = parseBracketCommentMeta(c);
+      if (meta.confidence !== null && (clade.confidence === null || meta.hasConcordance)) {
+        clade.confidence = meta.confidence;
+        if (meta.gloss) clade.gloss = meta.gloss;
+        if (meta.hasConcordance) clade.hasConcordance = true;
+      }
+    }
+
     return clade;
   }
 
   const root = parseSubtree(null);
-  skipWs();
+  skipWsAndComments();
   if (text[idx] === ';') idx++;
-  skipWs();
-  if (idx < text.length) {
-    throw new Error(`Unexpected trailing Newick content near position ${idx}: "${text.slice(idx, idx + 24)}"`);
+  skipWsAndComments();
+  if (idx < text.length && text[idx] !== '(') {
+    // Tolerate multi-tree files (use the first tree cleanly), but reject malformed trailing tokens
+    if (!/\b(?:end|tree)\b/i.test(text.slice(idx, idx + 32))) {
+      throw new Error(`Unexpected trailing Newick content near position ${idx}: "${text.slice(idx, idx + 24)}"`);
+    }
   }
   if (root.children.length === 0 && !root.name) {
     throw new Error('Could not parse any clades from Newick input.');
@@ -291,7 +448,38 @@ export function parseNewick(rawText: string): Clade {
 }
 
 /**
- * Auto-detects PhyloXML vs Newick format by content and/or filename.
+ * Parses NEXUS (`.nex` / `.nexus` / `.trees`) files commonly published on Dryad/Zenodo/BEAST:
+ * extracts optional `TRANSLATE` taxon table and parses the first `TREE ... = (...);` block.
+ */
+export function parseNexus(rawText: string): Clade {
+  const treesBlockMatch = rawText.match(/BEGIN\s+TREES\s*;([\s\S]*?)END\s*;/i);
+  const section = treesBlockMatch ? treesBlockMatch[1] : rawText;
+
+  const translateMap = new Map<string, string>();
+  const transMatch = section.match(/TRANSLATE\s+([\s\S]*?);/i);
+  if (transMatch) {
+    const entries = transMatch[1].split(',');
+    for (const entry of entries) {
+      const cleaned = entry.replace(/\[[^\]]*\]/g, '').trim();
+      if (!cleaned) continue;
+      const m = cleaned.match(/^([^\s]+)\s+(.+)$/);
+      if (m) {
+        const key = m[1].trim();
+        const val = m[2].trim().replace(/^['"]|['"]$/g, '').replace(/_/g, ' ');
+        translateMap.set(key, val);
+      }
+    }
+  }
+
+  const treeMatch = section.match(/\bU?TREE\s+[^=]*=\s*(?:\[[^\]]*\]\s*)*(\([\s\S]*?;)/i);
+  if (!treeMatch) {
+    throw new Error('No TREE definition found inside NEXUS file.');
+  }
+  return parseNewick(treeMatch[1], translateMap.size > 0 ? translateMap : undefined);
+}
+
+/**
+ * Auto-detects PhyloXML vs NEXUS vs Newick format by content and/or filename.
  */
 export function parseTreeText(content: string, filename = ''): Clade {
   const trimmed = content.trim();
@@ -302,6 +490,13 @@ export function parseTreeText(content: string, filename = ''): Clade {
     lower.endsWith('.phyloxml')
   ) {
     return parsePhyloXml(trimmed);
+  }
+  if (
+    /^#nexus\b/i.test(trimmed) ||
+    lower.endsWith('.nex') ||
+    lower.endsWith('.nexus')
+  ) {
+    return parseNexus(trimmed);
   }
   return parseNewick(trimmed);
 }

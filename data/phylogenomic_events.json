@@ -64,6 +64,7 @@
     "10.1038/ng1699",
     "10.1038/s41477-019-0458-0",
     "10.1038/s41559-018-0717-x",
+    "10.1038/s41559-026-03253-5",
     "10.1038/s41586-018-0455-x",
     "10.1038/s41586-019-1693-2",
     "10.1038/s41586-019-1916-6",
@@ -93,6 +94,10 @@
     "10.1073/pnas.2132646100",
     "10.1073/pnas.77.12.7415",
     "10.1084/jem.13.4.397",
+    "10.1093/molbev/msag293",
+    "10.1093/molbev/msag328",
+    "10.1093/sysbio/syag094",
+    "10.1093/sysbio/syag099",
     "10.1093/sysbio/syz068",
     "10.1101/cshperspect.a006841",
     "10.1103/PhysRevLett.88.048702",
@@ -185,6 +190,348 @@
           ]
         }
       ]
+    },
+    {
+      "id": "urquhart-2026-starship-fungal-hgt",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "datasets": [
+        "phylogenomics-mega",
+        "phylogenomics-hgt",
+        "phylogenomics"
+      ],
+      "citation": {
+        "authors": "Urquhart et al.",
+        "year": "2026",
+        "title": "Starship transposons are natural vectors of fungal horizontal gene transfer",
+        "venue": "Nature Ecology & Evolution",
+        "doi": "10.1038/s41559-026-03253-5",
+        "url": "https://doi.org/10.1038/s41559-026-03253-5",
+        "note": "Demonstrates that giant Starship tyrosine-recombinase 'captain' megatransposons actively shuttle dozens of adaptive cargo genes horizontally across fungal genera (e.g. Paecilomyces -> Aspergillus)"
+      },
+      "readingLink": {
+        "pattern": "starship|paecilomyces|urquhart",
+        "wikiTitle": "Horizontal gene transfer",
+        "paperLabel": "Urquhart et al. 2026 (Nature Ecology & Evolution)"
+      },
+      "graftNodes": [
+        {
+          "name": "Paecilomyces variotii",
+          "parent": "Fungi",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 94,
+          "commonName": "Paecilomyces Mold",
+          "gloss": "Eurotiomycete mold harboring giant Starship megatransposons that mobilize hundreds of kilobases of adaptive cargo genes across distant fungal genera (Urquhart et al. 2026 Nature Ecology & Evolution)!"
+        },
+        {
+          "name": "Aspergillus nidulans",
+          "parent": "Fungi",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 96,
+          "commonName": "Aspergillus Mold",
+          "gloss": "Recipient of cross-genus Starship megatransposon HGT carrying stress-resistance & metabolic cargo genes from Paecilomyces (Urquhart et al. 2026)!"
+        }
+      ],
+      "nodeUpdates": [
+        {
+          "node": "Aspergillus nidulans",
+          "gloss": "Model filamentous fungus & recipient of giant Starship megatransposon HGT shuttling dozens of adaptive cargo genes across fungal genera (Urquhart et al. 2026 Nature Ecology & Evolution)!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Paecilomyces variotii",
+          "to": "Aspergillus nidulans",
+          "kind": "hgt",
+          "label": "Starship Megatransposon HGT (Fungal Cargo Shuttle)",
+          "percent": 1.5,
+          "ageMa": 5.0,
+          "summary": "Urquhart et al. (2026 Nature Ecology & Evolution) demonstrated that giant 'Starship' megatransposons — steered by tyrosine-recombinase 'captain' enzymes — act as natural horizontal gene transfer vectors, moving hundreds of kilobases and dozens of stress-resistance & metabolic cargo genes directly between distinct fungal genera (Paecilomyces ↔ Aspergillus)!"
+        }
+      ],
+      "viralIntegrations": [
+        {
+          "id": "starship_fungal_te",
+          "name": "Starship Megatransposon (Captain TE)",
+          "commonName": "Starship Fungal Giant Transposon",
+          "group": "Class II DNA Transposons",
+          "cladePath": [],
+          "kind": "dnaTransposon",
+          "target": "Aspergillus nidulans",
+          "label": "Starship Megatransposon Cargo Vector (Urquhart 2026)",
+          "percent": null,
+          "ageMa": 5.0,
+          "summary": "Starships are massive fungal mobile DNA elements (tens to hundreds of kb) mobilized by tyrosine-recombinase 'captain' genes that ferry adaptive cargo genes horizontally across fungal species and genera (Urquhart et al. 2026 Nature Ecology & Evolution)."
+        }
+      ],
+      "wgdEvents": [],
+      "altTopologies": []
+    },
+    {
+      "id": "scarpetta-2026-phrynosoma-ils",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Scarpetta et al.",
+        "year": "2026",
+        "title": "Grabbing the phylogeny by the horns: incomplete lineage sorting and ancient hybridization created genome-wide discordance in the phylogeny of horned lizards (Phrynosoma)",
+        "venue": "Systematic Biology 75(5)",
+        "doi": "10.1093/sysbio/syag094",
+        "url": "https://doi.org/10.1093/sysbio/syag094",
+        "note": "Genome-wide UCE and exon phylogenomics of North American horned lizards (Phrynosoma) uncovering deep backbone ILS and ancient hybridization"
+      },
+      "readingLink": {
+        "pattern": "phrynosoma|horned lizard|scarpetta",
+        "wikiTitle": "Horned lizard",
+        "paperLabel": "Scarpetta et al. 2026 (Systematic Biology)"
+      },
+      "graftNodes": [],
+      "nodeUpdates": [
+        {
+          "node": "Phrynosoma",
+          "gcf": 54,
+          "gloss": "Horned lizards (Scarpetta et al. 2026 Systematic Biology): rapid North American diversification drove heavy genome-wide ILS (~46% discordant gene trees) plus ancient inter-clade hybridization across backbone nodes!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Phrynosoma cornutum",
+          "to": "Phrynosoma platyrhinos",
+          "kind": "introgression",
+          "label": "Ancient Horned Lizard Hybridization (Phrynosoma)",
+          "percent": 8.0,
+          "ageMa": 14.0,
+          "summary": "Scarpetta et al. (2026 Systematic Biology) combined autosomal exons, sex-linked exons, and UCEs to show that ancient introgressive hybridization — alongside massive incomplete lineage sorting — created persistent phylogenomic conflict across the horned lizard (Phrynosoma) backbone."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Phrynosoma",
+          "primaryPct": 54,
+          "summary": "Scarpetta et al. (2026 Systematic Biology): rapid radiation of North American horned lizards (Phrynosoma) left deep incomplete lineage sorting & ancient hybridization conflicts across autosomal, sex-linked, and UCE loci!",
+          "alternatives": [
+            {
+              "from": "Phrynosoma cornutum",
+              "to": "Phrynosoma solare",
+              "pct": 25,
+              "label": "25% loci: Desert Horned Lizard ILS grouping"
+            },
+            {
+              "from": "Phrynosoma coronatum",
+              "to": "Phrynosoma platyrhinos",
+              "pct": 21,
+              "label": "21% loci: Coastal × Desert Horned Lizard discordant clade"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lin-2026-lepus-hares-introgression",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Lin et al.",
+        "year": "2026",
+        "title": "Phylogenomics reveals pervasive introgression in global hare species of the genus Lepus",
+        "venue": "Molecular Biology and Evolution",
+        "doi": "10.1093/molbev/msag293",
+        "url": "https://doi.org/10.1093/molbev/msag293",
+        "note": "225 whole genomes across 19 global Lepus hare species decisively rejecting a strictly bifurcating tree due to pervasive introgression and Miocene-Pleistocene ILS"
+      },
+      "readingLink": {
+        "pattern": "lepus|hare introgression|lin et al",
+        "wikiTitle": "Hare",
+        "paperLabel": "Lin et al. 2026 (Molecular Biology and Evolution)"
+      },
+      "graftNodes": [],
+      "nodeUpdates": [
+        {
+          "node": "Lepus",
+          "gcf": 58,
+          "gloss": "Global hares & jackrabbits (Lin et al. 2026 MBE, 225 genomes / 19 species): Nearctic Miocene origin (~18.3 Ma) followed by explosive Palearctic radiation, pervasive interspecies introgression & severe cytonuclear discordance!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Lepus timidus",
+          "to": "Lepus europaeus",
+          "kind": "introgression",
+          "label": "Mountain Hare → European Hare Introgression",
+          "percent": 12.0,
+          "ageMa": 0.5,
+          "summary": "Lin et al. (2026 MBE) analyzed 225 whole genomes across 19 Lepus species, confirming pervasive reticulate gene flow and mtDNA/nuclear introgression across Palearctic hares (such as Mountain Hare Lepus timidus into European Brown Hare Lepus europaeus) that shaped rapid ecological adaptation."
+        },
+        {
+          "from": "Lepus timidus",
+          "to": "Lepus granatensis",
+          "kind": "introgression",
+          "label": "Boreal → Iberian Hare Ancient Introgression",
+          "percent": 7.0,
+          "ageMa": 0.7,
+          "summary": "Pleistocene glacial range overlaps drove extensive introgression from boreal/mountain hares (Lepus timidus) into southern European lineages including the Iberian Hare (Lepus granatensis), leaving mosaic genomes across the genus (Lin et al. 2026 MBE)."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Lepus",
+          "primaryPct": 58,
+          "summary": "Lin et al. (2026 MBE): 225 whole genomes across 19 global Lepus species decisively reject a strictly bifurcating tree — deep Miocene-Pleistocene ILS and pervasive introgression produce widespread phylogenomic & cytonuclear discordance!",
+          "alternatives": [
+            {
+              "from": "Lepus timidus",
+              "to": "Lepus europaeus",
+              "pct": 24,
+              "label": "24% loci: Palearctic Hare reticulate/ILS grouping"
+            },
+            {
+              "from": "Lepus americanus",
+              "to": "Lepus timidus",
+              "pct": 18,
+              "label": "18% loci: Transcontinental Nearctic-Boreal ILS grouping"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "main-2026-bradypodion-reticulation",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Main et al.",
+        "year": "2026",
+        "title": "Combining scalable summary statistics with targeted full-likelihood inference disentangles reticulate evolution in dwarf chameleons (Bradypodion)",
+        "venue": "Systematic Biology",
+        "doi": "10.1093/sysbio/syag099",
+        "url": "https://doi.org/10.1093/sysbio/syag099",
+        "note": "Whole-genome MSci phylogenomics of southern African dwarf chameleons (Bradypodion) disentangling pervasive rapid-radiation ILS, deep introgression, and mitochondrial capture"
+      },
+      "readingLink": {
+        "pattern": "bradypodion|dwarf chameleon|main et al",
+        "wikiTitle": "Bradypodion",
+        "paperLabel": "Main et al. 2026 (Systematic Biology)"
+      },
+      "graftNodes": [],
+      "nodeUpdates": [
+        {
+          "node": "Bradypodion",
+          "gcf": 52,
+          "gloss": "Southern African dwarf chameleons (Main et al. 2026 Systematic Biology): rapid speciation produced low gene concordance (~52% gCF) alongside widespread sampled & ghost introgression driving mitochondrial capture!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Bradypodion pumilum",
+          "to": "Bradypodion damaranum",
+          "kind": "introgression",
+          "label": "Dwarf Chameleon Deep Introgression & mtDNA Capture",
+          "percent": 9.0,
+          "ageMa": 4.0,
+          "summary": "Main et al. (2026 Systematic Biology) applied genome-wide summary statistics and full-likelihood MSci modeling across southern African dwarf chameleons (Bradypodion), revealing deep phylogenetic introgression and mitochondrial capture across major Cape and forest lineages."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Bradypodion",
+          "primaryPct": 52,
+          "summary": "Main et al. (2026 Systematic Biology): explosive diversification of southern African dwarf chameleons (Bradypodion) created extensive topological heterogeneity from short internodes (ILS) and deep clade introgression!",
+          "alternatives": [
+            {
+              "from": "Bradypodion pumilum",
+              "to": "Bradypodion transvaalense",
+              "pct": 26,
+              "label": "26% loci: Cape × Montane Dwarf Chameleon ILS topology"
+            },
+            {
+              "from": "Bradypodion damaranum",
+              "to": "Bradypodion dracomontanum",
+              "pct": 22,
+              "label": "22% loci: Forest × Drakensberg discordant topology"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "konstantopoulou-2026-grey-seals",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Konstantopoulou et al.",
+        "year": "2026",
+        "title": "Postglacial divergence and its contemporary reversal in grey seals",
+        "venue": "Molecular Biology and Evolution",
+        "doi": "10.1093/molbev/msag328",
+        "url": "https://doi.org/10.1093/molbev/msag328",
+        "note": "119 whole genomes showing 10 ka postglacial Baltic vs. North Atlantic grey seal divergence now reversing via conservation-driven secondary contact and F1 hybridization"
+      },
+      "readingLink": {
+        "pattern": "grey seal|halichoerus|konstantopoulou",
+        "wikiTitle": "Grey seal",
+        "paperLabel": "Konstantopoulou et al. 2026 (Molecular Biology and Evolution)"
+      },
+      "graftNodes": [
+        {
+          "name": "Halichoerus grypus grypus",
+          "parent": "Halichoerus grypus",
+          "rank": "subspecies",
+          "ageMa": 0.0,
+          "gcf": 84,
+          "commonName": "Baltic Grey Seal",
+          "gloss": "Baltic Sea grey seal subspecies — diverged ~10,000 years ago with salinity/lipid-metabolism adaptation, now re-hybridizing with recovering North Atlantic grey seals (Konstantopoulou et al. 2026 MBE)!"
+        },
+        {
+          "name": "Halichoerus grypus atlantica",
+          "parent": "Halichoerus grypus",
+          "rank": "subspecies",
+          "ageMa": 0.0,
+          "gcf": 84,
+          "commonName": "North Atlantic Grey Seal",
+          "gloss": "North Atlantic grey seal subspecies — range expansion after modern conservation recovery brought it back into secondary contact with Baltic grey seals, producing confirmed F1 hybrids (Konstantopoulou et al. 2026 MBE)!"
+        }
+      ],
+      "nodeUpdates": [
+        {
+          "node": "Halichoerus grypus",
+          "gcf": 82,
+          "gloss": "Grey Seal (Konstantopoulou et al. 2026 MBE, 119 genomes): Baltic & North Atlantic subspecies split ~10 ka after the Ice Age (isolated ~2 ka ago by hunting) and are now reversing divergence via conservation-driven F1 hybridization!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Halichoerus grypus atlantica",
+          "to": "Halichoerus grypus grypus",
+          "kind": "hybridization",
+          "label": "Grey Seal Secondary Contact (Contemporary F1 Hybrid)",
+          "percent": 50.0,
+          "ageMa": 0.001,
+          "summary": "Konstantopoulou et al. (2026 MBE) sequenced 119 grey seal genomes across the Baltic and North Atlantic: after ~10,000 years of postglacial divergence and ~2,000 years of isolation accelerated by hunting, conservation recovery has reunited their ranges — documented by a live F1 hybrid (Baltic mother × Atlantic father) reversing incipient speciation in real time!"
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": []
     }
   ]
 }

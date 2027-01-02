@@ -11,11 +11,27 @@ export interface GeneratedEventLinkSpec {
 }
 
 export const REGISTRY_DATASET_CITATIONS: Record<string, SourceCitation[]> = {
+  "/data/phylogenomics-hgt.fractal.json": [
+    {"authors": "Urquhart et al.", "year": "2026", "title": "Starship transposons are natural vectors of fungal horizontal gene transfer", "venue": "Nature Ecology & Evolution", "note": "Demonstrates that giant Starship tyrosine-recombinase 'captain' megatransposons actively shuttle dozens of adaptive cargo genes horizontally across fungal genera (e.g. Paecilomyces -> Aspergillus)", "url": "https://doi.org/10.1038/s41559-026-03253-5"},
+  ],
   "/data/phylogenomics-mega.fractal.json": [
     {"authors": "Title et al.", "year": "2024", "title": "The macroevolutionary singularity of snakes", "venue": "Science 383(6685): 918–923", "note": "1,018-genome squamate phylogenome documenting the explosive evolutionary singularity of snakes & Toxicofera rapid-radiation ILS", "url": "https://doi.org/10.1126/science.adh2449"},
+    {"authors": "Urquhart et al.", "year": "2026", "title": "Starship transposons are natural vectors of fungal horizontal gene transfer", "venue": "Nature Ecology & Evolution", "note": "Demonstrates that giant Starship tyrosine-recombinase 'captain' megatransposons actively shuttle dozens of adaptive cargo genes horizontally across fungal genera (e.g. Paecilomyces -> Aspergillus)", "url": "https://doi.org/10.1038/s41559-026-03253-5"},
+    {"authors": "Scarpetta et al.", "year": "2026", "title": "Grabbing the phylogeny by the horns: incomplete lineage sorting and ancient hybridization created genome-wide discordance in the phylogeny of horned lizards (Phrynosoma)", "venue": "Systematic Biology 75(5)", "note": "Genome-wide UCE and exon phylogenomics of North American horned lizards (Phrynosoma) uncovering deep backbone ILS and ancient hybridization", "url": "https://doi.org/10.1093/sysbio/syag094"},
+    {"authors": "Lin et al.", "year": "2026", "title": "Phylogenomics reveals pervasive introgression in global hare species of the genus Lepus", "venue": "Molecular Biology and Evolution", "note": "225 whole genomes across 19 global Lepus hare species decisively rejecting a strictly bifurcating tree due to pervasive introgression and Miocene-Pleistocene ILS", "url": "https://doi.org/10.1093/molbev/msag293"},
+    {"authors": "Main et al.", "year": "2026", "title": "Combining scalable summary statistics with targeted full-likelihood inference disentangles reticulate evolution in dwarf chameleons (Bradypodion)", "venue": "Systematic Biology", "note": "Whole-genome MSci phylogenomics of southern African dwarf chameleons (Bradypodion) disentangling pervasive rapid-radiation ILS, deep introgression, and mitochondrial capture", "url": "https://doi.org/10.1093/sysbio/syag099"},
+    {"authors": "Konstantopoulou et al.", "year": "2026", "title": "Postglacial divergence and its contemporary reversal in grey seals", "venue": "Molecular Biology and Evolution", "note": "119 whole genomes showing 10 ka postglacial Baltic vs. North Atlantic grey seal divergence now reversing via conservation-driven secondary contact and F1 hybridization", "url": "https://doi.org/10.1093/molbev/msag328"},
+  ],
+  "/data/phylogenomics.fractal.json": [
+    {"authors": "Urquhart et al.", "year": "2026", "title": "Starship transposons are natural vectors of fungal horizontal gene transfer", "venue": "Nature Ecology & Evolution", "note": "Demonstrates that giant Starship tyrosine-recombinase 'captain' megatransposons actively shuttle dozens of adaptive cargo genes horizontally across fungal genera (e.g. Paecilomyces -> Aspergillus)", "url": "https://doi.org/10.1038/s41559-026-03253-5"},
   ],
 };
 
 export const REGISTRY_EVENT_LINKS: GeneratedEventLinkSpec[] = [
   { pattern: /toxicofera|snake singularity|title et al/i, wikiTitle: "Toxicofera", paperLabel: "Title et al. 2024 (Science)", paperUrl: "https://doi.org/10.1126/science.adh2449" },
+  { pattern: /starship|paecilomyces|urquhart/i, wikiTitle: "Horizontal gene transfer", paperLabel: "Urquhart et al. 2026 (Nature Ecology & Evolution)", paperUrl: "https://doi.org/10.1038/s41559-026-03253-5" },
+  { pattern: /phrynosoma|horned lizard|scarpetta/i, wikiTitle: "Horned lizard", paperLabel: "Scarpetta et al. 2026 (Systematic Biology)", paperUrl: "https://doi.org/10.1093/sysbio/syag094" },
+  { pattern: /lepus|hare introgression|lin et al/i, wikiTitle: "Hare", paperLabel: "Lin et al. 2026 (Molecular Biology and Evolution)", paperUrl: "https://doi.org/10.1093/molbev/msag293" },
+  { pattern: /bradypodion|dwarf chameleon|main et al/i, wikiTitle: "Bradypodion", paperLabel: "Main et al. 2026 (Systematic Biology)", paperUrl: "https://doi.org/10.1093/sysbio/syag099" },
+  { pattern: /grey seal|halichoerus|konstantopoulou/i, wikiTitle: "Grey seal", paperLabel: "Konstantopoulou et al. 2026 (Molecular Biology and Evolution)", paperUrl: "https://doi.org/10.1093/molbev/msag328" },
 ];

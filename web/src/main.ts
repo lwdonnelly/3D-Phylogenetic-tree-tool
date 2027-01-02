@@ -12,6 +12,7 @@ import {
   hasBranchLengths,
   hasConfidences,
   MrcaResult,
+  normalizeTreeUrl,
   parseTreeText,
 } from './phylo';
 import {
@@ -24,6 +25,7 @@ import {
   ThicknessMode,
 } from './treeBuilder';
 import {
+  cladeToFractalData,
   FractalMrcaResult,
   FractalTreeData,
   RawFractalDataset,
@@ -129,6 +131,7 @@ const view2dBreadcrumbsEl = document.getElementById('view2d-breadcrumbs') as HTM
 const view2dRootBtn = document.getElementById('view2d-root-btn') as HTMLButtonElement;
 
 const datasetSelect = document.getElementById('dataset-select') as HTMLSelectElement;
+const openImportBtn = document.getElementById('open-import-btn') as HTMLButtonElement;
 const treeUploadInput = document.getElementById('tree-upload') as HTMLInputElement;
 const modeOrbitBtn = document.getElementById('mode-orbit-btn') as HTMLButtonElement;
 const modeFlyBtn = document.getElementById('mode-fly-btn') as HTMLButtonElement;
@@ -227,6 +230,17 @@ const exportBaseToggle = document.getElementById('export-base-toggle') as HTMLIn
 const exportBudsToggle = document.getElementById('export-buds-toggle') as HTMLInputElement;
 const exportStlBtn = document.getElementById('export-stl-btn') as HTMLButtonElement;
 const exportGlbBtn = document.getElementById('export-glb-btn') as HTMLButtonElement;
+const importModalEl = document.getElementById('import-modal') as HTMLDivElement;
+const importCloseBtn = document.getElementById('import-close-btn') as HTMLButtonElement;
+const importUrlInput = document.getElementById('import-url-input') as HTMLInputElement;
+const importTitleInput = document.getElementById('import-title-input') as HTMLInputElement;
+const importUrlBtn = document.getElementById('import-url-btn') as HTMLButtonElement;
+const importSamplePrimatesBtn = document.getElementById('import-sample-primates') as HTMLButtonElement;
+const importSampleIqtreeBtn = document.getElementById('import-sample-iqtree') as HTMLButtonElement;
+const importTextInput = document.getElementById('import-text-input') as HTMLTextAreaElement;
+const importFileBtn = document.getElementById('import-file-btn') as HTMLButtonElement;
+const importTextBtn = document.getElementById('import-text-btn') as HTMLButtonElement;
+const importStatusEl = document.getElementById('import-status') as HTMLDivElement;
 const regenBtn = document.getElementById('regen-btn') as HTMLButtonElement;
 const shareBtn = document.getElementById('share-btn') as HTMLButtonElement;
 
@@ -271,6 +285,7 @@ const mModeAntBtn = document.getElementById('m-mode-ant-btn') as HTMLButtonEleme
 const mTimeTravelBtn = document.getElementById('m-time-travel-btn') as HTMLButtonElement;
 const mPrunerBtn = document.getElementById('m-pruner-btn') as HTMLButtonElement;
 const mExportBtn = document.getElementById('m-export-btn') as HTMLButtonElement;
+const mImportBtn = document.getElementById('m-import-btn') as HTMLButtonElement;
 const mRegenBtn = document.getElementById('m-regen-btn') as HTMLButtonElement;
 const mShareBtn = document.getElementById('m-share-btn') as HTMLButtonElement;
 const questCollapseBtn = document.getElementById('quest-collapse-btn') as HTMLButtonElement;
@@ -780,6 +795,8 @@ const RING_Z_AXIS = new THREE.Vector3(0, 0, 1);
 // App State (initialized from URL query parameters if present)
 const initialUrlState = readUrlState();
 let currentDatasetUrl = initialUrlState.dataset ?? datasetSelect.value;
+let currentExternalTreeUrl: string | null = initialUrlState.treeUrl ?? null;
+let currentExternalTreeTitle: string | null = initialUrlState.treeTitle ?? null;
 let currentSeed = initialUrlState.seed ?? 42;
 let lengthMode: LengthMode = initialUrlState.lengthMode ?? 'branchLength';
 let thicknessMode: ThicknessMode = initialUrlState.thicknessMode ?? 'depth';
@@ -873,9 +890,12 @@ function syncUrl(): string {
 
   return writeUrlState({
     dataset:
-      currentDatasetUrl.startsWith('/') || currentDatasetUrl.startsWith('api:')
+      !currentExternalTreeUrl &&
+      (currentDatasetUrl.startsWith('/') || currentDatasetUrl.startsWith('api:'))
         ? currentDatasetUrl
         : undefined,
+    treeUrl: currentExternalTreeUrl ?? undefined,
+    treeTitle: currentExternalTreeUrl && currentExternalTreeTitle ? currentExternalTreeTitle : undefined,
     seed: currentSeed,
     clade: activeCladeName,
     lengthMode,
@@ -4232,15 +4252,45 @@ function loadFractalDatasetData(data: FractalTreeData): void {
   }
 }
 
-function loadTreeFromText(content: string, filename = ''): void {
+function inferTitleFromUrlOrFile(raw: string): string {
+  const cleaned = raw.split('?')[0].split('#')[0];
+  const seg = cleaned.split('/').filter(Boolean).pop() ?? cleaned;
+  const stripped = seg
+    .replace(/\.(fractal\.json|cf\.tree|treefile|phyloxml|newick|nexus|nwk|nex|tre|tree|xml|json|txt)$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  if (!stripped) return 'Imported Phylogenetic Tree';
+  return stripped.replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+function loadTreeFromText(
+  content: string,
+  filename = '',
+  customTitle?: string,
+  sourceLabel?: string,
+): { speciesCount: number; hasConcordance: boolean; title: string } {
   fullSourceFractalData = null;
   restoreFullTreeBtn.classList.add('hidden');
+  const parsed = parseTreeText(content, filename);
+  const title = (customTitle && customTitle.trim()) || inferTitleFromUrlOrFile(filename || 'Imported Tree');
+  const source = sourceLabel || (filename ? `Imported from ${filename}` : 'Imported Newick / NEXUS Tree');
+
+  if (parsed.leafCount >= 2) {
+    const fractal = cladeToFractalData(parsed, title, source);
+    loadFractalDatasetData(fractal);
+    return {
+      speciesCount: fractal.speciesCount,
+      hasConcordance: fractal.isPhylogenomic,
+      title: fractal.title,
+    };
+  }
+
   configureTimeTravelForData(null);
   syncDinoHypothesisCard();
   syncPhylogenomicsCard();
   renderSourcesTab();
   clearFractalEngine();
-  currentRootClade = parseTreeText(content, filename);
+  currentRootClade = parsed;
   allNamedClades = collectClades(currentRootClade).filter((c) => c.name.length > 0);
   searchInput.value = '';
   searchResultsEl.classList.add('hidden');
@@ -4278,6 +4328,108 @@ function loadTreeFromText(content: string, filename = ''): void {
       selectClade(match);
       jumpToClade(match);
     }
+  }
+  return {
+    speciesCount: Math.max(1, parsed.leafCount),
+    hasConcordance: false,
+    title,
+  };
+}
+
+function setImportStatus(kind: 'hidden' | 'info' | 'error', html: string): void {
+  if (kind === 'hidden') {
+    importStatusEl.classList.add('hidden');
+    importStatusEl.classList.remove('is-info', 'is-error');
+    importStatusEl.innerHTML = '';
+    return;
+  }
+  importStatusEl.classList.remove('hidden', 'is-info', 'is-error');
+  importStatusEl.classList.add(kind === 'error' ? 'is-error' : 'is-info');
+  importStatusEl.innerHTML = html;
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function loadTreeFromExternalUrl(rawUrl: string, customTitle?: string): Promise<boolean> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    setImportStatus('error', 'Please enter a URL to a Newick, NEXUS, PhyloXML, or Fractal JSON file.');
+    return false;
+  }
+  const normalized = normalizeTreeUrl(trimmed);
+  const titleHint = customTitle?.trim() || undefined;
+  statsBadge.textContent = 'Fetching tree URL…';
+  setImportStatus('info', `Fetching <code>${escapeHtmlAttr(normalized)}</code>…`);
+  importUrlBtn.disabled = true;
+
+  try {
+    const res = await fetch(normalized);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText || ''}`.trim());
+    }
+    const text = await res.text();
+    const trimmedText = text.trim();
+    if (!trimmedText) {
+      throw new Error('The URL returned an empty file.');
+    }
+    if (trimmedText.startsWith('<!DOCTYPE') || trimmedText.startsWith('<html')) {
+      throw new Error(
+        'That URL returned an HTML webpage instead of a raw tree file. Try linking directly to the raw .nwk / .tre / .nex download URL.',
+      );
+    }
+
+    currentExternalTreeUrl = normalized;
+    currentExternalTreeTitle = titleHint ?? null;
+    currentDatasetUrl = normalized;
+
+    let summaryToast = '';
+    if (normalized.toLowerCase().split('?')[0].endsWith('.json') || trimmedText.startsWith('{')) {
+      const json = JSON.parse(trimmedText) as RawFractalDataset;
+      if (titleHint) json.title = titleHint;
+      loadFractalDataset(json);
+      summaryToast = `Loaded "${json.title}" (${(fractalData?.speciesCount ?? 0).toLocaleString()} ${fractalData?.unitLabel ?? 'taxa'}) from URL!`;
+    } else {
+      const info = loadTreeFromText(trimmedText, normalized, titleHint, `URL: ${normalized}`);
+      summaryToast = info.hasConcordance
+        ? `Generated "${info.title}" (${info.speciesCount.toLocaleString()} taxa) — IQ-TREE gCF Spanish Moss active!`
+        : `Generated "${info.title}" (${info.speciesCount.toLocaleString()} taxa) from URL!`;
+    }
+
+    syncUrl();
+    setImportStatus('hidden', '');
+    importModalEl.classList.add('hidden');
+    showToast(summaryToast);
+    return true;
+  } catch (err) {
+    console.error('External tree URL load failed:', err);
+    statsBadge.textContent = 'URL load failed';
+    const rawMsg = err instanceof Error ? err.message : 'Network error';
+    const isLikelyCors =
+      err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMsg);
+    const cliCmd = `python3 scripts/import_newick_study.py --url "${trimmed}" --register`;
+    if (isLikelyCors) {
+      setImportStatus(
+        'error',
+        `<strong>Blocked by browser CORS or unreachable host</strong> (${escapeHtmlAttr(rawMsg)}). ` +
+          `Many journal &amp; Dryad servers block direct browser fetches — either download the file and use <strong>Upload Local File…</strong>, or import it with no CORS limits via the CLI:` +
+          `<div class="import-cli-box">${escapeHtmlAttr(cliCmd)}</div>`,
+      );
+    } else {
+      setImportStatus(
+        'error',
+        `<strong>Could not load tree:</strong> ${escapeHtmlAttr(rawMsg)}` +
+          `<div class="import-cli-box">${escapeHtmlAttr(cliCmd)}</div>`,
+      );
+    }
+    return false;
+  } finally {
+    importUrlBtn.disabled = false;
   }
 }
 
@@ -4415,6 +4567,10 @@ mPrunerBtn.addEventListener('click', () => {
 mExportBtn.addEventListener('click', () => {
   closeAllMobileSheets();
   openExportBtn.click();
+});
+mImportBtn.addEventListener('click', () => {
+  closeAllMobileSheets();
+  openImportBtn.click();
 });
 mRegenBtn.addEventListener('click', () => {
   closeAllMobileSheets();
@@ -5305,6 +5461,8 @@ depth3dIncBtn.addEventListener('click', () => {
 });
 
 datasetSelect.addEventListener('change', () => {
+  currentExternalTreeUrl = null;
+  currentExternalTreeTitle = null;
   fullSourceFractalData = null;
   prunerSelectedIds = [];
   restoreFullTreeBtn.classList.add('hidden');
@@ -5313,6 +5471,8 @@ datasetSelect.addEventListener('change', () => {
 
 function switchDinosaurHypothesis(url: string): void {
   if (currentDatasetUrl === url) return;
+  currentExternalTreeUrl = null;
+  currentExternalTreeTitle = null;
   fullSourceFractalData = null;
   prunerSelectedIds = [];
   restoreFullTreeBtn.classList.add('hidden');
@@ -5333,19 +5493,126 @@ dinoCardOrnithEl.addEventListener('click', () =>
   switchDinosaurHypothesis('/data/dinosaurs-ornithoscelida.fractal.json'),
 );
 
+const SAMPLE_IQTREE_GCF_NEWICK =
+  '((((((((Homo_sapiens:6.5,(Pan_troglodytes:2.1,Pan_paniscus:2.1)100/94/92:4.4)100/70/68:2.4,Gorilla_gorilla:8.9)100/86/84:6.6,(Pongo_abelii:3.4,Pongo_pygmaeus:3.4)100/97/95:12.1)100/96/93:4.5,(Hylobates_lar:8.0,Symphalangus_syndactylus:8.0)100/91/88:12.0)100/98/96:9.0,(((Macaca_mulatta:9.5,Papio_anubis:9.5)100/82/79:4.5,Chlorocebus_sabaeus:14.0)100/76/74:4.5,(Colobus_guereza:11.0,Nasalis_larvatus:11.0)100/88/85:7.5)100/95/92:10.5)100/92/89:14.0,(((Callithrix_jacchus:15.0,Saimiri_boliviensis:15.0)100/54/58:5.0,(Ateles_geoffroyi:13.0,Alouatta_palliata:13.0)100/61/63:7.0)100/78/76:5.0,Aotus_nancymaae:25.0)100/90/88:18.0)100/88/85:19.0,(Carlito_syrichta:36.0,Tarsius_wallacei:36.0)100/99/97:26.0)100/58/61:6.0,((Lemur_catta:24.0,Propithecus_coquereli:24.0)100/66/69:18.0,(Otolemur_garnettii:29.0,Nycticebus_bengalensis:29.0)100/84/81:13.0)100/94/91:26.0);';
+
+function openImportModal(): void {
+  setImportStatus('hidden', '');
+  if (currentExternalTreeUrl && !importUrlInput.value) {
+    importUrlInput.value = currentExternalTreeUrl;
+  }
+  importModalEl.classList.remove('hidden');
+  window.setTimeout(() => importUrlInput.focus(), 40);
+}
+
+openImportBtn.addEventListener('click', openImportModal);
+importCloseBtn.addEventListener('click', () => {
+  importModalEl.classList.add('hidden');
+});
+importModalEl.addEventListener('click', (e) => {
+  if (e.target === importModalEl) importModalEl.classList.add('hidden');
+});
+
+importUrlBtn.addEventListener('click', () => {
+  void loadTreeFromExternalUrl(importUrlInput.value, importTitleInput.value);
+});
+importUrlInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void loadTreeFromExternalUrl(importUrlInput.value, importTitleInput.value);
+  }
+});
+
+importSamplePrimatesBtn.addEventListener('click', () => {
+  const sampleUrl = `${window.location.origin}/data/primates.nwk`;
+  importUrlInput.value = sampleUrl;
+  importTitleInput.value = 'Primates Phylogeny (Newick URL)';
+  void loadTreeFromExternalUrl(sampleUrl, importTitleInput.value);
+});
+
+importSampleIqtreeBtn.addEventListener('click', () => {
+  importTextInput.value = SAMPLE_IQTREE_GCF_NEWICK;
+  importTitleInput.value = 'Primates IQ-TREE Concordance (.cf.tree Demo)';
+  try {
+    currentExternalTreeUrl = null;
+    currentExternalTreeTitle = null;
+    currentDatasetUrl = 'iqtree-demo.cf.tree';
+    const info = loadTreeFromText(
+      SAMPLE_IQTREE_GCF_NEWICK,
+      'primates.cf.tree',
+      importTitleInput.value,
+      'IQ-TREE UFBoot/gCF/sCF Demo',
+    );
+    syncUrl();
+    importModalEl.classList.add('hidden');
+    showToast(
+      `Generated "${info.title}" (${info.speciesCount} species) — 3D Spanish Moss driven by real gCF!`,
+    );
+  } catch (err) {
+    setImportStatus('error', err instanceof Error ? err.message : 'Could not parse demo tree.');
+  }
+});
+
+importFileBtn.addEventListener('click', () => {
+  treeUploadInput.click();
+});
+
+importTextBtn.addEventListener('click', () => {
+  const raw = importTextInput.value.trim();
+  if (!raw) {
+    setImportStatus('error', 'Paste a Newick, NEXUS, or PhyloXML string first.');
+    return;
+  }
+  try {
+    currentExternalTreeUrl = null;
+    currentExternalTreeTitle = null;
+    currentDatasetUrl = 'pasted-tree.nwk';
+    const info = loadTreeFromText(
+      raw,
+      'pasted-tree.nwk',
+      importTitleInput.value.trim() || 'Custom Pasted Tree',
+      'Pasted Newick / NEXUS text',
+    );
+    syncUrl();
+    setImportStatus('hidden', '');
+    importModalEl.classList.add('hidden');
+    showToast(
+      info.hasConcordance
+        ? `Generated "${info.title}" (${info.speciesCount.toLocaleString()} taxa) — IQ-TREE gCF Spanish Moss active!`
+        : `Generated "${info.title}" (${info.speciesCount.toLocaleString()} taxa)!`,
+    );
+  } catch (err) {
+    setImportStatus('error', err instanceof Error ? err.message : 'Invalid Newick / NEXUS text.');
+  }
+});
+
 async function handleUploadedFile(file: File): Promise<void> {
   try {
     const text = await file.text();
+    currentExternalTreeUrl = null;
+    currentExternalTreeTitle = null;
     currentDatasetUrl = file.name;
+    const customTitle = importTitleInput.value.trim() || undefined;
     if (file.name.toLowerCase().endsWith('.json')) {
-      loadFractalDataset(JSON.parse(text) as RawFractalDataset);
+      const json = JSON.parse(text) as RawFractalDataset;
+      if (customTitle) json.title = customTitle;
+      loadFractalDataset(json);
+      showToast(`Loaded ${file.name}`);
     } else {
-      loadTreeFromText(text, file.name);
+      const info = loadTreeFromText(text, file.name, customTitle, `Local file: ${file.name}`);
+      showToast(
+        info.hasConcordance
+          ? `Loaded ${file.name} (${info.speciesCount.toLocaleString()} taxa) — IQ-TREE gCF Spanish Moss active!`
+          : `Loaded ${file.name} (${info.speciesCount.toLocaleString()} taxa)`,
+      );
     }
-    showToast(`Loaded ${file.name}`);
+    importModalEl.classList.add('hidden');
+    setImportStatus('hidden', '');
+    syncUrl();
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Invalid tree file';
     cladeNameEl.textContent = msg;
+    setImportStatus('error', escapeHtmlAttr(msg));
     showToast(msg);
   }
 }
@@ -6160,6 +6427,20 @@ async function bootApp(): Promise<void> {
       lengthMode = pendingGhostFromUrl.len;
       lengthModeSelect.value = lengthMode;
     }
+  }
+
+  if (currentExternalTreeUrl) {
+    const ok = await loadTreeFromExternalUrl(
+      currentExternalTreeUrl,
+      currentExternalTreeTitle ?? undefined,
+    );
+    if (!ok) {
+      importUrlInput.value = currentExternalTreeUrl;
+      if (currentExternalTreeTitle) importTitleInput.value = currentExternalTreeTitle;
+      importModalEl.classList.remove('hidden');
+      await loadDatasetUrl(datasetSelect.value);
+    }
+    return;
   }
 
   await loadDatasetUrl(currentDatasetUrl);

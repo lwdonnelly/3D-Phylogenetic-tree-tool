@@ -1,4 +1,5 @@
 import { getCommonNameForScientific, matchCommonNameQuery } from './commonNames';
+import type { Clade } from './phylo';
 
 const NON_BIOLOGICAL_UNITS = new Set([
   'words',
@@ -1155,4 +1156,139 @@ export class FractalTreeData {
       ...sciContains,
     ].slice(0, limit);
   }
+}
+
+/**
+ * Converts a parsed Newick / NEXUS / PhyloXML `Clade` tree into a full `FractalTreeData`
+ * so arbitrarily large published paper trees (e.g., 363 birds, 9,500 plant genera, IQ-TREE `.cf.tree`)
+ * unlock infinite fractal zoom, 3D Spanish Moss (when gCF/support is present), 2D view, MRCA, and 3D export!
+ */
+export function cladeToFractalData(
+  root: Clade,
+  title: string,
+  source: string,
+): FractalTreeData {
+  const palette: string[] = [];
+  const colorToIdx = new Map<string, number>();
+  const getColorIdx = (hex: string): number => {
+    const key = (hex || '#4ade80').toLowerCase();
+    let idx = colorToIdx.get(key);
+    if (idx === undefined) {
+      idx = palette.length;
+      palette.push(hex || '#4ade80');
+      colorToIdx.set(key, idx);
+    }
+    return idx;
+  };
+
+  const names: string[] = [];
+  const ranks: string[] = [];
+  const parents: number[] = [];
+  const leafCounts: number[] = [];
+  const colors: number[] = [];
+  const rawBranchLens: Array<number | null> = [];
+  const rawConfs: Array<number | null> = [];
+  const rawGlosses: string[] = [];
+
+  let anyBranchLen = false;
+  let anyConf = false;
+  let anyConcordance = false;
+  let anyGloss = false;
+
+  // Iterative BFS preserves parent-before-child ordering cleanly even for huge deep trees!
+  const queue: Array<{ clade: Clade; parentIdx: number }> = [{ clade: root, parentIdx: -1 }];
+  let head = 0;
+  while (head < queue.length) {
+    const { clade, parentIdx } = queue[head++];
+    const myIdx = names.length;
+    const isLeaf = clade.children.length === 0;
+    names.push(clade.name || (myIdx === 0 ? title : ''));
+    ranks.push(isLeaf ? 'species' : myIdx === 0 ? 'root' : 'clade');
+    parents.push(parentIdx);
+    leafCounts.push(Math.max(1, clade.leafCount));
+    colors.push(getColorIdx(clade.groupColor));
+
+    const bl = clade.branchLength !== null && Number.isFinite(clade.branchLength) && clade.branchLength > 0
+      ? clade.branchLength
+      : null;
+    if (bl !== null) anyBranchLen = true;
+    rawBranchLens.push(bl);
+
+    const conf = clade.confidence !== null && Number.isFinite(clade.confidence)
+      ? Math.round(Math.max(0, Math.min(100, clade.confidence <= 1 ? clade.confidence * 100 : clade.confidence)))
+      : null;
+    if (conf !== null) anyConf = true;
+    if (clade.hasConcordance) anyConcordance = true;
+    rawConfs.push(conf);
+
+    const gl = clade.gloss ?? '';
+    if (gl) anyGloss = true;
+    rawGlosses.push(gl);
+
+    for (const ch of clade.children) {
+      queue.push({ clade: ch, parentIdx: myIdx });
+    }
+  }
+
+  const n = names.length;
+
+  // Compute root-to-tip distances to detect whether branch lengths are ultrametric Ma time-calibrated
+  let branchMa: number[] | undefined;
+  let ageMa: number[] | undefined;
+  let hasRealDates = false;
+  let distanceUnit: DistanceUnit = 'none';
+
+  if (anyBranchLen) {
+    const posVals = rawBranchLens.filter((v): v is number => v !== null && v > 0);
+    posVals.sort((a, b) => a - b);
+    const medianBl = posVals.length > 0 ? posVals[Math.floor(posVals.length / 2)] : 1.0;
+    branchMa = rawBranchLens.map((v, idx) => (idx === 0 ? 0 : v !== null ? v : medianBl));
+
+    const distFromRoot = new Float64Array(n);
+    let maxDist = 0;
+    let minLeafDist = Infinity;
+    let maxLeafDist = 0;
+    for (let i = 1; i < n; i++) {
+      distFromRoot[i] = distFromRoot[parents[i]] + branchMa[i];
+      if (distFromRoot[i] > maxDist) maxDist = distFromRoot[i];
+      if (leafCounts[i] === 1) {
+        if (distFromRoot[i] < minLeafDist) minLeafDist = distFromRoot[i];
+        if (distFromRoot[i] > maxLeafDist) maxLeafDist = distFromRoot[i];
+      }
+    }
+
+    // Ultrametric tree with root depth >= 2.0 is almost certainly time-calibrated in Ma!
+    const isUltrametric = maxLeafDist > 0 && (maxLeafDist - minLeafDist) / maxLeafDist < 0.08;
+    if (isUltrametric && maxDist >= 2.0 && maxDist <= 4600) {
+      hasRealDates = true;
+      distanceUnit = 'ma';
+      ageMa = new Array<number>(n);
+      for (let i = 0; i < n; i++) {
+        ageMa[i] = Math.max(0, Math.round((maxDist - distFromRoot[i]) * 1000) / 1000);
+      }
+    }
+  }
+
+  const raw: RawFractalDataset = {
+    title,
+    source,
+    isPhylogenomic: anyConcordance,
+    unitLabel: 'species',
+    distanceUnit,
+    hasRealDates,
+    speciesCount: leafCounts[0],
+    nodeCount: n,
+    palette: palette.length > 0 ? palette : ['#4ade80'],
+    names,
+    ranks,
+    parents,
+    leafCounts,
+    colors,
+    branchMa,
+    ageMa,
+    confidences: anyConf ? rawConfs.map((c) => (c === null ? -1 : c)) : undefined,
+    glosses: anyGloss ? rawGlosses : undefined,
+  };
+
+  return new FractalTreeData(raw);
 }

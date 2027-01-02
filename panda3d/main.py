@@ -6,7 +6,11 @@
 # This demo shows how to make quasi-fractal trees in Panda.
 # Its primarily meant to be a more complex example on how to use
 # Panda's Geom interface.
+import os
 import sys
+
+# Ensure relative asset paths (XML trees, textures, fonts, models) resolve from panda3d/
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 from direct.gui.DirectLabel import DirectLabel, BillboardEffect
 from direct.gui.DirectOptionMenu import DirectOptionMenu

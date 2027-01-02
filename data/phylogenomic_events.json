@@ -62,6 +62,9 @@
     "10.1038/ncomms13954",
     "10.1038/ncomms14363",
     "10.1038/ng1699",
+    "10.1038/s41467-026-79425-5",
+    "10.1038/s41467-026-80253-w",
+    "10.1038/s41467-026-81037-y",
     "10.1038/s41477-019-0458-0",
     "10.1038/s41559-018-0717-x",
     "10.1038/s41559-026-03253-5",
@@ -98,6 +101,7 @@
     "10.1093/molbev/msag328",
     "10.1093/sysbio/syag094",
     "10.1093/sysbio/syag099",
+    "10.1093/sysbio/syag100",
     "10.1093/sysbio/syz068",
     "10.1101/cshperspect.a006841",
     "10.1103/PhysRevLett.88.048702",
@@ -126,11 +130,14 @@
     "10.1128/mBio.02329-18",
     "10.1128/mcb.10.6.2513-2520.1990",
     "10.1186/1471-2148-10-193",
+    "10.1186/s13059-026-04317-2",
     "10.1371/journal.pbio.0030181",
     "10.1371/journal.pbio.0030314",
     "10.1371/journal.pbio.2006337",
     "10.1371/journal.pbio.3000494",
-    "10.1371/journal.ppat.0030170"
+    "10.1371/journal.ppat.0030170",
+    "10.7554/elife.112129",
+    "10.7554/elife.112129.3"
   ],
   "entries": [
     {
@@ -195,6 +202,12 @@
       "id": "urquhart-2026-starship-fungal-hgt",
       "status": "active",
       "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Fungi",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Starship Megatransposons & Fungal HGT (Urquhart et al. 2026)",
+        "label": "Starship Megatransposons & Fungal HGT (Urquhart et al. 2026, Nat. Ecol. Evol.)"
+      },
       "datasets": [
         "phylogenomics-mega",
         "phylogenomics-hgt",
@@ -273,6 +286,12 @@
       "id": "scarpetta-2026-phrynosoma-ils",
       "status": "active",
       "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Phrynosoma",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Horned Lizards (Phrynosoma) — ILS & Ancient Hybridization",
+        "label": "Horned Lizards (Phrynosoma) — ILS & Hybridization (Scarpetta et al. 2026, Syst. Biol.)"
+      },
       "datasets": [
         "phylogenomics-mega"
       ],
@@ -337,6 +356,12 @@
       "id": "lin-2026-lepus-hares-introgression",
       "status": "active",
       "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Lepus",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Global Hares (Lepus) — Pervasive Introgression & ILS",
+        "label": "Global Hares (Lepus) — Pervasive Introgression (Lin et al. 2026, MBE)"
+      },
       "datasets": [
         "phylogenomics-mega"
       ],
@@ -410,6 +435,12 @@
       "id": "main-2026-bradypodion-reticulation",
       "status": "active",
       "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Bradypodion",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Dwarf Chameleons (Bradypodion) — Reticulate Evolution & ILS",
+        "label": "Dwarf Chameleons (Bradypodion) — Reticulate Evolution (Main et al. 2026, Syst. Biol.)"
+      },
       "datasets": [
         "phylogenomics-mega"
       ],
@@ -474,6 +505,12 @@
       "id": "konstantopoulou-2026-grey-seals",
       "status": "active",
       "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Phocidae",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Grey Seals & True Seals (Phocidae) — Postglacial Divergence Reversal",
+        "label": "Grey Seals (Halichoerus grypus) — Postglacial Reversal (Konstantopoulou et al. 2026, MBE)"
+      },
       "datasets": [
         "phylogenomics-mega"
       ],
@@ -532,6 +569,454 @@
       "viralIntegrations": [],
       "wgdEvents": [],
       "altTopologies": []
+    },
+    {
+      "id": "hoffman-2026-plestiodon-skinks",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Plestiodon",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Plestiodon Skinks — Parapatric Introgression & Hybrid Speciation",
+        "label": "Plestiodon Skinks — Parapatric Introgression (Hoffman et al. 2026, Syst. Biol.)"
+      },
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Hoffman et al.",
+        "year": "2026",
+        "title": "Linking Phylogenetic Networks and Historical Biogeography to Investigate the Geographic Context of Introgression in Plestiodon Skinks",
+        "venue": "Systematic Biology",
+        "doi": "10.1093/sysbio/syag100",
+        "url": "https://doi.org/10.1093/sysbio/syag100",
+        "note": "57 genomes across 37 Plestiodon skink species uncovering 6 Miocene-Pleistocene parapatric reticulation events including putative homoploid hybrid speciation of Plestiodon fasciatus"
+      },
+      "readingLink": {
+        "pattern": "plestiodon|five-lined skink|hoffman",
+        "wikiTitle": "Plestiodon",
+        "paperLabel": "Hoffman et al. 2026 (Systematic Biology)"
+      },
+      "graftNodes": [],
+      "nodeUpdates": [
+        {
+          "node": "Plestiodon",
+          "gcf": 60,
+          "gloss": "Intercontinental skinks (Hoffman et al. 2026 Systematic Biology, 57 genomes / 37 species): 6 major Miocene–Pleistocene introgression events along shifting parapatric boundaries, including hybrid origin of Plestiodon fasciatus!"
+        },
+        {
+          "node": "Plestiodon fasciatus",
+          "gloss": "Common Five-Lined Skink — phylogenomic network analysis (Hoffman et al. 2026 Systematic Biology) points to a putative homoploid hybrid speciation origin along shifting parapatric range boundaries!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Plestiodon laticeps",
+          "to": "Plestiodon fasciatus",
+          "kind": "hybridization",
+          "label": "Five-Lined Skink Homoploid Hybrid Speciation",
+          "percent": 32.0,
+          "ageMa": 6.0,
+          "summary": "Hoffman et al. (2026 Systematic Biology) combined whole-genome phylogenetic networks with historical biogeography across 37 Plestiodon skink species, uncovering 6 major Late Miocene–Pleistocene reticulations including a putative homoploid hybrid speciation origin for Plestiodon fasciatus."
+        },
+        {
+          "from": "Plestiodon inexpectatus",
+          "to": "Plestiodon fasciatus",
+          "kind": "introgression",
+          "label": "Parapatric Skink Boundary Introgression",
+          "percent": 11.0,
+          "ageMa": 3.5,
+          "summary": "Asymmetric introgressive gene flow across geographically adjacent parapatric Plestiodon skink lineages shaped by shifting ancient landscape corridors (Hoffman et al. 2026 Systematic Biology)."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": []
+    },
+    {
+      "id": "wang-2026-sulfitobacter-prokaryote-ils",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Alphaproteobacteria",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Sulfitobacter Bacteria — Rapid Speciation & Prokaryotic ILS",
+        "label": "Sulfitobacter Marine Bacteria — Prokaryotic ILS (Wang et al. 2026, Nat. Commun.)"
+      },
+      "datasets": [
+        "phylogenomics-mega",
+        "phylogenomics"
+      ],
+      "citation": {
+        "authors": "Wang et al.",
+        "year": "2026",
+        "title": "Rapid speciation characterized by incomplete lineage sorting in the globally distributed bacterium Sulfitobacter",
+        "venue": "Nature Communications",
+        "doi": "10.1038/s41467-026-79425-5",
+        "url": "https://doi.org/10.1038/s41467-026-79425-5",
+        "note": "74 strains of globally distributed marine Alphaproteobacterium Sulfitobacter demonstrating extensive incomplete lineage sorting (ILS) during rapid prokaryotic speciation"
+      },
+      "readingLink": {
+        "pattern": "sulfitobacter|prokaryotic ils|wang et al",
+        "wikiTitle": "Incomplete lineage sorting",
+        "paperLabel": "Wang et al. 2026 (Nature Communications)"
+      },
+      "graftNodes": [
+        {
+          "name": "Sulfitobacter",
+          "parent": "Alphaproteobacteria",
+          "rank": "genus",
+          "ageMa": 40.0,
+          "gcf": 53,
+          "commonName": "Sulfitobacter (Marine Sulfur Bacteria)",
+          "gloss": "Globally distributed marine Alphaproteobacteria (Wang et al. 2026 Nature Communications, 74 strains): landmark prokaryotic demonstration of explosive speciation leaving heavy Incomplete Lineage Sorting (gCF ~53%)!"
+        },
+        {
+          "name": "Sulfitobacter pontiacus",
+          "parent": "Sulfitobacter",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "Sulfitobacter pontiacus",
+          "gloss": "Marine sulfur-oxidizing bacterium participating in the rapid Sulfitobacter ILS radiation (Wang et al. 2026 Nature Communications)."
+        },
+        {
+          "name": "Sulfitobacter mediterraneus",
+          "parent": "Sulfitobacter",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "Sulfitobacter mediterraneus",
+          "gloss": "Marine microalga-associated Sulfitobacter lineage exhibiting deep gene-tree discordance from rapid prokaryotic speciation (Wang et al. 2026)."
+        },
+        {
+          "name": "Sulfitobacter dubius",
+          "parent": "Sulfitobacter",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "Sulfitobacter dubius",
+          "gloss": "Marine Sulfitobacter species retaining ancestral polymorphisms across short speciation internodes (Wang et al. 2026 Nature Communications)."
+        }
+      ],
+      "nodeUpdates": [],
+      "reticulations": [],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Sulfitobacter",
+          "primaryPct": 53,
+          "summary": "Wang et al. (2026 Nature Communications): 74 whole genomes of the marine bacterium Sulfitobacter reveal that rapid bacterial speciation generates extensive Incomplete Lineage Sorting (ILS) previously documented mainly in eukaryotes!",
+          "alternatives": [
+            {
+              "from": "Sulfitobacter pontiacus",
+              "to": "Sulfitobacter dubius",
+              "pct": 25,
+              "label": "25% loci: Prokaryotic ILS alternative topology 1"
+            },
+            {
+              "from": "Sulfitobacter mediterraneus",
+              "to": "Sulfitobacter dubius",
+              "pct": 22,
+              "label": "22% loci: Prokaryotic ILS alternative topology 2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yang-2026-prunus-pedunculata-dodecaploid",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Rosids",
+        "sourceDataset": "phylogenomics-plants",
+        "title": "Prunus pedunculata (12n Dodecaploid Desert Shrub) — Rosids Polyploidy",
+        "label": "Prunus pedunculata — 12n Dodecaploid Desert Shrub (Yang et al. 2026, Genome Biol.)"
+      },
+      "datasets": [
+        "phylogenomics-plants",
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Yang et al.",
+        "year": "2026",
+        "title": "Telomere-to-telomere genome of a dodecaploid desert shrub Prunus pedunculata reveals polyploidy-driven arid adaptation",
+        "venue": "Genome Biology",
+        "doi": "10.1186/s13059-026-04317-2",
+        "url": "https://doi.org/10.1186/s13059-026-04317-2",
+        "note": "T2T 1.38 Gb genome of Mongolian Plateau desert shrub Prunus pedunculata (2n=12x=96), the highest ploidy sequenced in woody perennials (~3.49 Ma autopolyploidy)"
+      },
+      "readingLink": {
+        "pattern": "prunus pedunculata|dodecaploid|yang et al",
+        "wikiTitle": "Polyploidy",
+        "paperLabel": "Yang et al. 2026 (Genome Biology)"
+      },
+      "graftNodes": [
+        {
+          "name": "Prunus pedunculata",
+          "parent": "Rosaceae",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 96,
+          "commonName": "Mongolian Desert Almond (12n)",
+          "gloss": "Dodecaploid (2n = 12x = 96) desert shrub of the Mongolian Plateau — highest ploidy sequenced in woody perennials; ~3.49 Ma autopolyploidy fueled extreme drought-survival networks (Yang et al. 2026 Genome Biology)!"
+        }
+      ],
+      "nodeUpdates": [],
+      "reticulations": [],
+      "viralIntegrations": [],
+      "wgdEvents": [
+        {
+          "node": "Prunus pedunculata",
+          "label": "12n Autododecaploidy (2n=12x=96, Arid Adaptation)",
+          "ageMa": 3.49,
+          "summary": "Yang et al. (2026 Genome Biology) assembled the telomere-to-telomere 1.38 Gb genome of Mongolian Plateau desert shrub Prunus pedunculata (2n = 12x = 96 — the highest ploidy among sequenced woody perennials!), showing ~3.49 Ma autopolyploidy synchronized with Tibetan Plateau uplift and extreme arid-adaptation gene redundancy."
+        }
+      ],
+      "altTopologies": []
+    },
+    {
+      "id": "li-2026-pseudovelia-water-striders",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Protostomia",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Small Water Striders (Pseudovelia) — Asymmetrical Sexual Conflict & ILS",
+        "label": "Small Water Striders (Pseudovelia) — Sexual Conflict & ILS (Li et al. 2026, eLife)"
+      },
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Li et al.",
+        "year": "2026",
+        "title": "Phylogenetic mosaic of an arms race with asymmetrical sexual conflict and its macroevolutionary consequences in a lineage of small water striders",
+        "venue": "eLife",
+        "doi": "10.7554/elife.112129",
+        "url": "https://doi.org/10.7554/elife.112129",
+        "note": "Phylogenomic study of small water striders (Pseudovelia, Gerromorpha) showing male-biased asymmetrical sexual conflict driving rapid East Asian radiation, ILS, and introgression"
+      },
+      "readingLink": {
+        "pattern": "pseudovelia|water strider|gerromorpha|sexual conflict",
+        "wikiTitle": "Veliidae",
+        "paperLabel": "Li et al. 2026 (eLife)"
+      },
+      "graftNodes": [
+        {
+          "name": "Pseudovelia",
+          "parent": "Protostomia",
+          "rank": "genus",
+          "ageMa": 28.0,
+          "gcf": 55,
+          "commonName": "Small Water Striders (Gerromorpha)",
+          "gloss": "Semi-aquatic bugs (Veliidae, Gerromorpha; Li et al. 2026 eLife): asymmetrical male-biased sexual conflict accelerated rapid East Asian speciation, leaving heavy ILS (~45% discordance) & introgression!"
+        },
+        {
+          "name": "Pseudovelia tibialis",
+          "parent": "Pseudovelia",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "East Asian Small Water Strider",
+          "gloss": "East Asian water strider lineage showing rapid male grasping-trait evolution & phylogenomic introgression (Li et al. 2026 eLife)."
+        },
+        {
+          "name": "Pseudovelia longitarsa",
+          "parent": "Pseudovelia",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "South China Water Strider",
+          "gloss": "Rapidly radiating South China Pseudovelia water strider shaped by asymmetrical sexual conflict and gene-tree discordance (Li et al. 2026 eLife)."
+        },
+        {
+          "name": "Pseudovelia lundbladi",
+          "parent": "Pseudovelia",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 92,
+          "commonName": "Lundblad's Water Strider",
+          "gloss": "Small water strider lineage within the discordant East Asian Pseudovelia radiation (Li et al. 2026 eLife)."
+        }
+      ],
+      "nodeUpdates": [],
+      "reticulations": [
+        {
+          "from": "Pseudovelia tibialis",
+          "to": "Pseudovelia longitarsa",
+          "kind": "introgression",
+          "label": "East Asian Water Strider Introgression (Pseudovelia)",
+          "percent": 9.0,
+          "ageMa": 5.0,
+          "summary": "Li et al. (2026 eLife) uncovered extensive phylogenetic conflict driven by both incomplete lineage sorting and introgression across rapidly radiating East Asian small water striders (Pseudovelia) undergoing asymmetrical sexual conflict."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Pseudovelia",
+          "primaryPct": 55,
+          "summary": "Li et al. (2026 eLife): rapid diversification driven by male-biased asymmetrical sexual conflict in East Asian small water striders (Pseudovelia) produced pervasive gene-tree discordance (ILS & introgression)!",
+          "alternatives": [
+            {
+              "from": "Pseudovelia tibialis",
+              "to": "Pseudovelia lundbladi",
+              "pct": 24,
+              "label": "24% loci: East Asian Water Strider ILS topology 1"
+            },
+            {
+              "from": "Pseudovelia longitarsa",
+              "to": "Pseudovelia lundbladi",
+              "pct": 21,
+              "label": "21% loci: South China radiation ILS topology 2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chauve-2026-celegans-autotetraploidy",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Protostomia",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Caenorhabditis elegans — 4n Autotetraploidy & Severe Cold Resistance",
+        "label": "C. elegans — 4n Autotetraploidy Cold Resistance (Chauve et al. 2026, Nat. Commun.)"
+      },
+      "datasets": [
+        "phylogenomics-mega",
+        "phylogenomics"
+      ],
+      "citation": {
+        "authors": "Chauve et al.",
+        "year": "2026",
+        "title": "Autotetraploidy confers resistance to severe cold in Caenorhabditis elegans",
+        "venue": "Nature Communications",
+        "doi": "10.1038/s41467-026-80253-w",
+        "url": "https://doi.org/10.1038/s41467-026-80253-w",
+        "note": "Direct experimental evidence in animals that neotetraploid (4n) C. elegans massively survive severe cold stress compared to diploids, explaining why polyploid animals cluster in glaciated climates"
+      },
+      "readingLink": {
+        "pattern": "caenorhabditis|autotetraploid|chauve",
+        "wikiTitle": "Caenorhabditis elegans",
+        "paperLabel": "Chauve et al. 2026 (Nature Communications)"
+      },
+      "graftNodes": [
+        {
+          "name": "Caenorhabditis elegans",
+          "parent": "Protostomia",
+          "rank": "species",
+          "ageMa": 0.0,
+          "gcf": 98,
+          "commonName": "C. elegans Nematode",
+          "gloss": "Model nematode — Chauve et al. (2026 Nature Communications) demonstrated that autotetraploid (4n) C. elegans massively escape severe cold-induced death, directly showing how WGD buffers extreme climate stress!"
+        }
+      ],
+      "nodeUpdates": [
+        {
+          "node": "Caenorhabditis elegans",
+          "gloss": "Model nematode — Chauve et al. (2026 Nature Communications) proved that neotetraploid (4n) C. elegans massively survive severe cold stress, providing direct animal evidence for polyploidy as an environmental stress buffer!"
+        }
+      ],
+      "reticulations": [],
+      "viralIntegrations": [],
+      "wgdEvents": [
+        {
+          "node": "Caenorhabditis elegans",
+          "label": "4n Autotetraploidy (Severe Cold Survival Buffer)",
+          "ageMa": 0.0,
+          "summary": "Chauve et al. (2026 Nature Communications) showed that gravid neotetraploid (4n) Caenorhabditis elegans massively survive severe cold stress compared to diploids — direct experimental proof that whole-genome duplication offers immediate conditional survival advantages in harsh, glaciated environments."
+        }
+      ],
+      "altTopologies": []
+    },
+    {
+      "id": "lu-2026-danio-pigment-hybrid-origin",
+      "status": "active",
+      "addedDate": "2027-01-01",
+      "recentTree": {
+        "root": "Danioninae",
+        "sourceDataset": "phylogenomics-mega",
+        "title": "Danio & Danionella Fishes — Ancient Hybrid Origin & Pigment Patterns",
+        "label": "Danio & Danionella Fishes — Zebrafish Hybrid Origin (Lü et al. 2026, Nat. Commun.)"
+      },
+      "datasets": [
+        "phylogenomics-mega"
+      ],
+      "citation": {
+        "authors": "Lü et al.",
+        "year": "2026",
+        "title": "Genome sequencing and interspecies complementation tests uncover genetic bases of pigment pattern diversity in Danio fishes",
+        "venue": "Nature Communications",
+        "doi": "10.1038/s41467-026-81037-y",
+        "url": "https://doi.org/10.1038/s41467-026-81037-y",
+        "note": "New Danio & Danionella genomes reveal pervasive ILS and extensive introgression supporting an ancient hybrid origin for zebrafish (Danio rerio), plus igsf11/gja5b pigment-pattern divergence"
+      },
+      "readingLink": {
+        "pattern": "danio|zebrafish.*hybrid|igsf11|pigment pattern",
+        "wikiTitle": "Zebrafish",
+        "paperLabel": "Lü et al. 2026 (Nature Communications)"
+      },
+      "graftNodes": [],
+      "nodeUpdates": [
+        {
+          "node": "Danio",
+          "gcf": 56,
+          "gloss": "Danio fishes (Lü et al. 2026 Nature Communications): whole genomes across zebrafish & sister species reveal pervasive ILS (~44% discordant loci), extensive introgression, and igsf11/gja5b divergence driving stripes, bars & spots!"
+        },
+        {
+          "node": "Danio rerio",
+          "gloss": "Zebrafish — whole-genome phylogenomics (Lü et al. 2026 Nature Communications) supports an ancient hybrid origin for the zebrafish lineage alongside extensive ILS and pigment-gene (igsf11, gja5b) evolution!"
+        }
+      ],
+      "reticulations": [
+        {
+          "from": "Danio aesculapii",
+          "to": "Danio rerio",
+          "kind": "hybridization",
+          "label": "Zebrafish Lineage Ancient Hybrid Origin (Danio)",
+          "percent": 18.0,
+          "ageMa": 11.0,
+          "summary": "Lü et al. (2026 Nature Communications) assembled new wild and laboratory Danio & Danionella genomes, revealing extensive genetic introgression and incomplete lineage sorting that support an ancient hybrid origin for the zebrafish (Danio rerio) lineage."
+        },
+        {
+          "from": "Danio kyathit",
+          "to": "Danio rerio",
+          "kind": "introgression",
+          "label": "Danio Pigment-Pattern Introgression (igsf11 / gja5b)",
+          "percent": 9.0,
+          "ageMa": 6.0,
+          "summary": "Interspecies complementation tests and comparative genomics across striped (Danio rerio) and spotted/barred sister Danio species pinpoint functional divergence in igsf11 and gja5b amidst widespread historical gene flow (Lü et al. 2026 Nature Communications)."
+        }
+      ],
+      "viralIntegrations": [],
+      "wgdEvents": [],
+      "altTopologies": [
+        {
+          "node": "Danio",
+          "primaryPct": 56,
+          "summary": "Lü et al. (2026 Nature Communications): Danio fishes exhibit widespread gene-tree discordance driven by rapid radiation ILS and ancient hybridization across zebrafish (Danio rerio) and its spotted/barred relatives!",
+          "alternatives": [
+            {
+              "from": "Danio rerio",
+              "to": "Danio aesculapii",
+              "pct": 25,
+              "label": "25% loci: Zebrafish + Panther Danio hybrid/ILS grouping"
+            },
+            {
+              "from": "Danio rerio",
+              "to": "Danio albolineatus",
+              "pct": 19,
+              "label": "19% loci: Zebrafish + Pearl Danio discordant grouping"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
